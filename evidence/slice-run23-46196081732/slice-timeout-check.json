@@ -1,0 +1,41 @@
+{
+  "budget": [
+    {
+      "item": "arm + S0c probe",
+      "secs": 90
+    },
+    {
+      "item": "S1 fetch (5 x curl --max-time 120)",
+      "secs": 600
+    },
+    {
+      "item": "S1 GPG + Authenticode + P/Invoke",
+      "secs": 120
+    },
+    {
+      "item": "Phase 1 install (S2+S3)",
+      "secs": 600
+    },
+    {
+      "item": "S-DIAG capture (listing + registry + MSI log)",
+      "secs": 60
+    },
+    {
+      "item": "S6 + S4 + S5 (incl. S4 settle cap 30 s, council 25)",
+      "secs": 210
+    },
+    {
+      "item": "S7 revert",
+      "secs": 600
+    },
+    {
+      "item": "stop eye + S8 assemble/publish",
+      "secs": 180
+    }
+  ],
+  "live_step_timeout_minutes": 42,
+  "margin_secs": 240.0,
+  "job_timeout_secs": 2700,
+  "fits": true,
+  "worst_case_secs": 2460.0
+}

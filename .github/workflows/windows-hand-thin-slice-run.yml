@@ -166,7 +166,7 @@
 # too. Root cause, reproduced locally on pwsh 7.5.4 against the run-20
 # files: ConvertFrom-Json turns ISO-8601 strings into System.DateTime
 # (fraction KEPT in the object — Ticks prove it), but
-# [DateTimeOffset]::Parse($datetimeObject) first stringifies the object
+# Parse() on an already-parsed object first stringifies the object
 # through the current-culture default format ("11/28/2026 17:41:45" —
 # NO fractional seconds) and parses THAT, so every stamp routed through
 # Parse() of an already-parsed value came out whole-second. Parse() of
@@ -285,6 +285,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: hand-thin-slice-c50
+
+      - name: Guard — no Parse() on ConvertFrom-Json values (council 40 cond. 5 / I1)
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path .github/workflows/*.yml -Pattern '\[DateTimeOffset\]::Parse\(\$' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }
+          if ($hits) { Write-Error "Parse-on-object sites remain: $($hits -join ', ')"; exit 1 }
+          Write-Host "I1 guard: 0 Parse-on-object sites"
 
       - name: Install Rust (stable + MSVC target)
         uses: dtolnay/rust-toolchain@stable

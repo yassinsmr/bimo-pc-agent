@@ -1,0 +1,5 @@
+{
+  "settle_threshold_secs": 5,
+  "checked_at_step": "S-THRESHOLD-PIN",
+  "source": "S-THRESHOLD-PIN single source in windows-hand-thin-slice-run.yml"
+}

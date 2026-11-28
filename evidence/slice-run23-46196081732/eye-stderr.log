@@ -1,0 +1,16 @@
+[trace] main start
+--watch: watching C:\bimo-slice (debounce 2s, snapshot 1s, heartbeat 2s, max 1800s)
+--watch: stopping after 20.5s (eye.stop written)
+[trace] stop() entry
+[trace] after join win_bridge
+[trace] before WinTrack stop
+[trace] after WinTrack stop
+[eye] writer_loop exit: channel closed (all producers dropped)
+[trace] after join raw_tap
+[trace] after join watcher
+[trace] after join snapshot
+[trace] after join hash
+[trace] after join reconcile
+[trace] after join control
+[trace] after join writer
+[trace] stop() end

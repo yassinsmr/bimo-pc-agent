@@ -1,0 +1,6 @@
+{
+  "install_location": "",
+  "display_name": "Notepad++ (x64)",
+  "key_present": true,
+  "uninstall_string": "MsiExec.exe /I{A23B657D-838B-4C9B-8F9D-386E50C1A76B}"
+}

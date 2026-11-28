@@ -224,7 +224,7 @@ jobs:
               $hb = "$env:EYE_DATA\heartbeat.json"
               if (Test-Path $hb) {
                 $ts = (Get-Content $hb -Raw | ConvertFrom-Json).ts
-                $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($ts)).TotalSeconds
+                $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]$ts).TotalSeconds
                 if ($age -lt 10) { $armed = $true; break }
               }
               Start-Sleep -Milliseconds 500
@@ -402,7 +402,7 @@ jobs:
             $hb = "$env:EYE_DATA\heartbeat.json"
             if (Test-Path $hb) {
               $hbTs = (Get-Content $hb -Raw | ConvertFrom-Json).ts
-              $hbAge = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($hbTs)).TotalSeconds
+              $hbAge = ([DateTimeOffset]::UtcNow - [DateTimeOffset]$hbTs).TotalSeconds
             }
             $stderrLines = @()
             if (Test-Path "$env:DIAG_DIR\eye-stderr.log") { $stderrLines = @(Get-Content "$env:DIAG_DIR\eye-stderr.log" -ErrorAction SilentlyContinue) }
@@ -463,7 +463,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           $live = Get-Content "$env:DIAG_DIR\diag-live-cycle.json" -Raw | ConvertFrom-Json
           $eyePid = $live.eye_pid
-          $start = [DateTimeOffset]::Parse($live.arm_ts).AddSeconds(-5)
+          $start = ([DateTimeOffset]$live.arm_ts).AddSeconds(-5)
           $end = [DateTimeOffset]::UtcNow
           $entries = @()
           $queried = $true
@@ -503,7 +503,7 @@ jobs:
           # 35 s means it died early INSIDE the live step.
           $controlLifetimeSecs = $null; $controlDiedEarly = $false; $controlSurvived = $false
           if ($controlExited -and $null -ne $ph.control_closeout.control_exit_ts) {
-            $controlLifetimeSecs = ([DateTimeOffset]::Parse($ph.control_closeout.control_exit_ts) - [DateTimeOffset]::Parse($ctl.control_launch_ts)).TotalSeconds
+            $controlLifetimeSecs = ([DateTimeOffset]$ph.control_closeout.control_exit_ts - [DateTimeOffset]$ctl.control_launch_ts).TotalSeconds
             if ($controlLifetimeSecs -lt 35) { $controlDiedEarly = $true } else { $controlSurvived = $true }
           } elseif (-not $controlExited) {
             $controlSurvived = $true

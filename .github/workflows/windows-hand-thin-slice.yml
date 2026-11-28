@@ -147,7 +147,7 @@ jobs:
             $hb = "$env:EYE_DATA\heartbeat.json"
             if (Test-Path $hb) {
               $ts = (Get-Content $hb -Raw | ConvertFrom-Json).ts
-              $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($ts)).TotalSeconds
+              $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]$ts).TotalSeconds
               if ($age -lt 10) { $armed = $true; break }
             }
             Start-Sleep -Milliseconds 500
@@ -162,7 +162,7 @@ jobs:
           $hbFile = "$env:EYE_DATA\heartbeat.json"
           if (Test-Path $hbFile) {
             $hbTs = (Get-Content $hbFile -Raw | ConvertFrom-Json).ts
-            $hbAge = [int]([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($hbTs)).TotalSeconds
+            $hbAge = [int]([DateTimeOffset]::UtcNow - [DateTimeOffset]$hbTs).TotalSeconds
           }
           $alive = $null -ne (Get-Process -Id $eyePid -ErrorAction SilentlyContinue)
           $probes = @{ f2_alive = $alive; f2_heartbeat_age_secs = $hbAge; f2_status = "pass" }
@@ -209,7 +209,7 @@ jobs:
             $_.path -like "C:\Program Files\*" -and
             $_.path -notlike "$env:PROBE_PREFIX*" -and
             $_.path -notlike "$env:PRODUCT_DIR*" -and
-            ([DateTimeOffset]::Parse($_.ts) -ge $armTs)
+            ([DateTimeOffset]$_.ts -ge $armTs)
           })
           $t2status = if ($noise.Count -le 50) { "pass" } else { "fail" }
           @{ threshold = "T2"; status = $t2status; noise_count = $noise.Count; limit = 50; window_secs = 60 } | ConvertTo-Json | Out-File -FilePath "$env:SPIKE_DIR\t2.json" -Encoding utf8

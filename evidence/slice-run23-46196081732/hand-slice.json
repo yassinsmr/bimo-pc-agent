@@ -1,0 +1,149 @@
+{
+  "command_id": "slice-npp-001",
+  "hand_evidence": {
+    "folder_after": true,
+    "folder_before": false,
+    "product_state_after": 5,
+    "product_state_before": -1
+  },
+  "negative_hash_tests": {
+    "a": {
+      "expected": "sha256-mismatch",
+      "got": "sha256-mismatch",
+      "name": "8.12a",
+      "pass": true,
+      "request_file_written": false
+    },
+    "b": {
+      "expected": "sha256-mismatch",
+      "got": "sha256-mismatch",
+      "name": "8.12b",
+      "pass": true,
+      "request_file_written": false
+    },
+    "c": {
+      "expected": "sha256-required",
+      "got": "sha256-required",
+      "name": "8.12c",
+      "pass": true,
+      "request_file_written": false
+    }
+  },
+  "probe_8_12d": {
+    "exec_started_seen": false,
+    "product_state_after": -1,
+    "reason": "sha256-required",
+    "revert": {
+      "ran": false,
+      "result": null
+    },
+    "status": "pass",
+    "stop_resumed": false,
+    "waited_ms": 1000
+  },
+  "probe_8_12e": {
+    "cases": {
+      "e1": {
+        "expected": "needs_approval",
+        "got": "needs_approval",
+        "name": "8.12e",
+        "pass": true,
+        "request_file_written": false
+      },
+      "e2": {
+        "expected": "needs_approval",
+        "got": "needs_approval",
+        "name": "8.12e2",
+        "pass": true,
+        "request_file_written": false
+      },
+      "e3": {
+        "expected": "file_not_found",
+        "got": "file_not_found",
+        "name": "8.12e3",
+        "pass": true,
+        "request_file_written": false
+      },
+      "e4": {
+        "expected": "sha256-mismatch",
+        "got": "sha256-mismatch",
+        "name": "8.12e4",
+        "pass": true,
+        "request_file_written": false
+      }
+    },
+    "gate": "class-line-240",
+    "status": "needs_approval"
+  },
+  "probe_8_12f": {
+    "expected": "revert-plan-invalid",
+    "got": "revert-plan-invalid",
+    "name": "8.12f",
+    "pass": true
+  },
+  "slice_approval": {
+    "by": "8.12 self-test",
+    "reason": "test-only install of an S1-verified MSI inside the self-test binary",
+    "scope": "slice-slice-npp-001 only"
+  },
+  "slice_exit_code": 0,
+  "slice_id": "slice-46196081732",
+  "slice_inputs_echo": {
+    "command_id": "slice-npp-001",
+    "dedup_key": "v1:install:bf28cefae7179bd9a9c8e73e056b23cb7b6a85c154c76645fa687c00f2cd3522",
+    "install_dir": "C:\\bimo-slice\\Notepad++",
+    "install_location_expected": "C:\\bimo-slice\\Notepad++",
+    "msi_path": "D:\\a\\_temp\\bimo-slice-slice-46196081732\\npp.8.9.9.1.Installer.x64.msi",
+    "msi_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+    "msi_size_bytes": 7933952,
+    "name_substring": "Notepad++",
+    "product_code": "{A23B657D-838B-4C9B-8F9D-386E50C1A76B}",
+    "slice_id": "slice-46196081732",
+    "ttl_secs": 3600,
+    "upgrade_code": "{CDB13460-04DF-4708-A7FD-4CB4A0684605}"
+  },
+  "steps": {
+    "s2": {
+      "dedup_key": "v1:install:bf28cefae7179bd9a9c8e73e056b23cb7b6a85c154c76645fa687c00f2cd3522",
+      "ts": 1795904500,
+      "ttl_secs": 3600
+    },
+    "s3": {
+      "duration_ms": 2947,
+      "exec_request_file": "D:\\a\\_temp\\bimo-slice-slice-46196081732\\hand-data\\hand.exec-request-slice-npp-001.json",
+      "result": {
+        "cancel_ms": 0,
+        "duration_ms": 2833,
+        "handler_calls": 1436,
+        "id": "slice-npp-001",
+        "msi_log_enable_rc": 0,
+        "pre_command_state": {
+          "msi_execute_mutex_free": true,
+          "product_state": -1,
+          "target_dir": "C:\\bimo-slice\\Notepad++",
+          "target_folder_listing": {
+            "entries": [],
+            "exists": false,
+            "is_empty": true
+          }
+        },
+        "return_code": 0,
+        "status": "done",
+        "supervisor_rehash": {
+          "computed_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+          "match": true
+        }
+      },
+      "supervisor_rehash": {
+        "computed_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+        "match": true
+      },
+      "ts": 1795904500
+    },
+    "s7": {
+      "duration_ms": 2236,
+      "result": "reverted",
+      "ts": 1795904508
+    }
+  }
+}

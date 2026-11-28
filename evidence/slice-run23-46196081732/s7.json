@@ -1,0 +1,12 @@
+{
+  "status": "pass",
+  "reason": null,
+  "clean": {
+    "start_menu_absent": true,
+    "product_absent": true,
+    "uninstall_key_absent": true,
+    "install_dir_absent": true,
+    "clean": true
+  },
+  "revert_exit": 0
+}

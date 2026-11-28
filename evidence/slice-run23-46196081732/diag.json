@@ -1,0 +1,57 @@
+{
+  "council": "21",
+  "errors": [],
+  "uninstall_key": {
+    "install_location": "",
+    "display_name": "Notepad++ (x64)",
+    "key_present": true,
+    "uninstall_string": "MsiExec.exe /I{A23B657D-838B-4C9B-8F9D-386E50C1A76B}"
+  },
+  "conditions": [
+    "D1",
+    "D2"
+  ],
+  "msi_log": {
+    "present_in_hand_data": true,
+    "copied_size_bytes": 12646
+  },
+  "listing": [
+    {
+      "root": "C:\\bimo-slice",
+      "exists": true,
+      "entries": 229
+    },
+    {
+      "root": "C:\\Program Files\\Notepad++",
+      "exists": false,
+      "entries": 0
+    },
+    {
+      "root": "C:\\Program Files (x86)\\Notepad++",
+      "exists": false,
+      "entries": 0
+    }
+  ],
+  "msi_get_product_info": {
+    "install_location": "",
+    "rc": 0
+  },
+  "exe_by_root": [
+    {
+      "root": "C:\\bimo-slice",
+      "exe_path": "C:\\bimo-slice\\Notepad++\\notepad++.exe",
+      "exe_present": true
+    },
+    {
+      "root": "C:\\Program Files\\Notepad++",
+      "exe_path": null,
+      "exe_present": false
+    },
+    {
+      "root": "C:\\Program Files (x86)\\Notepad++",
+      "exe_path": null,
+      "exe_present": false
+    }
+  ],
+  "step": "S-DIAG"
+}
