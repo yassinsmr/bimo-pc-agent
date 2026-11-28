@@ -286,10 +286,21 @@ jobs:
         with:
           ref: hand-thin-slice-c50
 
+      # I1 guard (council 40 cond. 5; pattern widened cycle 90, council 42 cond. 2):
+      # The pattern allows optional spaces — `Parse( $x)` and `Parse ($x)` are
+      # caught too, not just the literal `Parse($`. Scope: .github/workflows/*.yml.
+      # KNOWN ESCAPE, BY DESIGN (do NOT "fix" with a cast): the raw-string site
+      # `[DateTimeOffset]::Parse((Get-Content "$sliceDir\arm-ts.txt" -Raw).Trim())`
+      # — its argument is a Get-Content call, not a `$` variable, so the pattern
+      # correctly skips it; Parse on a raw string preserves the fraction, so it
+      # must stay Parse. Referenced by CONTENT, never by line number (it shifts).
+      # LIMIT (council 42 cond. 4): this is a NEGATIVE check only — "0 sites"
+      # proves no Parse( on a $ variable; it does NOT prove the casts exist
+      # (deleting a cast site entirely prints the same "0 sites").
       - name: Guard — no Parse() on ConvertFrom-Json values (council 40 cond. 5 / I1)
         shell: pwsh
         run: |
-          $hits = Select-String -Path .github/workflows/*.yml -Pattern '\[DateTimeOffset\]::Parse\(\$' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }
+          $hits = Select-String -Path .github/workflows/*.yml -Pattern '\[DateTimeOffset\]::Parse\s*\(\s*\$' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }
           if ($hits) { Write-Error "Parse-on-object sites remain: $($hits -join ', ')"; exit 1 }
           Write-Host "I1 guard: 0 Parse-on-object sites"
 
