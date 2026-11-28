@@ -161,6 +161,21 @@
 # are untouched; run 20 is the re-proof (nominal quiet must reproduce from
 # the raw ms stamps AND true quiet must be >= 5 s measured).
 #
+# CORRECTION (cycle 85, council 38 condition 1 — run 20 DISPROVED the
+# "only truncation was the eye stamp" claim): the workflow side truncated
+# too. Root cause, reproduced locally on pwsh 7.5.4 against the run-20
+# files: ConvertFrom-Json turns ISO-8601 strings into System.DateTime
+# (fraction KEPT in the object — Ticks prove it), but
+# [DateTimeOffset]::Parse($datetimeObject) first stringifies the object
+# through the current-culture default format ("11/28/2026 17:41:45" —
+# NO fractional seconds) and parses THAT, so every stamp routed through
+# Parse() of an already-parsed value came out whole-second. Parse() of
+# the raw STRING keeps ms (control: .535Z -> .5350000). The fix in this
+# file: never Parse() a value that came out of ConvertFrom-Json — cast
+# ([DateTimeOffset]$x) instead, which keeps ticks for DateTime input
+# and parses strings with full precision. Sites: S0b heartbeat age,
+# S4 arm/end/last-raw/hits. Run 21 is the re-proof.
+#
 # Execution order note: the spec numbers S4 (witness), S5 (shot),
 # S6 (strong evidence) in that order, but S4's window needs s6_ts
 # (written by S6) and S5 runs after S6 (§29.3). The live step
@@ -419,7 +434,9 @@ jobs:
               $hb = "$eyeData\heartbeat.json"
               if (Test-Path $hb) {
                 $ts = (Get-Content $hb -Raw | ConvertFrom-Json).ts
-                $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($ts)).TotalSeconds
+                # Cycle 85: cast, never Parse(), a ConvertFrom-Json value —
+                # Parse() stringifies a DateTime without its fraction.
+                $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]$ts).TotalSeconds
                 if ($age -lt 10) { $armed = $true; break }
               }
               Start-Sleep -Milliseconds 500
@@ -785,8 +802,11 @@ jobs:
             # quiet tree (run-3 lesson).
             Write-Checkpoint "S4" "enter"
             $w = Get-Content "$sliceDir\slice-window.json" -Raw | ConvertFrom-Json
-            $armTsW = [DateTimeOffset]::Parse($w.arm_ts)
-            $endTs = [DateTimeOffset]::Parse($w.window_end_ts)
+            # Cycle 85 (council 38 cond. 1): cast, never Parse(), values that
+            # came out of ConvertFrom-Json — Parse() of a DateTime object
+            # stringifies it without its fraction (run 20 proof).
+            $armTsW = [DateTimeOffset]$w.arm_ts
+            $endTs = [DateTimeOffset]$w.window_end_ts
             $rawLogPath = "$eyeData\eye-raw-events.jsonl"
             if (-not (Test-Path $rawLogPath)) { Fail "S4 settle fail: raw log missing: $rawLogPath (the settle cannot be measured — never mistake a missing log for a quiet tree)" }
             $settleStartTs = [DateTimeOffset]::UtcNow
@@ -802,18 +822,24 @@ jobs:
                 @($_.paths | Where-Object { $_ -like "$env:WATCH_PARENT*" -and $_ -notlike "$($w.probe_prefix)*" }).Count -gt 0
               })
               if ($fileEvts.Count -gt 0) {
-                $lastRawFileEventTs = ($fileEvts | ForEach-Object { [DateTimeOffset]::Parse($_.ts) } | Sort-Object | Select-Object -Last 1)
+                # Cycle 85 (council 38 cond. 1): cast, never Parse(), a
+                # ConvertFrom-Json value — Parse() of a DateTime object
+                # stringifies it without its fraction (run 20 proof).
+                $lastRawFileEventTs = ($fileEvts | ForEach-Object { [DateTimeOffset]$_.ts } | Sort-Object | Select-Object -Last 1)
                 $quietSince = $lastRawFileEventTs
               }
               # NOMINAL quiet window (cycle 72, council 29 cond. 2;
               # binding cycle 76, council 33 cond. 2): the threshold
               # comes from $thresholdSecs, pinned by S-THRESHOLD-PIN
               # (single source of truth, 5 s) — the loop reads the
-              # field by name, never a literal. Raw timestamps are
-              # truncated to the second (run-13 finding), so a 5.0 s
-              # nominal gap guarantees > 4.0 s of REAL quiet. The old
-              # 4.0 s nominal threshold only guaranteed > 3.0 s real —
-              # run 13 landed under it.
+              # field by name, never a literal. Since cycle 85 the
+              # raw timestamps keep milliseconds end-to-end (the
+              # Parse-on-DateTime truncation is fixed), so the
+              # nominal gap IS the real quiet within one 250 ms
+              # poll — a 5.0 s nominal gap means >= 5.0 s real
+              # quiet at decision time. (Before the fix, run-13
+              # truncation meant 5.0 s nominal only guaranteed
+              # > 4.0 s real.)
               if (([DateTimeOffset]::UtcNow - $quietSince).TotalSeconds -ge $thresholdSecs) { $settled = $true; break }
               Start-Sleep -Milliseconds 250
             }
@@ -830,8 +856,9 @@ jobs:
               $_.type -eq "install.detected" -and
               $_.path -like "$env:SLICE_INSTALL_DIR*" -and
               $_.path -notlike "$($w.probe_prefix)*" -and
-              ([DateTimeOffset]::Parse($_.ts) -ge $armTsW) -and
-              ([DateTimeOffset]::Parse($_.ts) -le $endTs)
+              # Cycle 85: cast, never Parse(), a ConvertFrom-Json value.
+              ([DateTimeOffset]$_.ts -ge $armTsW) -and
+              ([DateTimeOffset]$_.ts -le $endTs)
             })
             $wit = @{ status = "pass"; reason = $null; eye_alive = $eyeAlive; hits = $hits.Count; window = @($armTsW.ToString("o"), $endTs.ToString("o")); settle_start_ts = $settleStartTs.ToString("o"); last_raw_file_event_ts = $(if ($null -ne $lastRawFileEventTs) { $lastRawFileEventTs.ToString("o") } else { $null }); settle_decision_ts = $settleDecisionTs.ToString("o"); s4_read_ts = $s4ReadTs.ToString("o"); settle_cap_hit = $settleCapHit }
             if (-not $eyeAlive) { $wit.status = "fail"; $wit.reason = "eye-dead (§28.2 condition 5 — recorded, never passed silently)" }

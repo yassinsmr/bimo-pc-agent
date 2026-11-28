@@ -75,7 +75,10 @@ function Wait-EyeEventMs {
     $events = Read-EyeLog -Path $Path
     $hit = @($events | Where-Object {
       $_.type -eq $Type -and $_.path -eq $ExactPath -and
-      ($null -eq $Since -or ([DateTimeOffset]::Parse($_.ts) -ge $Since))
+      # Cycle 85 (council 38 cond. 1): cast, never Parse(), a
+      # ConvertFrom-Json value — Parse() of a DateTime object
+      # stringifies it without its fraction (run 20 proof).
+      ($null -eq $Since -or ([DateTimeOffset]$_.ts -ge $Since))
     })
     if ($hit.Count -gt 0) { return [int]([DateTimeOffset]::UtcNow - $t0).TotalMilliseconds }
     Start-Sleep -Milliseconds 500
@@ -182,7 +185,8 @@ function Get-Liveness {
   try {
     if (Test-Path $hb) {
       $ts = (Get-Content $hb -Raw | ConvertFrom-Json).ts
-      $hbAge = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($ts)).TotalSeconds
+      # Cycle 85: cast, never Parse(), a ConvertFrom-Json value.
+      $hbAge = ([DateTimeOffset]::UtcNow - [DateTimeOffset]$ts).TotalSeconds
     }
   } catch {}
   $checkTs = [DateTimeOffset]::UtcNow
