@@ -151,6 +151,16 @@
 # quiet is only bounded, above 4.311 s and at most 5.311 s — the 5.311 figure
 # is nominal, never a real-quiet measurement (council 32 condition 1).
 #
+# MS STAMPS (cycle 83, council-34 condition 4 remedy (b)): the eye's
+# utc_now_rfc3339() now carries milliseconds (2026-11-24T13:00:00.123Z), so
+# the four settle timestamps in witness.json measure the TRUE quiet interval
+# instead of bounding it in a 1 s window. Build finding: the S8 step does NOT
+# round to whole seconds — it records the parsed stamps at full precision
+# (.ToString("o")); the ONLY truncation was the eye stamp itself. No workflow
+# logic changed here: the settle comparison, the 250 ms poll and the 5 s pin
+# are untouched; run 20 is the re-proof (nominal quiet must reproduce from
+# the raw ms stamps AND true quiet must be >= 5 s measured).
+#
 # Execution order note: the spec numbers S4 (witness), S5 (shot),
 # S6 (strong evidence) in that order, but S4's window needs s6_ts
 # (written by S6) and S5 runs after S6 (§29.3). The live step

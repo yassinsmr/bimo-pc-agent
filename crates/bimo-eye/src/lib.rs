@@ -352,13 +352,17 @@ impl From<bimo_wintrack::WinEvent> for EyeEvent {
     }
 }
 
-/// UTC timestamp in RFC3339 (`2026-11-24T13:00:00Z`), formatted by hand
-/// from `SystemTime` so the crate needs no date dependency.
+/// UTC timestamp in RFC3339 with milliseconds (`2026-11-24T13:00:00.123Z`),
+/// formatted by hand from `SystemTime` so the crate needs no date dependency.
+/// Millisecond precision (council-34 condition 4, remedy (b)): raw-event stamps
+/// must MEASURE the true quiet interval, not bound it in a 1 s window — the
+/// second-truncated form overstated true quiet by up to +1.0 s.
 pub fn utc_now_rfc3339() -> String {
-    let secs = std::time::SystemTime::now()
+    let dur = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let secs = dur.as_secs();
+    let ms = dur.subsec_millis();
     let days = (secs / 86400) as i64;
     let tod = secs % 86400;
     let (h, m, s) = (tod / 3600, (tod % 3600) / 60, tod % 60);
@@ -373,7 +377,7 @@ pub fn utc_now_rfc3339() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let yr = if mo <= 2 { y + 1 } else { y };
-    format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+    format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{ms:03}Z")
 }
 
 /// Lowercase hex SHA-256 of `data`.
@@ -523,5 +527,22 @@ mod tests {
         let v = EyeEvent::ShotDeferred { reason: "alert:x".into() }.to_json();
         assert_eq!(v["game_mode"], true);
         assert!(v.get("title").is_none());
+    }
+
+    #[test]
+    fn utc_now_rfc3339_carries_milliseconds() {
+        // Council-34 condition 4 (b): the stamp must carry ms precision so a
+        // decision-minus-last-raw difference measures true quiet, not a 1 s
+        // window. Format: YYYY-MM-DDTHH:MM:SS.mmmZ (exactly 3 fractional digits).
+        let a = utc_now_rfc3339();
+        assert_eq!(a.len(), 24, "stamp must be 24 chars with .mmm: {a}");
+        assert!(a.ends_with('Z'), "{a}");
+        let frac: String = a.chars().skip(20).take(3).collect();
+        assert_eq!(frac.len(), 3, "{a}");
+        assert!(frac.chars().all(|c| c.is_ascii_digit()), "{a}");
+        assert_eq!(a.chars().nth(19), Some('.'), "{a}");
+        // Two successive stamps are non-decreasing as fixed-width strings.
+        let b = utc_now_rfc3339();
+        assert!(b >= a, "stamps must not go backwards: {a} then {b}");
     }
 }
