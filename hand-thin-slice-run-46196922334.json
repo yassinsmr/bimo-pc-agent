@@ -1,0 +1,442 @@
+{
+  "settle_threshold_secs": 5,
+  "slice_id": "slice-46196922334",
+  "hand_slice": {
+    "command_id": "slice-npp-001",
+    "hand_evidence": {
+      "folder_after": true,
+      "folder_before": false,
+      "product_state_after": 5,
+      "product_state_before": -1
+    },
+    "negative_hash_tests": {
+      "a": {
+        "expected": "sha256-mismatch",
+        "got": "sha256-mismatch",
+        "name": "8.12a",
+        "pass": true,
+        "request_file_written": false
+      },
+      "b": {
+        "expected": "sha256-mismatch",
+        "got": "sha256-mismatch",
+        "name": "8.12b",
+        "pass": true,
+        "request_file_written": false
+      },
+      "c": {
+        "expected": "sha256-required",
+        "got": "sha256-required",
+        "name": "8.12c",
+        "pass": true,
+        "request_file_written": false
+      }
+    },
+    "probe_8_12d": {
+      "exec_started_seen": false,
+      "product_state_after": -1,
+      "reason": "sha256-required",
+      "revert": {
+        "ran": false,
+        "result": null
+      },
+      "status": "pass",
+      "stop_resumed": false,
+      "waited_ms": 1000
+    },
+    "probe_8_12e": {
+      "cases": {
+        "e1": {
+          "expected": "needs_approval",
+          "got": "needs_approval",
+          "name": "8.12e",
+          "pass": true,
+          "request_file_written": false
+        },
+        "e2": {
+          "expected": "needs_approval",
+          "got": "needs_approval",
+          "name": "8.12e2",
+          "pass": true,
+          "request_file_written": false
+        },
+        "e3": {
+          "expected": "file_not_found",
+          "got": "file_not_found",
+          "name": "8.12e3",
+          "pass": true,
+          "request_file_written": false
+        },
+        "e4": {
+          "expected": "sha256-mismatch",
+          "got": "sha256-mismatch",
+          "name": "8.12e4",
+          "pass": true,
+          "request_file_written": false
+        }
+      },
+      "gate": "class-line-240",
+      "status": "needs_approval"
+    },
+    "probe_8_12f": {
+      "expected": "revert-plan-invalid",
+      "got": "revert-plan-invalid",
+      "name": "8.12f",
+      "pass": true
+    },
+    "slice_approval": {
+      "by": "8.12 self-test",
+      "reason": "test-only install of an S1-verified MSI inside the self-test binary",
+      "scope": "slice-slice-npp-001 only"
+    },
+    "slice_exit_code": 0,
+    "slice_id": "slice-46196922334",
+    "slice_inputs_echo": {
+      "command_id": "slice-npp-001",
+      "dedup_key": "v1:install:06ace196e3cf16a82206a5b3fa220925bce593c64234163b8519830c8132446c",
+      "install_dir": "C:\\bimo-slice\\Notepad++",
+      "install_location_expected": "C:\\bimo-slice\\Notepad++",
+      "msi_path": "D:\\a\\_temp\\bimo-slice-slice-46196922334\\npp.8.9.9.1.Installer.x64.msi",
+      "msi_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+      "msi_size_bytes": 7933952,
+      "name_substring": "Notepad++",
+      "product_code": "{A23B657D-838B-4C9B-8F9D-386E50C1A76B}",
+      "slice_id": "slice-46196922334",
+      "ttl_secs": 3600,
+      "upgrade_code": "{CDB13460-04DF-4708-A7FD-4CB4A0684605}"
+    },
+    "steps": {
+      "s2": {
+        "dedup_key": "v1:install:06ace196e3cf16a82206a5b3fa220925bce593c64234163b8519830c8132446c",
+        "ts": 1795905099,
+        "ttl_secs": 3600
+      },
+      "s3": {
+        "duration_ms": 2344,
+        "exec_request_file": "D:\\a\\_temp\\bimo-slice-slice-46196922334\\hand-data\\hand.exec-request-slice-npp-001.json",
+        "result": {
+          "cancel_ms": 0,
+          "duration_ms": 2180,
+          "handler_calls": 1433,
+          "id": "slice-npp-001",
+          "msi_log_enable_rc": 0,
+          "pre_command_state": {
+            "msi_execute_mutex_free": true,
+            "product_state": -1,
+            "target_dir": "C:\\bimo-slice\\Notepad++",
+            "target_folder_listing": {
+              "entries": [],
+              "exists": false,
+              "is_empty": true
+            }
+          },
+          "return_code": 0,
+          "status": "done",
+          "supervisor_rehash": {
+            "computed_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+            "match": true
+          }
+        },
+        "supervisor_rehash": {
+          "computed_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+          "match": true
+        },
+        "ts": 1795905099
+      },
+      "s7": {
+        "duration_ms": 2205,
+        "result": "reverted",
+        "ts": 1795905106
+      }
+    }
+  },
+  "reasons": [],
+  "s1_gpg": {
+    "keyserver_import_stderr_attempts": [
+      "gpg: keybox '/c/gpg-home/pubring.kbx' created\r\ngpg: key 6C429F1D8D84F46E: 74 signatures not checked due to missing keys\r\ngpg: /c/gpg-home/trustdb.gpg: trustdb created\r\ngpg: key 6C429F1D8D84F46E: public key \"Notepad++ <don.h@free.fr>\" imported\r\ngpg: Total number processed: 1\r\ngpg:               imported: 1\r\ngpg: no ultimately trusted keys found\r\n"
+    ],
+    "gnupghome": "/c/gpg-home",
+    "mechanism_note": "F3: a success after a retry does not close the S1 mechanism question — it stays open and carried in the log",
+    "npp_import_stderr": "gpg: key 6C429F1D8D84F46E: 56 signatures not checked due to missing keys\r\ngpg: key 6C429F1D8D84F46E: \"Notepad++ <don.h@free.fr>\" not changed\r\ngpg: Total number processed: 1\r\ngpg:              unchanged: 1\r\n",
+    "gpg_version_first_line": "gpg (GnuPG) 2.4.9",
+    "keyserver_import_attempt": 1
+  },
+  "slice_inputs": {
+    "msi_size_bytes": 7933952,
+    "msi_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+    "product_code": "{A23B657D-838B-4C9B-8F9D-386E50C1A76B}",
+    "name_substring": "Notepad++",
+    "ttl_secs": 3600,
+    "upgrade_code": "{CDB13460-04DF-4708-A7FD-4CB4A0684605}",
+    "msi_path": "D:\\a\\_temp\\bimo-slice-slice-46196922334\\npp.8.9.9.1.Installer.x64.msi",
+    "command_id": "slice-npp-001",
+    "install_location_expected": "C:\\bimo-slice\\Notepad++",
+    "install_dir": "C:\\bimo-slice\\Notepad++",
+    "slice_id": "slice-46196922334"
+  },
+  "s6": {
+    "reason": null,
+    "status": "pass",
+    "install_location": "",
+    "product_state": 5,
+    "exe_path": "C:\\bimo-slice\\Notepad++\\notepad++.exe",
+    "exe_present": true
+  },
+  "eye_witness": {
+    "s4_read_ts": "2026-11-28T22:31:46.3442773+00:00",
+    "last_raw_file_event_ts": "2026-11-28T22:31:41.327+00:00",
+    "settle_start_ts": "2026-11-28T22:31:41.7333048+00:00",
+    "status": "pass",
+    "eye_alive": true,
+    "settle_cap_hit": false,
+    "window": [
+      "2026-11-28T22:31:29.378603+00:00",
+      "2026-11-28T22:32:11.7256574+00:00"
+    ],
+    "reason": null,
+    "hits": 4,
+    "settle_decision_ts": "2026-11-28T22:31:46.3380682+00:00"
+  },
+  "runner_note": "does not prove device performance",
+  "restructure_note": "single-live-step restructure built on one unreplicated positive control (diagnostic run (a)); a slice-3 success must not be read back as proof that run (a) replicates",
+  "s1_note": "four checks passed in the S1 step (hash, GPG, Authenticode, winget)",
+  "eye_exit": {
+    "pid": 3592,
+    "exit_code": 0,
+    "killed_by_stop": false,
+    "alive_before_stop": true,
+    "lifetime": "21.1 s",
+    "exited_on_stop": true
+  },
+  "shot_check": {
+    "unit": "bimo-shot",
+    "verdict": "pass",
+    "ts_unix": 1795905106,
+    "perf_tag": "runner-only — does not prove device performance",
+    "checks": {
+      "rate-limiter": {
+        "status": "pass",
+        "details": {
+          "burst_7_in_1s": {
+            "allowed": 5,
+            "refused": 2
+          },
+          "one_per_min_x5_all_allowed": true,
+          "rule": "5 per rolling 10 s (§6)"
+        }
+      },
+      "one-shot": {
+        "status": "pass",
+        "details": {
+          "file": "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\bimo-shot-test-1795905106\\shots\\shot-000001.jpg.dpapi",
+          "width": 1024,
+          "height": 768,
+          "bytes": 253206,
+          "quality": "80",
+          "cold": true,
+          "wait_ms": 136,
+          "encode_ms": 10,
+          "jpeg_magic_ok": true,
+          "sof_dimensions_match": true,
+          "width_le_1920": true,
+          "encrypted_name": true,
+          "raw_not_jpeg": true,
+          "note": "one frame from the persistent session; quality 80 + max width 1920 via WIC (or wic-default-fallback, recorded)"
+        }
+      }
+    },
+    "honest_limits": "capture over a real exclusive-fullscreen game is NOT tested here (second gate, on the Legion); JPEG dimensions are parsed independently from the SOF marker"
+  },
+  "verdict": "pass",
+  "m5_note": "does not prove eye survival outside a live step nor device performance",
+  "slice_window": {
+    "probe_prefix": "C:\\bimo-slice\\bimo-slice-probe-slice-46196922334",
+    "s6_ts": "2026-11-28T22:31:41.72512+00:00",
+    "msi_sha256": "e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80",
+    "arm_ts": "2026-11-28T22:31:29.378603+00:00",
+    "window_end_ts": "2026-11-28T22:32:11.7256574+00:00",
+    "product_dir_expected": "C:\\bimo-slice\\Notepad++",
+    "product_code": "{A23B657D-838B-4C9B-8F9D-386E50C1A76B}",
+    "install_location_expected": "C:\\bimo-slice\\Notepad++",
+    "slice_id": "slice-46196922334",
+    "s3_ts": "2026-11-28T22:31:39+00:00"
+  },
+  "timeout_check": {
+    "fits": true,
+    "job_timeout_secs": 2700,
+    "margin_secs": 240.0,
+    "worst_case_secs": 2460.0,
+    "live_step_timeout_minutes": 42,
+    "budget": [
+      {
+        "secs": 90,
+        "item": "arm + S0c probe"
+      },
+      {
+        "secs": 600,
+        "item": "S1 fetch (5 x curl --max-time 120)"
+      },
+      {
+        "secs": 120,
+        "item": "S1 GPG + Authenticode + P/Invoke"
+      },
+      {
+        "secs": 600,
+        "item": "Phase 1 install (S2+S3)"
+      },
+      {
+        "secs": 60,
+        "item": "S-DIAG capture (listing + registry + MSI log)"
+      },
+      {
+        "secs": 210,
+        "item": "S6 + S4 + S5 (incl. S4 settle cap 30 s, council 25)"
+      },
+      {
+        "secs": 600,
+        "item": "S7 revert"
+      },
+      {
+        "secs": 180,
+        "item": "stop eye + S8 assemble/publish"
+      }
+    ]
+  },
+  "s7": {
+    "status": "pass",
+    "reason": null,
+    "revert_exit": 0,
+    "clean": {
+      "product_absent": true,
+      "install_dir_absent": true,
+      "start_menu_absent": true,
+      "uninstall_key_absent": true,
+      "clean": true
+    }
+  },
+  "checkpoints": [
+    {
+      "phase": "S0",
+      "ts": "2026-11-28T22:31:28.5676645+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S0b",
+      "ts": "2026-11-28T22:31:28.8406705+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S0c",
+      "ts": "2026-11-28T22:31:29.3870955+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S1",
+      "ts": "2026-11-28T22:31:31.5040666+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S1.6",
+      "ts": "2026-11-28T22:31:37.8791586+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "Phase1",
+      "ts": "2026-11-28T22:31:37.8891351+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S-DIAG",
+      "ts": "2026-11-28T22:31:41.6714214+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S6",
+      "ts": "2026-11-28T22:31:41.7186113+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S4",
+      "ts": "2026-11-28T22:31:41.7312840+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S5",
+      "ts": "2026-11-28T22:31:46.3633312+00:00",
+      "note": "enter"
+    },
+    {
+      "phase": "S7",
+      "ts": "2026-11-28T22:31:46.7320410+00:00",
+      "note": "enter-finally"
+    },
+    {
+      "phase": "StopEye",
+      "ts": "2026-11-28T22:31:48.9862358+00:00",
+      "note": "enter-finally"
+    },
+    {
+      "phase": "S8",
+      "ts": "2026-11-28T22:31:49.9422498+00:00",
+      "note": "enter-finally"
+    }
+  ],
+  "diag": {
+    "uninstall_key": {
+      "display_name": "Notepad++ (x64)",
+      "key_present": true,
+      "uninstall_string": "MsiExec.exe /I{A23B657D-838B-4C9B-8F9D-386E50C1A76B}",
+      "install_location": ""
+    },
+    "msi_get_product_info": {
+      "install_location": "",
+      "rc": 0
+    },
+    "step": "S-DIAG",
+    "listing": [
+      {
+        "exists": true,
+        "root": "C:\\bimo-slice",
+        "entries": 229
+      },
+      {
+        "exists": false,
+        "root": "C:\\Program Files\\Notepad++",
+        "entries": 0
+      },
+      {
+        "exists": false,
+        "root": "C:\\Program Files (x86)\\Notepad++",
+        "entries": 0
+      }
+    ],
+    "msi_log": {
+      "present_in_hand_data": true,
+      "copied_size_bytes": 12646
+    },
+    "errors": [],
+    "exe_by_root": [
+      {
+        "exe_path": "C:\\bimo-slice\\Notepad++\\notepad++.exe",
+        "exe_present": true,
+        "root": "C:\\bimo-slice"
+      },
+      {
+        "exe_path": null,
+        "exe_present": false,
+        "root": "C:\\Program Files\\Notepad++"
+      },
+      {
+        "exe_path": null,
+        "exe_present": false,
+        "root": "C:\\Program Files (x86)\\Notepad++"
+      }
+    ],
+    "conditions": [
+      "D1",
+      "D2"
+    ],
+    "council": "21"
+  },
+  "run_id": "46196922334"
+}
