@@ -1,7 +1,0 @@
-gpg: keybox '/c/gpg-home/pubring.kbx' created
-gpg: key 6C429F1D8D84F46E: 74 signatures not checked due to missing keys
-gpg: /c/gpg-home/trustdb.gpg: trustdb created
-gpg: key 6C429F1D8D84F46E: public key "Notepad++ <don.h@free.fr>" imported
-gpg: Total number processed: 1
-gpg:               imported: 1
-gpg: no ultimately trusted keys found
