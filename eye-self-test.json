@@ -47,7 +47,7 @@
       "status": "pass"
     },
     {
-      "detail": "204 lines verified",
+      "detail": "209 lines verified",
       "name": "hash chain valid",
       "status": "pass"
     },
@@ -82,7 +82,7 @@
       "status": "pass"
     },
     {
-      "detail": "204 events checked",
+      "detail": "209 events checked",
       "name": "every log line carries schema 1",
       "status": "pass"
     },
@@ -127,21 +127,20 @@
       "status": "pass"
     }
   ],
-  "crypto": "plain",
-  "events_total": 204,
+  "crypto": "dpapi",
+  "events_total": 209,
   "honest_limits": [
     "runner numbers do not prove device performance (flawhunt 11-z)",
     "no real fullscreen game on the runner; game capture is decided on the Legion (second gate)",
     "Defender realtime was off on the runner in the spike; no Defender check runs here"
   ],
   "notes": [
-    "shots not wired in this build: shot check skipped (feature `eye-shots` + Windows required)",
-    "crypto is plain: explicit opt-in BIMO_EYE_PLAINTEXT_OK=1 recorded in the log (council condition 2); DPAPI stays an arrival-day item"
+    "shots not wired in this build: shot check skipped (feature `eye-shots` + Windows required)"
   ],
   "resources": {
-    "cpu_seconds": 0.25,
-    "elapsed_seconds": 39.0419137,
-    "rss_kb": 7832
+    "cpu_seconds": 0.1875,
+    "elapsed_seconds": 39.0599797,
+    "rss_kb": 9456
   },
   "verdict": "pass"
 }
