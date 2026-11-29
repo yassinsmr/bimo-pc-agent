@@ -104,10 +104,6 @@ name: windows-eye-diagnostic-s4
 
 on:
   workflow_dispatch:
-  push:
-    branches: [hand-thin-slice-c50]
-    paths:
-      - .github/workflows/windows-eye-diagnostic-s4.yml
 
 permissions:
   contents: write
