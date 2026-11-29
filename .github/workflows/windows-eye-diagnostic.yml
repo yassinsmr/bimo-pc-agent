@@ -55,6 +55,10 @@
 # triggerable if it ever reaches main.
 on:
   workflow_dispatch:
+  push:
+    branches: [hand-thin-slice-c50]
+    paths:
+      - .github/workflows/windows-eye-diagnostic.yml
 
 permissions:
   contents: write
