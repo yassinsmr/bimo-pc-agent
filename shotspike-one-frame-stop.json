@@ -1,1 +1,1 @@
-{"check":"one-frame-stop","status":"pass","ts_unix":1795595678,"details":{"frames_seen":1,"width":1024,"height":768,"first_frame_ms":101,"file":"shotspike-stop.jpg","bytes":339731,"note":"session stopped after exactly one frame; no second frame within 2 s"}}
+{"check":"one-frame-stop","status":"pass","ts_unix":1795953511,"details":{"frames_seen":1,"width":1024,"height":768,"first_frame_ms":106,"file":"shotspike-stop.jpg","bytes":339090,"note":"session stopped after exactly one frame; no second frame within 2 s"}}
