@@ -1,0 +1,20 @@
+# Public-surface guard patterns (idea 5, council 45)
+# Lines: directory prefix (trailing slash = whole subtree) or fnmatch glob.
+# fnmatch '*' matches '/' too, so 'crates/*/src/**/auth*.rs' covers any depth.
+# Split clause (flaw-hunt council 2026-11-24 cond. 1): link / execution /
+# auth code and security threat-model docs must NOT live in the public repo.
+
+# Execution code — the whole hand crate
+crates/bimo-hand/
+
+# Link / auth code, wherever it lands inside any crate
+crates/*/src/**/link*.rs
+crates/*/src/**/auth*.rs
+crates/*/src/**/tailscale*.rs
+crates/*/src/**/netbird*.rs
+crates/*/src/**/wireguard*.rs
+crates/*/src/**/headscale*.rs
+
+# Security threat-model docs
+docs/threat-model*
+SECURITY.md

@@ -1,0 +1,47 @@
+# DRAFT — step 4 of the split (cycle 101 prep). Consumer: the cycle that
+# merges split-delete-c101 into public main.
+#
+# To activate: copy public-surface-guard.py + public-surface-guard-patterns.txt
+# into the PUBLIC repo at .github/scripts/ (same directory — the script
+# resolves the patterns file relative to its own location), and add this
+# file as .github/workflows/public-surface-guard.yml, in ONE small unit
+# (script + patterns + workflow, no other change). No allowlist: after the
+# split the public tree must contain zero guarded paths.
+#
+# Verified locally in cycle 101: guard reports CLEAN (0 guarded, enforce
+# exit 0) on ref split-delete-c101 (evidence/split-c101/guard-split-delete-c101.json).
+# The workflow runs on ubuntu-latest (no Windows minutes) and needs only
+# contents: read.
+name: Public surface guard
+
+on:
+  push:
+    paths:
+      - "crates/**"
+      - "apps/**"
+      - "docs/**"
+      - ".github/**"
+      - "SECURITY.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "apps/**"
+      - "docs/**"
+      - ".github/**"
+      - "SECURITY.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run public-surface guard (enforce, no allowlist)
+        run: python3 .github/scripts/public-surface-guard.py --repo . --ref HEAD --mode enforce
