@@ -297,6 +297,13 @@ jobs:
       # LIMIT (council 42 cond. 4): this is a NEGATIVE check only — "0 sites"
       # proves no Parse( on a $ variable; it does NOT prove the casts exist
       # (deleting a cast site entirely prints the same "0 sites").
+      # PERMANENT BLIND SPOT (council 43, cycle 91): ANY `Parse((` form escapes
+      # this pattern forever — the pattern requires `Parse(` followed (after
+      # optional spaces) by a `$` variable, so any `Parse((...` whose first
+      # argument is not a `$` variable is invisible to the guard by design.
+      # The guard is defined as a NEGATIVE check for one literal pattern
+      # only; it does not catch other spellings, a deleted cast, or a
+      # replacement logic. Recorded as a permanent constraint, not a bug.
       - name: Guard — no Parse() on ConvertFrom-Json values (council 40 cond. 5 / I1)
         shell: pwsh
         run: |
