@@ -1,1 +1,1 @@
-{"check":"gcap","status":"pass","ts_unix":1795566031,"details":{"picker":false,"width":1024,"height":768,"first_frame_ms":224,"file":"spike-gcap.png","bytes":270696,"note":"Graphics Capture from primary monitor without picker"}}
+{"check":"gcap","status":"pass","ts_unix":1795953507,"details":{"picker":false,"width":1024,"height":768,"first_frame_ms":192,"file":"spike-gcap.png","bytes":270671,"note":"Graphics Capture from primary monitor without picker"}}
