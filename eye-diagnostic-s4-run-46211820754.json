@@ -1,0 +1,248 @@
+{
+  "reasons": [
+    "the blindness did NOT reproduce: eye saw 250/250 of the user burst and 250/250 of the SYSTEM burst (raw 250/250 and 250/250) — D5 EXCLUSION of user-session burst blindness, NOT acquittal of h3; the slice-8 blindness needs another mechanism",
+    "no flood signal in this run (0 raw.flood lines) — consistent with the notify-7 source reading; flood evidence is coverage: A raw 250/250, B raw 10/10, C raw 250/250"
+  ],
+  "verdict": "diagnosed-s4-burst-seen",
+  "council": 23,
+  "control": {
+    "heartbeat_secs": 1,
+    "exit_code": 0,
+    "mode": "pulse-loop-500ms",
+    "pid": 5636,
+    "lifetime_secs": 79.0610782,
+    "launch_ts": "2026-11-29T01:35:49.5709627+00:00",
+    "survived": true,
+    "pulse_secs": 40,
+    "died_early": false
+  },
+  "live_cycle": {
+    "arm_ts": "2026-11-29T01:35:49.615194+00:00",
+    "step_end_ts": "2026-11-29T01:37:08.6329646+00:00",
+    "raw_tap": {
+      "raw_events": 1536,
+      "shadow_decisions": 523,
+      "present": true,
+      "lines": 2093,
+      "tap_started": true,
+      "heartbeats": 33,
+      "flood_lines": 0,
+      "last_heartbeat_ts": "2026-11-29T01:37:08.038Z",
+      "flood_texts": []
+    },
+    "eye_launch_ts": "2026-11-29T01:35:49.5281346+00:00",
+    "diag_id": "diag-s4-46211820754",
+    "phases": {
+      "control_closeout": {
+        "control_exit_code": 0,
+        "control_has_exited": true,
+        "control_exited": true,
+        "control_exit_ts": "2026-11-29T01:37:08.6320409+00:00"
+      },
+      "liveness_15s": {
+        "last_ts": "2026-11-29T01:36:04.631Z",
+        "at": "15s",
+        "check_ts": "2026-11-29T01:36:04.636294+00:00",
+        "heartbeat_age_secs": 0.0552318,
+        "last_control_pulse_ts": "2026-11-29T01:36:04.5922774+00:00",
+        "process_alive": true,
+        "step_start_ts": "2026-11-29T01:35:49.620959+00:00",
+        "log_lines": 167,
+        "control_alive": true
+      },
+      "axis_c": {
+        "counts": {
+          "eye_missing_count": 0,
+          "eye_seen": 250,
+          "raw_seen": 250,
+          "pattern": "sys-c-*.bin",
+          "dir": "C:\\bimo-slice\\axis-sys-c",
+          "raw_missing_count": 0,
+          "on_disk": 250,
+          "shadow_decided": 250
+        },
+        "task_run_ok": true,
+        "task_run_out": "SUCCESS: Attempted to run the scheduled task \"BimoSysBurst\".",
+        "writer": "NT AUTHORITY\\SYSTEM",
+        "task_create_out": "SUCCESS: The scheduled task \"BimoSysBurst\" has successfully been created.",
+        "marker_found": true,
+        "task_create_ok": true,
+        "write_seconds": 0.229
+      },
+      "axis_a": {
+        "seconds": 0.157,
+        "end_ts": "2026-11-29T01:36:04.8354876+00:00",
+        "start_ts": "2026-11-29T01:36:04.6781709+00:00",
+        "files": 250,
+        "counts": {
+          "eye_missing_count": 0,
+          "eye_seen": 250,
+          "raw_seen": 250,
+          "pattern": "burst-a-*.bin",
+          "dir": "C:\\bimo-slice\\axis-burst-a",
+          "raw_missing_count": 0,
+          "on_disk": 250,
+          "shadow_decided": 250
+        },
+        "rate_per_sec": 1589.2,
+        "dir": "C:\\bimo-slice\\axis-burst-a"
+      },
+      "stop": {
+        "eye_exit_code": 0,
+        "eye_has_exited": true,
+        "eye_alive_before_stop": true,
+        "step_start_ts": "2026-11-29T01:37:07.1408539+00:00",
+        "eye_exited_on_stop": true,
+        "eye_exit_ts": "2026-11-29T01:37:08.6306557+00:00",
+        "eye_killed_by_stop": false,
+        "stop_requested_ts": "2026-11-29T01:37:07.1409188+00:00"
+      },
+      "liveness_end": {
+        "last_ts": "2026-11-29T01:37:06.623Z",
+        "at": "end",
+        "check_ts": "2026-11-29T01:37:07.1381106+00:00",
+        "heartbeat_age_secs": 0.5150688,
+        "last_control_pulse_ts": "2026-11-29T01:36:29.8131856+00:00",
+        "process_alive": true,
+        "step_start_ts": "2026-11-29T01:37:07.1334679+00:00",
+        "log_lines": 1774,
+        "control_alive": false
+      },
+      "arm": {
+        "armed": true,
+        "control_alive_at_arm": true,
+        "eye_alive_at_arm": true,
+        "arm_ts": "2026-11-29T01:35:49.615194+00:00"
+      },
+      "axis_b": {
+        "seconds": 27.1,
+        "end_ts": "2026-11-29T01:36:44.0944163+00:00",
+        "start_ts": "2026-11-29T01:36:17.019085+00:00",
+        "files": 10,
+        "counts": {
+          "eye_missing_count": 0,
+          "eye_seen": 10,
+          "raw_seen": 10,
+          "pattern": "drip-b-*.bin",
+          "dir": "C:\\bimo-slice\\axis-drip-b",
+          "raw_missing_count": 0,
+          "on_disk": 10,
+          "shadow_decided": 10
+        },
+        "dir": "C:\\bimo-slice\\axis-drip-b"
+      }
+    },
+    "control_launch_ts": "2026-11-29T01:35:49.5709627+00:00",
+    "eye_pid": 6776,
+    "control_pid": 5636,
+    "step_start_ts": "2026-11-29T01:35:49.4559717+00:00",
+    "armed": true,
+    "final": {
+      "last_ts": "2026-11-29T01:37:08.625Z",
+      "eye_stopped_file": true,
+      "log_encrypted": false,
+      "heartbeat_ts": null,
+      "control_pulse_count": 80,
+      "control_pulse_max_gap_secs": 0.558,
+      "heartbeat_age_secs": null,
+      "writer_exit_trace": "[eye] writer_loop exit: channel closed (all producers dropped)",
+      "has_agent_stop": true,
+      "log_lines": 1776,
+      "control_last_pulse_ts": "2026-11-29T01:36:29.8131856+00:00"
+    }
+  },
+  "armed": true,
+  "diag_id": "diag-s4-46211820754",
+  "run": 1,
+  "m5_note": "does not prove eye survival outside a live step nor device performance",
+  "arm_ts": "2026-11-29T01:35:49.615194+00:00",
+  "run_id": "46211820754",
+  "eventlog": {
+    "window_end": "2026-11-29T01:37:11.8918429+00:00",
+    "entries": [],
+    "queried": true,
+    "note": null,
+    "count": 0,
+    "window_start": "2026-11-29T01:35:44.615194+00:00"
+  },
+  "eye_pid": 6776,
+  "raw_tap": {
+    "raw_events": 1536,
+    "shadow_decisions": 523,
+    "present": true,
+    "lines": 2093,
+    "tap_started": true,
+    "heartbeats": 33,
+    "flood_lines": 0,
+    "last_heartbeat_ts": "2026-11-29T01:37:08.038Z",
+    "flood_texts": []
+  },
+  "run_kind": "s4-diagnostic",
+  "runner_note": "does not prove device performance",
+  "axes": {
+    "c": {
+      "counts": {
+        "eye_missing_count": 0,
+        "eye_seen": 250,
+        "raw_seen": 250,
+        "pattern": "sys-c-*.bin",
+        "dir": "C:\\bimo-slice\\axis-sys-c",
+        "raw_missing_count": 0,
+        "on_disk": 250,
+        "shadow_decided": 250
+      },
+      "task_run_ok": true,
+      "task_run_out": "SUCCESS: Attempted to run the scheduled task \"BimoSysBurst\".",
+      "writer": "NT AUTHORITY\\SYSTEM",
+      "task_create_out": "SUCCESS: The scheduled task \"BimoSysBurst\" has successfully been created.",
+      "marker_found": true,
+      "task_create_ok": true,
+      "write_seconds": 0.229
+    },
+    "a": {
+      "seconds": 0.157,
+      "end_ts": "2026-11-29T01:36:04.8354876+00:00",
+      "start_ts": "2026-11-29T01:36:04.6781709+00:00",
+      "files": 250,
+      "counts": {
+        "eye_missing_count": 0,
+        "eye_seen": 250,
+        "raw_seen": 250,
+        "pattern": "burst-a-*.bin",
+        "dir": "C:\\bimo-slice\\axis-burst-a",
+        "raw_missing_count": 0,
+        "on_disk": 250,
+        "shadow_decided": 250
+      },
+      "rate_per_sec": 1589.2,
+      "dir": "C:\\bimo-slice\\axis-burst-a"
+    },
+    "b": {
+      "seconds": 27.1,
+      "end_ts": "2026-11-29T01:36:44.0944163+00:00",
+      "start_ts": "2026-11-29T01:36:17.019085+00:00",
+      "files": 10,
+      "counts": {
+        "eye_missing_count": 0,
+        "eye_seen": 10,
+        "raw_seen": 10,
+        "pattern": "drip-b-*.bin",
+        "dir": "C:\\bimo-slice\\axis-drip-b",
+        "raw_missing_count": 0,
+        "on_disk": 10,
+        "shadow_decided": 10
+      },
+      "dir": "C:\\bimo-slice\\axis-drip-b"
+    }
+  },
+  "eye_exit": {
+    "exited_on_stop": true,
+    "exit_code": 0,
+    "killed_by_stop": false,
+    "natural": true
+  },
+  "signature": "diagnosed-s4-burst-seen",
+  "defender": {
+    "defender_realtime_protection": false
+  }
+}
