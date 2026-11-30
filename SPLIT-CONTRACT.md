@@ -1,6 +1,10 @@
 # Split contract — bimo-pc-agent (public) (council 46, idea 4)
 
 **Status:** adopted directly by council 46 (5/5 صلاح), cycle 102.
+**Boundary change, cycle 119:** the private repo now holds THREE
+crates — `bimo-hand`, `bimo-dashboard` (added cycle 109) and
+`bimo-watchdog` (added cycle 119). The private copy of this file was
+updated with the same table in the same cycle.
 **Purpose:** the split (council 45 (c), Yassin: «الفصل أولا», cycles
 100–101) moved the hand crate to the private repo
 `bimo-pc-agent-private`. This contract turns the split from a
@@ -12,7 +16,7 @@ silently in a future push.
 | Repo | Owns |
 |---|---|
 | `bimo-pc-agent` (this repo, public) | `crates/bimo-eye`, `crates/bimo-shot`, the proof gate, the island |
-| `bimo-pc-agent-private` | `crates/bimo-hand` ONLY — link / execution / auth code |
+| `bimo-pc-agent-private` | `crates/bimo-hand` + `crates/bimo-dashboard` + `crates/bimo-watchdog` — link / execution / auth code, the guardian dashboard, and the supervisor |
 
 ## Rules
 

@@ -7,6 +7,10 @@
 # Execution code — the whole hand crate
 crates/bimo-hand/
 
+# Guardian dashboard + supervisor — private crates since cycles 109 / 119
+crates/bimo-dashboard/
+crates/bimo-watchdog/
+
 # Link / auth code, wherever it lands inside any crate
 crates/*/src/**/link*.rs
 crates/*/src/**/auth*.rs
