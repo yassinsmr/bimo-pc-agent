@@ -1,0 +1,14 @@
+# Hand flake log (council 46, ideas 2+3: env fingerprint + flake log, one mechanism)
+
+One line per hand run, appended automatically by windows-hand.yml. The environment fingerprint lives in hand-self-test.json (nv_fingerprint); this log is the time series.
+
+RULE (executor idea): two flakes on the same phase in one week = mandatory investigation before any new hand change.
+STOP CLAUSE (council 46 cond. 4): a run failing 8.1 with cancel-cap-tree-alive (live tree after the cancel cap — the run-1 pattern) drops the split approval to (c) automatically, no new council. The trigger is recorded here as a STOP-CLAUSE-TRIGGERED marker file.
+
+Backfilled from the dev log (cycle 100; values read from evidence/split-c100/*.json):
+| 1 | fail | inconclusive | cancel-cap-tree-alive | 5004 |  | (run 1: cancel hit the 5000 ms cap, tree alive, ui_calls 0, return null) |
+| 2 | pass | pass |  | 1572 | 1602 | (run 2: green on the same commit, no change) |
+
+| run | verdict | 8.1 | cancel_failure_kind | cancel_ms | return_code | runner |
+|-----|---------|-----|----------------------|-----------|-------------|--------|
+| 61 | fail | fail | handler-never-fired | 0 |  | GitHub Actions 1000000950 |
