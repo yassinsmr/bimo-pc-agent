@@ -714,6 +714,17 @@ jobs:
               if (Test-Path $p) { try { return Get-Content $p -Raw | ConvertFrom-Json } catch { return $null } }
               return $null
             }
+            # Council 216 N14/M14: hand-slice.json may embed supervisor
+            # evidence; salt-redact it BEFORE it is read into
+            # slice-results.json, so both published files carry the
+            # same salted e= values. Fail-closed: a redaction failure
+            # stops publication.
+            if (Test-Path "$sliceDir\hand-slice.json") {
+              python scripts/redact-element-hashes.py "$sliceDir\hand-slice.json"
+              if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; nothing published" }
+              python scripts/check-publish-egress.py --scan-file "$sliceDir\hand-slice.json"
+              if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed; nothing published" }
+            }
             $hs = Read-JsonOrNull "$sliceDir\hand-slice.json"
             $inputs = Read-JsonOrNull "$sliceDir\slice-inputs.json"
             $witF = Read-JsonOrNull "$sliceDir\witness.json"
@@ -795,6 +806,8 @@ jobs:
               runner_note = "does not prove device performance"
             }
             $results | ConvertTo-Json -Depth 10 | Out-File -FilePath "$sliceDir\slice-results.json" -Encoding utf8
+            python scripts/check-publish-egress.py --scan-file "$sliceDir\slice-results.json"
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed; nothing published" }
             "SLICE_VERDICT=$verdict" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
             # Push to the hand-results branch under a DISTINCT name —
             # never clobber hand-self-test.json. Retry once after a
@@ -807,6 +820,8 @@ jobs:
             # slice-results.json is the evidence and MUST land on every
             # run, pass or fail.
             $resultsName = "hand-thin-slice-run-$env:GITHUB_RUN_ID.json"
+            Copy-Item scripts/redact-element-hashes.py "$env:RUNNER_TEMP\redact-element-hashes.py" -Force
+            Copy-Item scripts/check-publish-egress.py "$env:RUNNER_TEMP\check-publish-egress.py" -Force
             git config user.name "BIMO"
             git config user.email "bimo@yassinsmr.local"
             git fetch origin hand-results
@@ -836,8 +851,42 @@ jobs:
           if ($verdict -ne "pass") { throw "slice verdict: $verdict — per council 27 reopen rule, a non-pass run reopens M5 immediately; no further slice run without a new council" }
           Write-Host "slice verdict: pass"
 
-      - name: Upload slice results + raw logs (mandatory)
+      # Council 216 N14/M14: every artifact text file is salt-redacted
+      # and scanner-checked before upload, including when the live
+      # step timed out before S8. Upload is gated on this step.
+      - name: Publish egress redact + scan — slice artifact
+        id: egress-scan
         if: always()
+        shell: pwsh
+        run: |
+          $redactor = if (Test-Path "$env:RUNNER_TEMP\redact-element-hashes.py") { "$env:RUNNER_TEMP\redact-element-hashes.py" } else { "scripts/redact-element-hashes.py" }
+          $scanner = if (Test-Path "$env:RUNNER_TEMP\check-publish-egress.py") { "$env:RUNNER_TEMP\check-publish-egress.py" } else { "scripts/check-publish-egress.py" }
+          if (-not $env:SLICE_DIR) {
+            Write-Host "publish-egress: SLICE_DIR unset (early failure); no slice artifact files to scan"
+            exit 0
+          }
+          $names = @("slice-results.json","hand-slice.json","slice-inputs.json","slice-window.json","witness.json","settle-poll.json","s6.json","s7.json","diag.json","diag-listing.txt","diag-uninstall-key.json","msi-install.log","slice-checkpoints.json","slice-timeout-check.json","threshold-pin.json","gpg-version.txt","gpg-keyserver-attempt1.stderr","gpg-keyserver-attempt2.stderr","gpg-npp-attempt1.stderr")
+          $paths = @()
+          foreach ($name in $names) {
+            $path = Join-Path $env:SLICE_DIR $name
+            if (Test-Path $path) { $paths += $path }
+          }
+          if ($paths.Count -gt 0) {
+            # One invocation = one salt for the whole artifact, so
+            # cross-file e= equality survives (council 218). Branch
+            # copies carry the publish salt; artifact copies carry
+            # this salt — equality holds within each set.
+            python $redactor @paths
+            if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed on slice artifact; upload blocked" }
+            foreach ($path in $paths) {
+              python $scanner --scan-file $path
+              if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on $path; upload blocked" }
+            }
+          }
+          Write-Host "publish-egress: slice artifact redact+scan PASS"
+
+      - name: Upload slice results + raw logs (mandatory)
+        if: always() && steps.egress-scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: hand-thin-slice-run-${{ github.run_id }}

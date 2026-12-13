@@ -1,0 +1,159 @@
+{
+  "entries": {
+    ".circleci/config.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "authenticity spike summary/result only; no hand fingerprint producer",
+      "sinks": {
+        "store-artifacts": 2
+      }
+    },
+    ".github/workflows/arrival-dry-run.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "arrival rehearsal evidence; no hand fingerprint producer",
+      "sinks": {
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/eye-shot-spike.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "eye/shot spike evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/eye-shot-unit.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "eye/shot unit evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/eye-spike.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "eye spike evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/eye-window-spike.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "eye window evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/guardian-inheritance-spike.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "guardian inheritance evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 2,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/guardian-thin-slice.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "guardian slice evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 2,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/netbird-dry-run.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "network dry-run evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 3,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/repair-coverage-cloud-run.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "repair coverage evidence; no hand fingerprint producer",
+      "sinks": {
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/secret-scan.yml": {
+      "classification": "logs-only",
+      "rationale": "pattern scan + egress inventory/self-test + flake-rule self-test on every push; logs only, no artifact/summary/push sink",
+      "sinks": {}
+    },
+    ".github/workflows/windows-authenticity-spike.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "authenticity spike evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 3,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-eye.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "eye evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-gate.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "island gate evidence; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-hand-brakes-drill.yml": {
+      "classification": "redacted-e",
+      "rationale": "brakes-drill.json is salt-redacted and scanner-checked before artifact upload; logs carry verdicts only",
+      "sinks": {
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-hand-thin-slice-run.yml": {
+      "classification": "redacted-e",
+      "rationale": "hand-slice.json salt-redacted before embedding in slice-results.json, both scanner-checked before hand-results publish; artifact files one-salt redacted+scanned in their own step (branch salt vs artifact salt differ, equality within each set); dispatch-only, no rerun authorized by this inventory",
+      "sinks": {
+        "git-push": 2,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-hand.yml": {
+      "classification": "redacted-e",
+      "rationale": "hand-self-test.json canary-checked, salt-redacted, scanner-checked before hand-results publish; artifact uploads this-run RUNNER_TEMP copy re-redacted+scanned in its own step (never stale branch copy); flake log scanner+flake-rule checked, no e= segment; Cargo.lock push e-free; stdout verdict only",
+      "sinks": {
+        "git-push": 3,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-organize.yml": {
+      "classification": "redacted-e",
+      "rationale": "organize-selftest.json salt-redacted+scanner-checked before hand-results publish; artifact uploads this-run RUNNER_TEMP copy re-redacted+scanned in its own step; logs verdict only",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-recycle-spike.yml": {
+      "classification": "redacted-e",
+      "rationale": "recycle result JSON one-salt redacted+scanner-checked before spike-results publish; artifact uploads /tmp/spike-publish copies re-redacted one-salt+scanned in its own step; logs verdict only",
+      "sinks": {
+        "git-push": 1,
+        "upload-artifact": 1
+      }
+    },
+    ".github/workflows/windows-watchdog.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "watchdog evidence and Cargo.lock; no hand fingerprint producer",
+      "sinks": {
+        "git-push": 2,
+        "upload-artifact": 2
+      }
+    }
+  },
+  "rule": "council-216-M14: every CI egress sink is inventoried; a new, removed, or reclassified sink fails check-publish-egress.py until this file is updated in the same change. Hand fingerprint e= values may leave only after scripts/redact-element-hashes.py salt-redaction and a scanner pass.",
+  "version": 1
+}

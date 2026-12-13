@@ -45,6 +45,9 @@ on:
     paths:
       - "crates/bimo-hand/**"
       - ".github/workflows/windows-organize.yml"
+      - "scripts/redact-element-hashes.py"
+      - "scripts/check-publish-egress.py"
+      - "scripts/publish-egress-inventory.json"
       - "Cargo.toml"
       - "Cargo.lock"
 
@@ -123,12 +126,20 @@ jobs:
             New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\organize-results" | Out-Null
             Move-Item organize-selftest.json "$env:RUNNER_TEMP\organize-results\organize-selftest.json" -Force
             $jsonPath = "$env:RUNNER_TEMP\organize-results\organize-selftest.json"
+            # Council 216 N14/M14: hand-adjacent evidence leaves only
+            # salt-redacted and scanner-checked.
+            python scripts/redact-element-hashes.py $jsonPath
+            if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; nothing published" }
+            python scripts/check-publish-egress.py --scan-file $jsonPath
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed; nothing published" }
+            Copy-Item scripts/check-publish-egress.py "$env:RUNNER_TEMP\check-publish-egress.py" -Force
+            Copy-Item scripts/redact-element-hashes.py "$env:RUNNER_TEMP\redact-element-hashes.py" -Force
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git fetch origin hand-results
             git checkout hand-results
             git pull --rebase origin hand-results
-            Move-Item $jsonPath organize-selftest.json -Force
+            Copy-Item $jsonPath organize-selftest.json -Force
             git add organize-selftest.json
             if (git diff --cached --quiet) {
               Write-Host "no organize results to commit"
@@ -140,13 +151,28 @@ jobs:
             Write-Host "no organize-selftest.json to publish"
           }
 
-      - name: Upload organize self-test + binary
+      - name: Publish egress scan — organize artifact
+        id: egress-scan
         if: always()
+        shell: pwsh
+        run: |
+          $tempJson = "$env:RUNNER_TEMP\organize-results\organize-selftest.json"
+          if (Test-Path $tempJson) {
+            python "$env:RUNNER_TEMP\redact-element-hashes.py" $tempJson
+            if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; upload blocked" }
+            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file $tempJson
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress artifact scan failed closed; upload blocked" }
+          } else {
+            Write-Host "publish-egress artifact scan: no this-run organize-selftest.json in RUNNER_TEMP"
+          }
+
+      - name: Upload organize self-test + binary
+        if: always() && steps.egress-scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: organize-selftest
           path: |
-            organize-selftest.json
+            ${{ runner.temp }}\organize-results\organize-selftest.json
             target/x86_64-pc-windows-msvc/release/bimo-organize-selftest.exe
           retention-days: 30
 

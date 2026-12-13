@@ -25,6 +25,9 @@ on:
     paths:
       - "crates/bimo-hand/**"
       - ".github/workflows/windows-hand-brakes-drill.yml"
+      - "scripts/redact-element-hashes.py"
+      - "scripts/check-publish-egress.py"
+      - "scripts/publish-egress-inventory.json"
 
 permissions:
   contents: read
@@ -84,8 +87,24 @@ jobs:
           .\target\x86_64-pc-windows-msvc\release\bimo-hand-brakes-drill.exe --full --msi "$env:RUNNER_TEMP\brakes-fixture.msi" --out brakes-drill.json
           Write-Host "drill exit code: $LASTEXITCODE"
 
-      - name: Upload drill evidence
+      # Council 216 N14/M14: drill evidence leaves only salt-redacted
+      # and scanner-checked. Upload is gated on this step succeeding.
+      - name: Publish egress redact + scan — drill evidence
+        id: egress-scan
         if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path brakes-drill.json) {
+            python scripts/redact-element-hashes.py brakes-drill.json
+            if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; upload blocked" }
+            python scripts/check-publish-egress.py --scan-file brakes-drill.json
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed; upload blocked" }
+          } else {
+            Write-Host "publish-egress: brakes-drill.json absent; upload will fail on missing evidence as before"
+          }
+
+      - name: Upload drill evidence
+        if: always() && steps.egress-scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: brakes-drill-evidence

@@ -19,6 +19,17 @@
 #     approval to (c) automatically — recorded as a marker file here;
 # (4) the split-contract guard (council 46, idea 4): this repo holds
 #     bimo-hand ONLY — any reference to the other crates fails the run.
+#
+# FLAKE/RUN RULE 216-v1 (council 216 condition 4, predeclared cycle
+# 399 — no run-until-pass): every run counts and stays in the flake
+# log; closure needs two consecutive clean runs on the exact same
+# SHA; any fail/inconclusive resets the count to zero; an ambient or
+# msiserver precondition classifies a failure, it never converts it
+# to a pass; a dispatch rerun needs its purpose recorded before it
+# is launched (exact-head evidence or named classification), and a
+# pass after a fail starts the count at one, never closes it; the
+# same failure signature twice in one week requires investigation
+# before any new hand change.
 name: Windows Hand
 
 on:
@@ -30,6 +41,8 @@ on:
       - ".github/workflows/windows-hand.yml"
       - "scripts/check-lifecycle-invariants.py"
       - "scripts/redact-element-hashes.py"
+      - "scripts/check-publish-egress.py"
+      - "scripts/publish-egress-inventory.json"
       - "Cargo.toml"
       - "Cargo.lock"
 
@@ -61,6 +74,25 @@ jobs:
           $secretHits = @(Get-ChildItem -File .github/workflows/*.yml | Select-String -Pattern '\$\{\{\s*secrets\.' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
           if ($secretHits) { throw "public-covenant FAIL: workflow secret references: $($secretHits -join ', ')" }
           Write-Host "public-covenant guard: clean (8 crates, no workflow secrets)"
+
+      # N14 + M14 (council 216): explicit publish-egress evidence in
+      # the CI log, not implied by a later publish success. The
+      # self-test proves the negative shapes (unclassified sink,
+      # leaked canary, malformed e=); the inventory check fails on
+      # any unclassified CI egress sink in any workflow.
+      - name: Publish egress scanner + inventory (N14/M14)
+        shell: pwsh
+        run: |
+          python scripts/check-publish-egress.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python scripts/check-publish-egress.py --check-workflows
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python scripts/check-flake-rule.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item scripts/redact-element-hashes.py "$env:RUNNER_TEMP\redact-element-hashes.py" -Force
+          Copy-Item scripts/check-publish-egress.py "$env:RUNNER_TEMP\check-publish-egress.py" -Force
+          Copy-Item scripts/check-flake-rule.py "$env:RUNNER_TEMP\check-flake-rule.py" -Force
+          Write-Host "publish-egress: explicit CI evidence PASS (self-test + inventory)"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -115,6 +147,22 @@ jobs:
         run: |
           $msi = @()
           try { $msi = @(Get-Process msiexec -ErrorAction Stop | Select-Object Id, StartTime) } catch {}
+          # Council 216 condition 4: msiserver precondition capture.
+          # Classification only — it never converts a fail to a pass
+          # (flake/run rule 216-v1 in the header).
+          $msiStatus = "unknown"
+          $msiService = @{ status = "unknown"; start_type = $null; error = $null }
+          try {
+            $svc = Get-Service msiserver -ErrorAction Stop
+            $msiStatus = $svc.Status.ToString()
+            $msiService = @{ status = $msiStatus; start_type = $svc.StartType.ToString(); error = $null }
+          } catch {
+            $msiService.error = $_.Exception.Message
+          }
+          $precondition = if ($msi.Count -gt 0) { "msiexec-present" }
+            elseif ($msiStatus -eq "Stopped") { "msiserver-stopped" }
+            elseif ($msiStatus -eq "Running") { "msiserver-running-no-msiexec" }
+            else { "msiserver-unknown" }
           @{
             image_version = $env:ImageVersion
             runner_name = "${{ runner.name }}"
@@ -122,8 +170,10 @@ jobs:
             rustc_version = (rustc --version)
             cargo_version = (cargo --version)
             msiexec_before = $msi
+            msiserver_before = $msiService
+            msiserver_precondition = $precondition
           } | ConvertTo-Json -Depth 4 | Out-File -FilePath "$env:RUNNER_TEMP\env-before.json" -Encoding utf8
-          Write-Host "env-before captured: image=$env:ImageVersion runner=${{ runner.name }} msiexec_before=$($msi.Count)"
+          Write-Host "env-before captured: image=$env:ImageVersion runner=${{ runner.name }} msiexec_before=$($msi.Count) msiserver_precondition=$precondition"
 
       - name: Run bimo-hand-self-test
         shell: pwsh
@@ -184,6 +234,21 @@ jobs:
           if ((Test-Path hand-self-test.json) -and (Test-Path "$env:RUNNER_TEMP\env-before.json")) {
             $rep = Get-Content hand-self-test.json -Raw | ConvertFrom-Json
             $before = Get-Content "$env:RUNNER_TEMP\env-before.json" -Raw | ConvertFrom-Json
+            $msiAfter = @()
+            try { $msiAfter = @(Get-Process msiexec -ErrorAction Stop | Select-Object Id, StartTime) } catch {}
+            $msiStatusAfter = "unknown"
+            $msiServiceAfter = @{ status = "unknown"; start_type = $null; error = $null }
+            try {
+              $svcAfter = Get-Service msiserver -ErrorAction Stop
+              $msiStatusAfter = $svcAfter.Status.ToString()
+              $msiServiceAfter = @{ status = $msiStatusAfter; start_type = $svcAfter.StartType.ToString(); error = $null }
+            } catch {
+              $msiServiceAfter.error = $_.Exception.Message
+            }
+            $preconditionAfter = if ($msiAfter.Count -gt 0) { "msiexec-present" }
+              elseif ($msiStatusAfter -eq "Stopped") { "msiserver-stopped" }
+              elseif ($msiStatusAfter -eq "Running") { "msiserver-running-no-msiexec" }
+              else { "msiserver-unknown" }
             $fp = @{
               runner_image = $before.image_version
               runner_name = $before.runner_name
@@ -191,6 +256,12 @@ jobs:
               rustc_version = $before.rustc_version
               cargo_version = $before.cargo_version
               msiexec_before = $before.msiexec_before
+              msiserver_before = $before.msiserver_before
+              msiserver_precondition = $before.msiserver_precondition
+              msiexec_after = $msiAfter
+              msiserver_after = $msiServiceAfter
+              msiserver_postcondition = $preconditionAfter
+              flake_rule = "216-v1"
             }
             $rep | Add-Member -NotePropertyName env_fingerprint -NotePropertyValue $fp -Force
             $rep | ConvertTo-Json -Depth 10 | Out-File hand-self-test.json -Encoding utf8
@@ -231,11 +302,16 @@ jobs:
             python scripts/redact-element-hashes.py $canary
             if ($LASTEXITCODE -ne 0) { throw "redact canary failed; nothing published" }
             if ((Get-Content $canary -Raw) -match "0123456789abcdef") { throw "redact canary: original hash survived; nothing published" }
+            Write-Host "redact canary: PASS known original salted away (explicit CI evidence, council 216)"
             '{"f":"t3:w=0;e=Enabled:NOTHEX;u=0;x=0"}' | Out-File $canary -Encoding utf8
             python scripts/redact-element-hashes.py $canary
             if ($LASTEXITCODE -eq 0) { throw "redact canary: malformed e= accepted; nothing published" }
+            Write-Host "redact canary: PASS malformed e= rejected fail-closed (explicit CI evidence, council 216)"
             python scripts/redact-element-hashes.py $jsonPath
             if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; nothing published" }
+            python scripts/check-publish-egress.py --scan-file $jsonPath
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed; nothing published" }
+            Copy-Item scripts/check-publish-egress.py "$env:RUNNER_TEMP\check-publish-egress.py" -Force
             $rep = Get-Content $jsonPath -Raw | ConvertFrom-Json
             $runNumber = "${{ github.run_number }}"
             $runnerName = "${{ runner.name }}"
@@ -246,14 +322,19 @@ jobs:
               $cancelMs = $p81.measured.cancel_ms
               $rc = $p81.measured.installers[0].phase_b.return_code
             }
-            $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName |"
+            $precondition = $rep.env_fingerprint.msiserver_precondition
+            if (-not $precondition) { $precondition = "msiserver-unknown" }
+            $postcondition = $rep.env_fingerprint.msiserver_postcondition
+            if (-not $postcondition) { $postcondition = "msiserver-unknown" }
+            $flakeDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName | pre=$precondition | after=$postcondition | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate |"
             $stopTriggered = (($p81.status -eq "fail" -or $p81.status -eq "inconclusive") -and $kind -eq "cancel-cap-tree-alive")
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git fetch origin hand-results
             git checkout hand-results
             git pull --rebase origin hand-results
-            Move-Item $jsonPath hand-self-test.json -Force
+            Copy-Item $jsonPath hand-self-test.json -Force
             git add hand-self-test.json
             if (-not (Test-Path hand-flake-log.md)) {
               @(
@@ -272,7 +353,20 @@ jobs:
                 "|-----|---------|-----|----------------------|-----------|-------------|--------|"
               ) | Out-File -FilePath hand-flake-log.md -Encoding utf8
             }
+            if (-not (Select-String -Path hand-flake-log.md -Pattern "rule=216-v1" -Quiet)) {
+              @(
+                "",
+                "FLAKE/RUN RULE 216-v1 (council 216, predeclared cycle 399; computable form council 218): every run counts; clean = verdict pass + 8.1 pass + precondition not msiserver-unknown; closure needs two consecutive clean runs on the exact same SHA (sha= column, checked by scripts/check-flake-rule.py); any fail/inconclusive/not-clean resets the count; ambient/msiserver precondition classifies, never converts a fail to a pass; a dispatch rerun needs its purpose recorded before launch; a pass after a fail starts the count at one; same failure signature (verdict|8.1|cancel_failure_kind) twice in one week requires investigation before any new hand change.",
+                "",
+                "| run | verdict | 8.1 | cancel_failure_kind | cancel_ms | return_code | runner | msiserver_pre | msiserver_after | rule | sha | date |",
+                "|-----|---------|-----|----------------------|-----------|-------------|--------|---------------|-----------------|------|-----|------|"
+              ) | Add-Content -Path hand-flake-log.md -Encoding utf8
+            }
             Add-Content -Path hand-flake-log.md -Value $flakeLine -Encoding utf8
+            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file hand-self-test.json --scan-file hand-flake-log.md
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on publish files; nothing pushed" }
+            python "$env:RUNNER_TEMP\check-flake-rule.py" hand-flake-log.md
+            if ($LASTEXITCODE -ne 0) { throw "flake-rule checker failed on hand-flake-log.md; nothing pushed" }
             git add hand-flake-log.md
             if ($stopTriggered) {
               @(
@@ -295,13 +389,36 @@ jobs:
             if ($stopTriggered) { throw "STOP-CLAUSE-TRIGGERED: run $runNumber failed 8.1 with cancel-cap-tree-alive — split approval drops to (c) automatically (council 46 cond. 4)" }
           }
 
-      - name: Upload hand-self-test results
+      - name: Publish egress scan — artifact files
+        id: egress-scan
         if: always()
+        shell: pwsh
+        run: |
+          # Artifact evidence comes from RUNNER_TEMP (this run's file),
+          # never the workspace root, which may hold a stale tracked
+          # copy from the hand-results branch. Redact it here too:
+          # scan-only cannot distinguish salted from original.
+          $tempJson = "$env:RUNNER_TEMP\hand-results\hand-self-test.json"
+          if (Test-Path $tempJson) {
+            python "$env:RUNNER_TEMP\redact-element-hashes.py" $tempJson
+            if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; upload blocked" }
+            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file $tempJson
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress artifact scan failed closed; upload blocked" }
+          } else {
+            Write-Host "publish-egress artifact scan: no this-run hand-self-test.json in RUNNER_TEMP"
+          }
+          if (Test-Path hand-flake-log.md) {
+            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file hand-flake-log.md
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress flake-log scan failed closed; upload blocked" }
+          }
+
+      - name: Upload hand-self-test results
+        if: always() && steps.egress-scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: hand-self-test
           path: |
-            hand-self-test.json
+            ${{ runner.temp }}\hand-results\hand-self-test.json
             hand-flake-log.md
             target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe
             target\x86_64-pc-windows-msvc\release\bimo-hand-supervisor.exe

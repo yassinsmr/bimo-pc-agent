@@ -37,6 +37,9 @@ on:
     paths:
       - "crates/bimo-hand/**"
       - ".github/workflows/windows-recycle-spike.yml"
+      - "scripts/redact-element-hashes.py"
+      - "scripts/check-publish-egress.py"
+      - "scripts/publish-egress-inventory.json"
       - "Cargo.toml"
       - "Cargo.lock"
 
@@ -97,6 +100,21 @@ jobs:
           # spike-results branch already tracks files of the same names:
           # checking the branch out would abort ("would be overwritten").
           # Move results aside first, check out, move them back.
+          # Council 216 N14/M14: hand-adjacent evidence leaves only
+          # salt-redacted and scanner-checked, before any publish.
+          files=""
+          for f in recycle-delete.json recycle-restore.json recycle-oversize.json recycle-spike-results.json; do
+            [ -f "$f" ] && files="$files $f"
+          done
+          if [ -n "$files" ]; then
+            # One invocation = one salt for the whole run (council 218).
+            python scripts/redact-element-hashes.py $files || { echo "redact-element-hashes failed closed; nothing published"; exit 1; }
+            for f in $files; do
+              python scripts/check-publish-egress.py --scan-file "$f" || { echo "publish-egress scan failed closed; nothing published"; exit 1; }
+            done
+          fi
+          cp scripts/check-publish-egress.py /tmp/check-publish-egress.py
+          cp scripts/redact-element-hashes.py /tmp/redact-element-hashes.py
           mkdir -p /tmp/spike-publish
           for f in recycle-delete.json recycle-restore.json recycle-oversize.json recycle-spike-results.json; do
             [ -f "$f" ] && mv -f "$f" /tmp/spike-publish/
@@ -107,7 +125,7 @@ jobs:
           else
             git checkout -B spike-results
           fi
-          mv -f /tmp/spike-publish/* . 2>/dev/null || true
+          cp -f /tmp/spike-publish/* . 2>/dev/null || true
           git add -f recycle-delete.json recycle-restore.json recycle-oversize.json recycle-spike-results.json || true
           if git diff --cached --quiet; then
             echo "no spike results to commit"
@@ -116,15 +134,32 @@ jobs:
             git push origin spike-results
           fi
 
-      - name: Upload spike results + binary
+      - name: Publish egress scan — recycle artifact
+        id: egress-scan
         if: always()
+        shell: bash
+        run: |
+          files=""
+          for f in recycle-delete.json recycle-restore.json recycle-oversize.json recycle-spike-results.json; do
+            [ -f "/tmp/spike-publish/$f" ] && files="$files /tmp/spike-publish/$f"
+          done
+          if [ -n "$files" ]; then
+            python /tmp/redact-element-hashes.py $files || { echo "redact-element-hashes failed closed; upload blocked"; exit 1; }
+            for f in $files; do
+              python /tmp/check-publish-egress.py --scan-file "$f" || { echo "publish-egress artifact scan failed closed; upload blocked"; exit 1; }
+            done
+          fi
+          echo "publish-egress artifact scan: PASS"
+
+      - name: Upload spike results + binary
+        if: always() && steps.egress-scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: recycle-spike
           path: |
-            recycle-delete.json
-            recycle-restore.json
-            recycle-oversize.json
-            recycle-spike-results.json
+            /tmp/spike-publish/recycle-delete.json
+            /tmp/spike-publish/recycle-restore.json
+            /tmp/spike-publish/recycle-oversize.json
+            /tmp/spike-publish/recycle-spike-results.json
             target/x86_64-pc-windows-msvc/release/bimo-recycle-spike.exe
           retention-days: 30
