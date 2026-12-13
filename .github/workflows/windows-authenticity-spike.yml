@@ -1,0 +1,87 @@
+# Windows authenticity spike (council 202 condition 2 / idea S1, cycle 389):
+# virtual service account + journal ACL refusal + named-pipe client
+# identity + DPAPI-sealed HMAC on a real Windows runner.
+#
+# LABEL (binding): mechanism-proven / device-unproven. A green run is
+# never arrival evidence; T1-T5 on the Legion remain the arrival gate.
+name: Windows Authenticity Spike
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/authenticity-spike/**"
+      - ".github/workflows/windows-authenticity-spike.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  spike:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run authenticity spike
+        shell: pwsh
+        run: ./scripts/authenticity-spike/run-spike.ps1
+
+      - name: Publish summary to spike-results
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path auth-spike-summary.json) {
+            Move-Item auth-spike-summary.json "$env:RUNNER_TEMP\auth-spike-summary.json" -Force
+            if (Test-Path auth-spike-result.json) {
+              Move-Item auth-spike-result.json "$env:RUNNER_TEMP\auth-spike-result.json" -Force
+            }
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin spike-results
+            git checkout spike-results
+            git pull --rebase origin spike-results
+            Move-Item "$env:RUNNER_TEMP\auth-spike-summary.json" auth-spike-summary.json -Force
+            if (Test-Path "$env:RUNNER_TEMP\auth-spike-result.json") {
+              Move-Item "$env:RUNNER_TEMP\auth-spike-result.json" auth-spike-result.json -Force
+            }
+            git add auth-spike-summary.json auth-spike-result.json
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "auth-spike: summary from run ${{ github.run_number }} (mechanism-proven/device-unproven)"
+              git push origin spike-results
+              if ($LASTEXITCODE -ne 0) {
+                git pull --rebase origin spike-results
+                git push origin spike-results
+              }
+            }
+          } else {
+            # Failure is evidence too: publish a named failure marker.
+            @{ label = 'mechanism-proven/device-unproven'; verdict = 'fail'; run = '${{ github.run_number }}'; commit = '${{ github.sha }}' } |
+              ConvertTo-Json | Out-File "$env:RUNNER_TEMP\auth-spike-summary.json" -Encoding utf8
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin spike-results
+            git checkout spike-results
+            git pull --rebase origin spike-results
+            Move-Item "$env:RUNNER_TEMP\auth-spike-summary.json" auth-spike-summary.json -Force
+            git add auth-spike-summary.json
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "auth-spike: FAILURE marker from run ${{ github.run_number }}"
+              git push origin spike-results
+            }
+          }
+
+      - name: Upload spike results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auth-spike
+          path: |
+            auth-spike-summary.json
+            auth-spike-result.json
+          retention-days: 30
+          if-no-files-found: warn

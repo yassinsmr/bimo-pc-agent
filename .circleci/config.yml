@@ -1,0 +1,44 @@
+# CircleCI Windows runner (Yassin approved 2026-12-13 after GitHub Actions
+# free minutes for December ran out). Mirrors
+# .github/workflows/windows-authenticity-spike.yml.
+# LABEL (binding): mechanism-proven / device-unproven. A green run is
+# never arrival evidence; T1-T5 on the Legion remain the arrival gate.
+version: 2.1
+
+jobs:
+  authenticity-spike:
+    resource_class: windows.medium
+    machine:
+      image: 'windows-server-2022-gui:current'
+      shell: 'powershell.exe -ExecutionPolicy Bypass'
+    environment:
+      # run-spike.ps1 expects the GitHub Actions variable; provide it here
+      # so the reviewed script stays unchanged.
+      # Outside the user profile: the NT SERVICE virtual account must be
+      # able to read the compiled exe (GitHub's RUNNER_TEMP is similarly
+      # outside the profile). The script re-ACLs the journal itself.
+      RUNNER_TEMP: 'C:\bimo-runner-temp'
+    steps:
+      - checkout
+      - run:
+          name: Prepare runner temp
+          command: |
+            New-Item -ItemType Directory -Force -Path $env:RUNNER_TEMP | Out-Null
+            icacls $env:RUNNER_TEMP /grant 'Users:(OI)(CI)RX' | Out-Null
+      - run:
+          name: Run authenticity spike
+          command: ./scripts/authenticity-spike/run-spike.ps1
+      - store_artifacts:
+          path: auth-spike-summary.json
+          destination: auth-spike-summary.json
+      - store_artifacts:
+          path: auth-spike-result.json
+          destination: auth-spike-result.json
+
+workflows:
+  windows-spike:
+    jobs:
+      - authenticity-spike:
+          filters:
+            branches:
+              only: main

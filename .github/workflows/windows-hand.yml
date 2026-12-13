@@ -1,0 +1,303 @@
+# Windows Hand (Unit 3 Part 4): build + test bimo-hand, run the self-test
+# (proofs 8.1-8.13, red-line verdict), publish hand-self-test.json to
+# the hand-results branch and upload the results as an artifact.
+# Mirrors .github/workflows/windows-eye.yml.
+#
+# RULE: no merge until CI is green on the branch; after merge, CI on the
+# new main must be green too.
+#
+# CYCLE 102 (council 46): this workflow also carries —
+# (1) the ordering pin (idea 4, council 45): an EXTERNAL assertion on
+#     probe_8_12e in hand-self-test.json — the binary under test cannot
+#     weaken it, because the contract lives here, not in the binary;
+# (2) the env fingerprint (council 46, ideas 2+3): runner image, OS,
+#     toolchain versions and the msiexec state before the test, merged
+#     into hand-self-test.json as env_fingerprint;
+# (3) the flake log: one line per run appended to hand-flake-log.md on
+#     the hand-results branch, plus the STOP CLAUSE (council 46 cond. 4):
+#     a run failing 8.1 with cancel-cap-tree-alive drops the split
+#     approval to (c) automatically — recorded as a marker file here;
+# (4) the split-contract guard (council 46, idea 4): this repo holds
+#     bimo-hand ONLY — any reference to the other crates fails the run.
+name: Windows Hand
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/bimo-hand/**"
+      - ".github/workflows/windows-hand.yml"
+      - "scripts/check-lifecycle-invariants.py"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: write
+
+jobs:
+  hand:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # SPLIT-CONTRACT GUARD (council 46, idea 4 — SPLIT-CONTRACT.md):
+      # this private repo holds the sensitive crates ONLY (hand,
+      # dashboard, watchdog — see SPLIT-CONTRACT.md). Any code/config/
+      # workflow reference to the public crates fails the run at once,
+      # so the split can never erode silently. The pattern is built by
+      # concatenation so the literal never appears in this file itself
+      # (otherwise the guard would flag its own step). Allowlisted: the
+      # three doc comments that say "mirroring bimo-eye ..." — prose,
+      # not code (control.rs:2, crypto.rs:1, queue.rs:1).
+      # CYCLE 119: the members list was corrected here — it still said
+      # [bimo-hand] only, stale since cycle 109 added bimo-dashboard
+      # without updating the guard. The boundary is now the three
+      # private crates, per the updated SPLIT-CONTRACT.md.
+      - name: Guard — split contract (no cross-repo crate references)
+        shell: pwsh
+        run: |
+          $pat = 'bimo-' + 'eye|bimo-' + 'shot'
+          $files = @(
+            (Get-ChildItem -Recurse -File crates/bimo-hand/src -Filter *.rs)
+            (Get-ChildItem -File .github/workflows/*.yml)
+            (Get-Item Cargo.toml)
+            (Get-Item Cargo.lock)
+          )
+          $hits = @($files | Select-String -Pattern $pat | Where-Object { $_.Line -notmatch 'mirroring bimo-eye' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+          if ($hits) { throw "split-contract FAIL: cross-repo crate references: $($hits -join ', ')" }
+          $members = @(Select-String -Path Cargo.toml -Pattern 'crates/bimo-[a-z]+' | ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
+          $expected = @('crates/bimo-dashboard', 'crates/bimo-hand', 'crates/bimo-watchdog')
+          if (($members -join ',') -ne ($expected -join ',')) { throw "split-contract FAIL: Cargo.toml members must be exactly [$($expected -join ', ')], found: $($members -join ', ')" }
+          Write-Host "split-contract guard: clean (hand + dashboard + watchdog only)"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # FIRST build WITHOUT --locked: it regenerates Cargo.lock for the
+      # new crate. Commit Cargo.lock back to the same branch if it
+      # changed (same git config/commit/push pattern as the
+      # results-publish step below).
+      - name: Build once without --locked and commit Cargo.lock if it changed
+        shell: pwsh
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc -p bimo-hand --all-features
+                    if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "hand: regenerate Cargo.lock for bimo-hand"
+            git push origin HEAD:${{ github.ref_name }}
+          }
+
+      - name: Build bimo-hand (locked)
+        shell: pwsh
+        run: cargo build --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
+
+      - name: Test bimo-hand (locked)
+        shell: pwsh
+        run: cargo test --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
+
+      - name: Check no VLC constants outside self_test.rs
+        shell: pwsh
+        run: |
+          $hits = Get-ChildItem -Recurse -File crates/bimo-hand/src -Filter *.rs |
+            Where-Object { $_.Name -ne 'self_test.rs' } |
+            Select-String -Pattern 'vlc|videolan|3\.0\.20|firefox|mozilla'
+          if ($hits) {
+            $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line)" }
+            throw 'VLC constants found outside self_test.rs (spec 8.11, condition 4)'
+          }
+
+      # ENV FINGERPRINT, part 1 (council 46, ideas 2+3): capture the
+      # runner environment BEFORE the test runs — runner image, runner
+      # name, OS version, toolchain versions, and the msiexec state
+      # before the test. Part 2 (after the test) merges this into
+      # hand-self-test.json as env_fingerprint, so a future flake can
+      # be judged against the environment it ran in.
+      - name: Capture env fingerprint (before test)
+        shell: pwsh
+        run: |
+          $msi = @()
+          try { $msi = @(Get-Process msiexec -ErrorAction Stop | Select-Object Id, StartTime) } catch {}
+          @{
+            image_version = $env:ImageVersion
+            runner_name = "${{ runner.name }}"
+            os_version = [Environment]::OSVersion.VersionString
+            rustc_version = (rustc --version)
+            cargo_version = (cargo --version)
+            msiexec_before = $msi
+          } | ConvertTo-Json -Depth 4 | Out-File -FilePath "$env:RUNNER_TEMP\env-before.json" -Encoding utf8
+          Write-Host "env-before captured: image=$env:ImageVersion runner=${{ runner.name }} msiexec_before=$($msi.Count)"
+
+      - name: Run bimo-hand-self-test
+        shell: pwsh
+        run: .\target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe --out hand-self-test.json
+
+      # LIFECYCLE INVARIANTS (council 178 condition 3, cycle 377):
+      # external checker over request_lifecycles — terminal xor
+      # never-started reason, legal event order. Self-test first
+      # (bad shapes must fail), then the real report. Runs even
+      # when the self-test failed: malformed diagnostics fail
+      # loudly instead of posing as repeatability.
+      - name: Lifecycle invariants — external checker on request_lifecycles
+        if: always()
+        shell: pwsh
+        run: |
+          python scripts/check-lifecycle-invariants.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path hand-self-test.json)) { throw "lifecycle-invariants-missing: hand-self-test.json not found" }
+          python scripts/check-lifecycle-invariants.py hand-self-test.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # ORDERING PIN (idea 4, council 45; council 46 cond. 1): the
+      # EXTERNAL contract on probe_8_12e. Reads hand-self-test.json
+      # and pins all four cases — e1/e2 must answer needs_approval
+      # (the class gate fires before any hash is computed), e3
+      # file_not_found, e4 sha256-mismatch. A missing probe fails
+      # loudly as ordering-pin-missing (never a silent null); a
+      # mismatch fails as ordering-pin-mismatch. Runs even when the
+      # self-test itself failed — the pin must hold on a failing run
+      # too. No DateTimeOffset::Parse anywhere (I1 guard).
+      - name: Ordering pin — external assertion on probe_8_12e
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path hand-self-test.json)) { throw "ordering-pin-missing: hand-self-test.json not found" }
+          $rep = Get-Content hand-self-test.json -Raw | ConvertFrom-Json
+          $probe = $rep.probe_8_12e
+          if ($null -eq $probe) { throw "ordering-pin-missing: hand-self-test.json carries no probe_8_12e" }
+          $cases = $probe.cases
+          if ($null -eq $cases) { throw "ordering-pin-missing: probe_8_12e.cases absent" }
+          foreach ($k in @("e1", "e2", "e3", "e4")) {
+            if ($null -eq $cases.$k) { throw "ordering-pin-missing: probe case $k absent" }
+          }
+          $pin = @{ e1 = "needs_approval"; e2 = "needs_approval"; e3 = "file_not_found"; e4 = "sha256-mismatch" }
+          foreach ($k in $pin.Keys) {
+            $c = $cases.$k
+            if ($c.expected -ne $pin[$k] -or $c.got -ne $pin[$k] -or $c.pass -ne $true) {
+              throw "ordering-pin-mismatch: case $k expected/got=$($c.expected)/$($c.got) pass=$($c.pass), pinned to $($pin[$k])"
+            }
+          }
+          Write-Host "Ordering pin: e1/e2/e4 as pinned"
+
+      # ENV FINGERPRINT, part 2: merge env-before.json into the report.
+      - name: Merge env fingerprint into hand-self-test.json
+        if: always()
+        shell: pwsh
+        run: |
+          if ((Test-Path hand-self-test.json) -and (Test-Path "$env:RUNNER_TEMP\env-before.json")) {
+            $rep = Get-Content hand-self-test.json -Raw | ConvertFrom-Json
+            $before = Get-Content "$env:RUNNER_TEMP\env-before.json" -Raw | ConvertFrom-Json
+            $fp = @{
+              runner_image = $before.image_version
+              runner_name = $before.runner_name
+              os_version = $before.os_version
+              rustc_version = $before.rustc_version
+              cargo_version = $before.cargo_version
+              msiexec_before = $before.msiexec_before
+            }
+            $rep | Add-Member -NotePropertyName env_fingerprint -NotePropertyValue $fp -Force
+            $rep | ConvertTo-Json -Depth 10 | Out-File hand-self-test.json -Encoding utf8
+            Write-Host "env fingerprint recorded in hand-self-test.json"
+          } else {
+            Write-Host "env fingerprint skipped: hand-self-test.json or env-before.json missing"
+          }
+
+      # Same pattern as windows-eye: move aside, checkout hand-results,
+      # move back, commit, push. NEVER force-push. Extended in cycle
+      # 102 (council 46): appends one line per run to hand-flake-log.md
+      # on the results branch, and enforces the STOP CLAUSE (cond. 4):
+      # a run failing 8.1 with cancel-cap-tree-alive (the run-1
+      # pattern: live tree after the cancel cap) records a
+      # STOP-CLAUSE-TRIGGERED marker and fails this step AFTER the
+      # push, so the evidence lands and the run still fails loudly.
+      # A rebase + retry covers the race with the slice workflow,
+      # which publishes to this same branch.
+      - name: Publish hand-self-test.json + flake log to hand-results
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path hand-self-test.json) {
+            New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\hand-results" | Out-Null
+            Move-Item hand-self-test.json "$env:RUNNER_TEMP\hand-results\hand-self-test.json" -Force
+            $jsonPath = "$env:RUNNER_TEMP\hand-results\hand-self-test.json"
+            $rep = Get-Content $jsonPath -Raw | ConvertFrom-Json
+            $runNumber = "${{ github.run_number }}"
+            $runnerName = "${{ runner.name }}"
+            $p81 = $rep.proofs.'8.1'
+            $kind = $null; $cancelMs = $null; $rc = $null
+            if ($null -ne $p81) {
+              $kind = $p81.measured.installers[0].phase_b.cancel_failure_kind
+              $cancelMs = $p81.measured.cancel_ms
+              $rc = $p81.measured.installers[0].phase_b.return_code
+            }
+            $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName |"
+            $stopTriggered = (($p81.status -eq "fail" -or $p81.status -eq "inconclusive") -and $kind -eq "cancel-cap-tree-alive")
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin hand-results
+            git checkout hand-results
+            git pull --rebase origin hand-results
+            Move-Item $jsonPath hand-self-test.json -Force
+            git add hand-self-test.json
+            if (-not (Test-Path hand-flake-log.md)) {
+              @(
+                "# Hand flake log (council 46, ideas 2+3: env fingerprint + flake log, one mechanism)",
+                "",
+                "One line per hand run, appended automatically by windows-hand.yml. The environment fingerprint lives in hand-self-test.json (`env_fingerprint`); this log is the time series.",
+                "",
+                "RULE (executor idea): two flakes on the same phase in one week = mandatory investigation before any new hand change.",
+                "STOP CLAUSE (council 46 cond. 4): a run failing 8.1 with `cancel-cap-tree-alive` (live tree after the cancel cap — the run-1 pattern) drops the split approval to (c) automatically, no new council. The trigger is recorded here as a STOP-CLAUSE-TRIGGERED marker file.",
+                "",
+                "Backfilled from the dev log (cycle 100; values read from evidence/split-c100/*.json):",
+                "| 1 | fail | inconclusive | cancel-cap-tree-alive | 5004 |  | (run 1: cancel hit the 5000 ms cap, tree alive, ui_calls 0, return null) |",
+                "| 2 | pass | pass |  | 1572 | 1602 | (run 2: green on the same commit, no change) |",
+                "",
+                "| run | verdict | 8.1 | cancel_failure_kind | cancel_ms | return_code | runner |",
+                "|-----|---------|-----|----------------------|-----------|-------------|--------|"
+              ) | Out-File -FilePath hand-flake-log.md -Encoding utf8
+            }
+            Add-Content -Path hand-flake-log.md -Value $flakeLine -Encoding utf8
+            git add hand-flake-log.md
+            if ($stopTriggered) {
+              @(
+                "# STOP-CLAUSE-TRIGGERED",
+                "",
+                "Council 46 condition 4: run $runNumber failed 8.1 with `cancel-cap-tree-alive` (live tree after the cancel cap) — the run-1 pattern repeated. The split approval drops to (c) automatically, no new council. Next step: investigate the cancel path before any new hand run is trusted.",
+                ""
+              ) | Out-File -FilePath STOP-CLAUSE-TRIGGERED.md -Encoding utf8
+              git add STOP-CLAUSE-TRIGGERED.md
+            }
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "hand: hand-self-test.json from run $runNumber"
+              git push origin hand-results
+              if ($LASTEXITCODE -ne 0) {
+                git pull --rebase origin hand-results
+                git push origin hand-results
+              }
+            }
+            if ($stopTriggered) { throw "STOP-CLAUSE-TRIGGERED: run $runNumber failed 8.1 with cancel-cap-tree-alive — split approval drops to (c) automatically (council 46 cond. 4)" }
+          }
+
+      - name: Upload hand-self-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hand-self-test
+          path: |
+            hand-self-test.json
+            hand-flake-log.md
+            target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe
+            target\x86_64-pc-windows-msvc\release\bimo-hand-supervisor.exe
+          retention-days: 30
+          if-no-files-found: warn

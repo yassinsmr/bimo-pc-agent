@@ -1,0 +1,2256 @@
+# Windows Watchdog (Unit 4, council 59, cycle 119): build + test
+# bimo-watchdog, run the six design scenarios (§12) on a real Windows
+# runner, run the user-session launch spike (condition 5), and publish
+# watchdog-test-results.json to the watchdog-results branch.
+#
+# RULE: no merge until CI is green on the branch; after merge, CI on the
+# new main must be green too.
+#
+# The scenarios use the dummy agent (a test harness, never shipped) and
+# CI-tuned thresholds (beat 2s / poll 1s / silence 6s) so a run takes
+# ~4 minutes, not the production 30s/90s cadence. The thresholds are
+# the same code path — only the numbers differ, passed as CLI flags.
+#
+# Measurements on the runner are tagged "runner does not prove device
+# performance" (flaw-hunt rule 11z): they prove the budget shape, not
+# the Legion's numbers.
+name: Windows Watchdog
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/bimo-watchdog/**"
+      - "scripts/rehearsal/build-rehearsal.ps1"
+      - "scripts/rehearsal/match-real.ps1"
+      - "scripts/rehearsal/match-real.sh"
+      - "scripts/rehearsal/run-rehearsal.ps1"
+      - ".github/workflows/windows-watchdog.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: write
+
+jobs:
+  watchdog:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # FIRST build WITHOUT --locked: it regenerates Cargo.lock for the
+      # new crate. Commit Cargo.lock back to the same branch if it
+      # changed (same git config/commit/push pattern as windows-hand).
+      - name: Build once without --locked and commit Cargo.lock if it changed
+        shell: pwsh
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc -p bimo-watchdog
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "watchdog: regenerate Cargo.lock for bimo-watchdog"
+            git push origin HEAD:${{ github.ref_name }}
+          }
+
+      - name: Build bimo-watchdog (locked)
+        shell: pwsh
+        run: cargo build --release --target x86_64-pc-windows-msvc --locked -p bimo-watchdog
+
+      - name: Test bimo-watchdog (locked)
+        shell: pwsh
+        run: cargo test --release --target x86_64-pc-windows-msvc --locked -p bimo-watchdog
+
+      # Cycle 128 (council 66, §20 executor): the rollback-execute
+      # binary's exit contracts on pinned fixtures — clean -> 0 with
+      # the manifests swapped and the re-check requested, unverified
+      # signature -> 3 with a refused line and nothing swapped,
+      # missing request -> 2. This checks the binary's full path
+      # (parse -> verify -> gates -> swap -> record), which the unit
+      # tests do not exercise. Exit codes are captured at once
+      # ($LASTEXITCODE is rewritten by any later native call) and
+      # reset to 0 only after the asserts — never before them.
+      - name: Rollback-execute contracts (exit codes 0/3/2)
+        shell: pwsh
+        run: |
+          $bin = ".\target\x86_64-pc-windows-msvc\release\rollback-execute.exe"
+          $fix = "$env:GITHUB_WORKSPACE\crates\bimo-watchdog\tests\fixtures\rollback-executor"
+          $root = "$env:RUNNER_TEMP\rollback-executor"
+          New-Item -ItemType Directory -Force -Path "$root\data" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$root\data\manifest.previous.json"
+          & $bin "$fix\request-clean.json" --data-dir "$root\data"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "clean rollback-execute exited $code, expected 0" }
+          $cur = (Get-Content "$root\data\manifest.json" -Raw | ConvertFrom-Json).version
+          if ($cur -ne '2026-11-28.1') { throw "current manifest is $cur after clean execute, expected 2026-11-28.1" }
+          $prev = (Get-Content "$root\data\manifest.previous.json" -Raw | ConvertFrom-Json).version
+          if ($prev -ne '2026-11-29.1') { throw "previous manifest is $prev after clean execute, expected 2026-11-29.1" }
+          $log = Get-Content "$root\data\dashboard.log.jsonl" -Raw
+          if ($log -notmatch 'definitions\.rollback"') { throw "clean execute left no rollback line" }
+          $req = Get-Content "$root\data\recheck-request.json" -Raw | ConvertFrom-Json
+          if ($req.files.Count -ne 2) { throw "recheck request lists $($req.files.Count) files, expected 2" }
+          # Cycle 131 (council 68 idea (a)): the written request
+          # carries its own birth stamp — the fixture's ts.
+          if ($req.created_at -ne 1795953600) { throw "recheck request created_at is $($req.created_at), expected 1795953600" }
+          # Cycle 135 (§25): a successful rollback writes the target
+          # snapshot beside the request — byte-identical to the
+          # target (previous) manifest, and hashing to the request's
+          # own target fingerprint.
+          if (-not (Test-Path "$root\data\manifest.target.json")) { throw "clean execute wrote no target snapshot" }
+          $snapHash = (Get-FileHash "$root\data\manifest.target.json" -Algorithm SHA256).Hash.ToLower()
+          # Cycle 135 fix (run #22): the reference is the FIXTURE
+          # file, never `$root\data\manifest.previous.json` — after
+          # the swap that file holds the OLD current (2026-11-29.1),
+          # not the target. The first version of this assert compared
+          # the snapshot against it and failed on a correct snapshot
+          # (26b29e98… = the fixture target hash = the request
+          # fingerprint; 4200795f… was the old current's hash).
+          $tgtHash = (Get-FileHash "$fix\previous-manifest.json" -Algorithm SHA256).Hash.ToLower()
+          if ($snapHash -ne $tgtHash) { throw "target snapshot hash $snapHash differs from the target manifest hash $tgtHash" }
+          if ($req.target_fingerprint -ne $snapHash) { throw "request target_fingerprint $($req.target_fingerprint) differs from the snapshot hash $snapHash" }
+          New-Item -ItemType Directory -Force -Path "$root\data2" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data2\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$root\data2\manifest.previous.json"
+          & $bin "$fix\request-unverified.json" --data-dir "$root\data2"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "unverified rollback-execute exited $code, expected 3" }
+          $cur2 = (Get-Content "$root\data2\manifest.json" -Raw | ConvertFrom-Json).version
+          if ($cur2 -ne '2026-11-29.1') { throw "refused execute moved the current manifest to $cur2" }
+          if (Test-Path "$root\data2\recheck-request.json") { throw "refused execute wrote a recheck request" }
+          $log2 = Get-Content "$root\data2\dashboard.log.jsonl" -Raw
+          if ($log2 -notmatch 'definitions\.rollback_refused') { throw "refused execute left no refused line" }
+          & $bin "$fix\does-not-exist.json" --data-dir "$root\data2" 2>$null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "missing request exited $code, expected 2" }
+          # --dry-run (§21): gates only, no writes of any kind — no
+          # swap, no re-check request, no audit log file at all.
+          New-Item -ItemType Directory -Force -Path "$root\data3" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data3\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$root\data3\manifest.previous.json"
+          $out = & $bin "$fix\request-clean.json" --data-dir "$root\data3" --dry-run
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "dry-run clean exited $code, expected 0" }
+          if ($out -notmatch 'would_execute') { throw "dry-run clean printed '$out', expected would_execute" }
+          # Cycle 133 (§23): the dry-run verdict carries the gate
+          # fingerprints — each must equal the SHA-256 of the fixture
+          # manifest it attests, so CI proves the hash covers the
+          # exact bytes gate 7 read.
+          $dry = $out | ConvertFrom-Json
+          $curHash = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash.ToLower()
+          $tgtHash = (Get-FileHash "$fix\previous-manifest.json" -Algorithm SHA256).Hash.ToLower()
+          if ($dry.current_fingerprint -ne $curHash) { throw "dry-run current_fingerprint is $($dry.current_fingerprint), expected $curHash" }
+          if ($dry.target_fingerprint -ne $tgtHash) { throw "dry-run target_fingerprint is $($dry.target_fingerprint), expected $tgtHash" }
+          $cur3 = (Get-Content "$root\data3\manifest.json" -Raw | ConvertFrom-Json).version
+          if ($cur3 -ne '2026-11-29.1') { throw "dry run moved the current manifest to $cur3" }
+          if (Test-Path "$root\data3\recheck-request.json") { throw "dry run wrote a recheck request" }
+          if (Test-Path "$root\data3\dashboard.log.jsonl") { throw "dry run wrote an audit log" }
+          $out = & $bin "$fix\request-unverified.json" --data-dir "$root\data3" --dry-run
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "dry-run unverified exited $code, expected 3" }
+          if ($out -notmatch 'would_refuse') { throw "dry-run unverified printed '$out', expected would_refuse" }
+          if ($out -notmatch 'signature_not_verified') { throw "dry-run unverified printed '$out', expected signature_not_verified" }
+          if (Test-Path "$root\data3\dashboard.log.jsonl") { throw "dry-run refusal wrote an audit log" }
+          New-Item -ItemType Directory -Force -Path "$root\data4" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data4\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$root\data4\manifest.previous.json"
+          '{}' | Out-File -FilePath "$root\data4\recheck-request.json" -Encoding utf8 -NoNewline
+          $out = & $bin "$fix\request-clean.json" --data-dir "$root\data4" --dry-run
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "dry-run pending exited $code, expected 3" }
+          if ($out -notmatch 'recheck_pending') { throw "dry-run pending printed '$out', expected recheck_pending" }
+          # Cycle 130 (council 67 idea (b)): the pending refusal names
+          # the request's age from its read-only mtime.
+          if ($out -notmatch 'recheck_pending: .* old') { throw "dry-run pending printed '$out', expected recheck_pending with age" }
+          # Cycle 131 (council 69, condition 1): the age carries its
+          # source — a `{}` file has no stamp, so the age is
+          # mtime-derived and says so.
+          if ($out -notmatch 'recheck_pending: .* old \(mtime\)') { throw "dry-run pending printed '$out', expected recheck_pending with age (mtime)" }
+          if ((Get-Content "$root\data4\recheck-request.json" -Raw) -ne '{}') { throw "dry run touched the pending recheck request" }
+          if (Test-Path "$root\data4\dashboard.log.jsonl") { throw "dry-run pending wrote an audit log" }
+          # Cycle 131 (council 68 idea (a)): the age comes from the
+          # request's own `created_at` stamp first, not the mtime.
+          # A request created 3d30m ago but just written (fresh
+          # mtime, as after a restore/copy/touch) must still read as
+          # 3 days old — the mtime alone would lie (`0s old`).
+          New-Item -ItemType Directory -Force -Path "$root\data6" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data6\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$root\data6\manifest.previous.json"
+          $stampEpoch = [int64]((Get-Date).ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds - (3*86400 + 1800)
+          (@{ created_at = $stampEpoch } | ConvertTo-Json) | Out-File -FilePath "$root\data6\recheck-request.json" -Encoding utf8 -NoNewline
+          $out = & $bin "$fix\request-clean.json" --data-dir "$root\data6" --dry-run
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "dry-run stamped-pending exited $code, expected 3" }
+          if ($out -notmatch 'recheck_pending: 3d\d+m old') { throw "dry-run stamped-pending printed '$out', expected recheck_pending: 3d..m old" }
+          # Cycle 131 (council 69, condition 1): the age carries its
+          # source — a stamp-derived age says (created_at).
+          if ($out -notmatch 'recheck_pending: 3d\d+m old \(created_at\)') { throw "dry-run stamped-pending printed '$out', expected recheck_pending: 3d..m old (created_at)" }
+          $stamped = Get-Content "$root\data6\recheck-request.json" -Raw | ConvertFrom-Json
+          if ($stamped.created_at -ne $stampEpoch) { throw "dry run touched the stamped pending recheck request" }
+          if (Test-Path "$root\data6\dashboard.log.jsonl") { throw "dry-run stamped-pending wrote an audit log" }
+          # Cycle 131 (council 69, condition 2): a legacy file has no
+          # `created_at` but carries `ts` since cycle 128, stamped in
+          # the same call that wrote the file — the age comes from
+          # `ts`, never `0s old` from the fresh mtime.
+          New-Item -ItemType Directory -Force -Path "$root\data7" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data7\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$root\data7\manifest.previous.json"
+          $tsEpoch = [int64]((Get-Date).ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds - (3*86400 + 1800)
+          (@{ ts = $tsEpoch } | ConvertTo-Json) | Out-File -FilePath "$root\data7\recheck-request.json" -Encoding utf8 -NoNewline
+          $out = & $bin "$fix\request-clean.json" --data-dir "$root\data7" --dry-run
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "dry-run legacy-ts exited $code, expected 3" }
+          if ($out -notmatch 'recheck_pending: 3d\d+m old \(ts\)') { throw "dry-run legacy-ts printed '$out', expected recheck_pending: 3d..m old (ts)" }
+          $legacy = Get-Content "$root\data7\recheck-request.json" -Raw | ConvertFrom-Json
+          if ($legacy.ts -ne $tsEpoch) { throw "dry run touched the legacy pending recheck request" }
+          if (Test-Path "$root\data7\dashboard.log.jsonl") { throw "dry-run legacy-ts wrote an audit log" }
+          # Council 67, condition 2: `--data-dir --dry-run` must be a
+          # usage error, never a silent entry into the live path. The
+          # trap only fires when a directory literally named
+          # `--dry-run` exists, so the test creates one (with valid
+          # data) in the step's working directory first.
+          $trapDir = "$env:GITHUB_WORKSPACE\--dry-run"
+          New-Item -ItemType Directory -Force -Path $trapDir | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$trapDir\manifest.json"
+          Copy-Item "$fix\previous-manifest.json" "$trapDir\manifest.previous.json"
+          & $bin "$fix\request-clean.json" --data-dir --dry-run 2>$null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "--data-dir --dry-run exited $code, expected 2" }
+          $curTrap = (Get-Content "$trapDir\manifest.json" -Raw | ConvertFrom-Json).version
+          if ($curTrap -ne '2026-11-29.1') { throw "parser trap fired: current manifest is $curTrap after --data-dir --dry-run" }
+          if (Test-Path "$trapDir\dashboard.log.jsonl") { throw "parser trap fired: audit log written by --data-dir --dry-run" }
+          Remove-Item -Recurse -Force $trapDir
+          # Council 67, condition 3: WouldFail prints machine-readable
+          # JSON on stdout (alongside the stderr line) — exit 3 alone
+          # cannot tell a routine refusal from a disk fault.
+          New-Item -ItemType Directory -Force -Path "$root\data5" | Out-Null
+          Copy-Item "$fix\previous-manifest.json" "$root\data5\manifest.previous.json"
+          New-Item -ItemType Directory -Force -Path "$root\data5\manifest.json" | Out-Null
+          $out = & $bin "$fix\request-clean.json" --data-dir "$root\data5" --dry-run 2>$null
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "dry-run would-fail exited $code, expected 3" }
+          $parsed = $out | ConvertFrom-Json
+          if ($parsed.outcome -ne 'would_fail') { throw "dry-run would-fail printed '$out', expected would_fail JSON" }
+          if ($parsed.step -ne 'load_current') { throw "dry-run would-fail step is '$($parsed.step)', expected load_current" }
+          if (Test-Path "$root\data5\dashboard.log.jsonl") { throw "dry-run would-fail wrote an audit log" }
+          $LASTEXITCODE = 0
+
+      # Cycle 132 (council 70, §22 consumer): the recheck-consume
+      # binary's exit contracts on pinned fixtures — clean consume ->
+      # 0 with one verdict per file + a summary in recheck.log.jsonl
+      # and the request deleted (and nothing in dashboard.log.jsonl,
+      # whose six-name vocabulary the re-check events must not enter);
+      # --inspect -> 0, read-only, the request intact; version
+      # mismatch -> 3 with the request intact; corrupt request -> 3
+      # with the request intact; supervisor --clear -> 0 with an
+      # audited cleared line; no request -> 0 no_recheck_pending.
+      # Exit codes are captured at once ($LASTEXITCODE is rewritten by
+      # any later native call) and reset to 0 only after the asserts.
+      - name: Recheck-consume contracts (exit codes 0/3/2)
+        shell: pwsh
+        run: |
+          $bin = ".\target\x86_64-pc-windows-msvc\release\recheck-consume.exe"
+          $fix = "$env:GITHUB_WORKSPACE\crates\bimo-watchdog\tests\fixtures\recheck-consumer"
+          $root = "$env:RUNNER_TEMP\recheck-consumer"
+          # Clean consume: unchanged + changed + missing in one
+          # request (a.bin is "hello", b.bin's recorded hash is wrong
+          # on purpose, gone.bin does not exist).
+          New-Item -ItemType Directory -Force -Path "$root\data1\files" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data1\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data1\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data1\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data1\recheck-request.json"
+          $out = & $bin --data-dir "$root\data1"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "clean recheck-consume exited $code, expected 0" }
+          if ($out -notmatch 'consumed') { throw "clean recheck-consume printed '$out', expected consumed" }
+          if ($out -notmatch '"unchanged":1') { throw "clean recheck-consume printed '$out', expected unchanged 1" }
+          if ($out -notmatch '"changed":1') { throw "clean recheck-consume printed '$out', expected changed 1" }
+          if ($out -notmatch '"missing":1') { throw "clean recheck-consume printed '$out', expected missing 1" }
+          # Council 72, condition 2: a fingerprinted consume says so.
+          if ($out -notmatch '"fingerprint_checked":true') { throw "clean recheck-consume printed '$out', expected fingerprint_checked:true" }
+          # Council 70, condition 3 (Executor's condition 4, merged):
+          # the consume output names the scope — bytes-integrity only,
+          # never a definitional re-verdict.
+          if ($out -notmatch 'bytes-integrity-only') { throw "clean recheck-consume printed '$out', expected scope bytes-integrity-only" }
+          if (Test-Path "$root\data1\recheck-request.json") { throw "clean consume left the recheck request behind" }
+          if (Test-Path "$root\data1\dashboard.log.jsonl") { throw "consume wrote to dashboard.log.jsonl - re-check events must stay out of the six-name vocabulary" }
+          $log = Get-Content "$root\data1\recheck.log.jsonl" -Raw
+          if (($log | Select-String -Pattern 'guardian\.recheck"' -AllMatches).Matches.Count -ne 3) { throw "recheck log has the wrong number of guardian.recheck lines" }
+          if ($log -notmatch 'guardian\.recheck_completed') { throw "recheck log has no guardian.recheck_completed summary" }
+          if ($log -notmatch '"verdict":"unchanged"') { throw "recheck log has no unchanged verdict" }
+          if ($log -notmatch '"verdict":"changed"') { throw "recheck log has no changed verdict" }
+          if ($log -notmatch '"verdict":"missing"') { throw "recheck log has no missing verdict" }
+          # Council 70, condition 3: every line carries the same
+          # request fingerprint (the SHA-256 of the request file's raw
+          # bytes), and the summary names the scope.
+          $logLines = Get-Content "$root\data1\recheck.log.jsonl" | ConvertFrom-Json
+          $fps = @($logLines | ForEach-Object { $_.request_fingerprint } | Select-Object -Unique)
+          if ($fps.Count -ne 1 -or [string]::IsNullOrEmpty($fps[0])) { throw "recheck log lines do not share one request fingerprint" }
+          if ($logLines[-1].scope -ne 'bytes-integrity-only') { throw "recheck summary scope is '$($logLines[-1].scope)', expected bytes-integrity-only" }
+          # --inspect is read-only: the request stays, no log appears.
+          New-Item -ItemType Directory -Force -Path "$root\data2\files" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data2\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data2\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data2\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data2\recheck-request.json"
+          $out = & $bin --data-dir "$root\data2" --inspect
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "inspect exited $code, expected 0" }
+          if ($out -notmatch '2026-11-28\.1') { throw "inspect printed '$out', expected target version 2026-11-28.1" }
+          if ($out -notmatch 'old \(created_at\)') { throw "inspect printed '$out', expected age with source (created_at)" }
+          # Cycle 134 (§24): inspect prints the gate fingerprint the
+          # consume will check — it must equal the SHA-256 of the
+          # current manifest's raw bytes.
+          $manifestFp = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash.ToLower()
+          if ($out -notmatch $manifestFp) { throw "inspect printed '$out', expected target fingerprint $manifestFp" }
+          # Council 72, conditions 2–3 + idea (أ): inspect prints the
+          # current fingerprint beside the request's, says the
+          # fingerprint was checked, and previews the identity gate.
+          if ($out -notmatch '"current_fingerprint":') { throw "inspect printed '$out', expected current_fingerprint" }
+          if ($out -notmatch $manifestFp) { throw "inspect printed '$out', expected current fingerprint $manifestFp" }
+          if ($out -notmatch '"fingerprint_checked":true') { throw "inspect printed '$out', expected fingerprint_checked:true" }
+          if ($out -notmatch '"identity_gate":"pass"') { throw "inspect printed '$out', expected identity_gate pass" }
+          if (-not (Test-Path "$root\data2\recheck-request.json")) { throw "inspect deleted the pending request" }
+          if (Test-Path "$root\data2\recheck.log.jsonl") { throw "inspect wrote a recheck log" }
+          # Version mismatch: the current package is not the target —
+          # refuse, keep the request, write nothing.
+          New-Item -ItemType Directory -Force -Path "$root\data3" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data3\manifest.json"
+          Copy-Item "$fix\recheck-request-mismatch.json" "$root\data3\recheck-request.json"
+          $out = & $bin --data-dir "$root\data3"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "mismatch recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'version_mismatch') { throw "mismatch recheck-consume printed '$out', expected version_mismatch" }
+          if (-not (Test-Path "$root\data3\recheck-request.json")) { throw "refused consume deleted the request" }
+          if (Test-Path "$root\data3\recheck.log.jsonl") { throw "refused consume wrote a recheck log" }
+          # Corrupt request: refuse, keep the request, write nothing.
+          New-Item -ItemType Directory -Force -Path "$root\data4" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data4\manifest.json"
+          Copy-Item "$fix\recheck-request-corrupt.json" "$root\data4\recheck-request.json"
+          $out = & $bin --data-dir "$root\data4"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "corrupt recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'corrupt_request') { throw "corrupt recheck-consume printed '$out', expected corrupt_request" }
+          if (-not (Test-Path "$root\data4\recheck-request.json")) { throw "refused corrupt consume deleted the request" }
+          # Supervisor clear: the audited escape hatch for a request
+          # the consumer refuses — the mismatched request from data3
+          # is cleared with a reason, and the cleared line names it.
+          $out = & $bin --data-dir "$root\data3" --clear "stale after manual restore"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "clear exited $code, expected 0" }
+          if ($out -notmatch 'cleared') { throw "clear printed '$out', expected cleared" }
+          if (Test-Path "$root\data3\recheck-request.json") { throw "clear left the request behind" }
+          $clog = Get-Content "$root\data3\recheck.log.jsonl" -Raw
+          if ($clog -notmatch 'guardian\.recheck_cleared') { throw "clear left no guardian.recheck_cleared line" }
+          if ($clog -notmatch 'stale after manual restore') { throw "cleared line does not name the reason" }
+          # Council 70, condition 4: clearing a refused request needs
+          # no --force, and the cleared line says forced:false.
+          if ($clog -notmatch '"forced":false') { throw "cleared line does not say forced:false" }
+          # Council 70, condition 1 (root guard): every listed file
+          # missing at once reads as a disconnected root — refuse
+          # before a single verdict line, keep the request, write
+          # nothing.
+          New-Item -ItemType Directory -Force -Path "$root\data7" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data7\manifest.json"
+          Copy-Item "$fix\recheck-request-all-missing.json" "$root\data7\recheck-request.json"
+          $out = & $bin --data-dir "$root\data7"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "all-missing recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'root_unavailable') { throw "all-missing recheck-consume printed '$out', expected root_unavailable" }
+          if (-not (Test-Path "$root\data7\recheck-request.json")) { throw "root-guard refusal deleted the request" }
+          if (Test-Path "$root\data7\recheck.log.jsonl") { throw "root-guard refusal wrote a recheck log" }
+          # Council 70, condition 2: an empty file list and duplicated
+          # paths are corrupt requests — refuse, keep the request.
+          New-Item -ItemType Directory -Force -Path "$root\data8" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data8\manifest.json"
+          Copy-Item "$fix\recheck-request-empty.json" "$root\data8\recheck-request.json"
+          $out = & $bin --data-dir "$root\data8"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "empty recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'corrupt_request') { throw "empty recheck-consume printed '$out', expected corrupt_request" }
+          if (-not (Test-Path "$root\data8\recheck-request.json")) { throw "refused empty consume deleted the request" }
+          Copy-Item "$fix\recheck-request-duplicate.json" "$root\data8\recheck-request.json" -Force
+          $out = & $bin --data-dir "$root\data8"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "duplicate recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'corrupt_request') { throw "duplicate recheck-consume printed '$out', expected corrupt_request" }
+          if (-not (Test-Path "$root\data8\recheck-request.json")) { throw "refused duplicate consume deleted the request" }
+          # Council 70, condition 4 (--force): clearing a request the
+          # consumer could consume is refused without --force, and
+          # succeeds with it, recording forced:true.
+          New-Item -ItemType Directory -Force -Path "$root\data9\files" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data9\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data9\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data9\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data9\recheck-request.json"
+          $out = & $bin --data-dir "$root\data9" --clear "skip it"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "clear without --force on a consumable request exited $code, expected 3" }
+          if ($out -notmatch 'request_is_consumable') { throw "clear without --force printed '$out', expected request_is_consumable" }
+          if (-not (Test-Path "$root\data9\recheck-request.json")) { throw "refused clear deleted the request" }
+          if (Test-Path "$root\data9\recheck.log.jsonl") { throw "refused clear wrote a recheck log" }
+          $out = & $bin --data-dir "$root\data9" --clear "disk offline, verified by hand" --force
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "clear with --force exited $code, expected 0" }
+          if ($out -notmatch 'cleared') { throw "clear with --force printed '$out', expected cleared" }
+          if (Test-Path "$root\data9\recheck-request.json") { throw "forced clear left the request behind" }
+          $flog = Get-Content "$root\data9\recheck.log.jsonl" -Raw
+          if ($flog -notmatch 'guardian\.recheck_cleared') { throw "forced clear left no guardian.recheck_cleared line" }
+          if ($flog -notmatch '"forced":true') { throw "forced cleared line does not say forced:true" }
+          # Cycle 134 (§24): the parsed fields match, but the manifest
+          # bytes were re-serialised — the fingerprint no longer
+          # matches. Refuse fingerprint_mismatch, keep the request,
+          # write nothing.
+          New-Item -ItemType Directory -Force -Path "$root\data10\files" | Out-Null
+          Copy-Item "$fix\current-manifest-reserialized.json" "$root\data10\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data10\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data10\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data10\recheck-request.json"
+          $out = & $bin --data-dir "$root\data10"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "fingerprint-mismatch recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'fingerprint_mismatch') { throw "fingerprint-mismatch recheck-consume printed '$out', expected fingerprint_mismatch" }
+          # The refused consume leaves the request pending and writes
+          # no log — these two asserts belong HERE, right after the
+          # refusal, before the recovery chain below consumes the
+          # request and writes the log. (Run #23: they sat after the
+          # chain and failed on a correct recovery.)
+          if (-not (Test-Path "$root\data10\recheck-request.json")) { throw "refused fingerprint consume deleted the request" }
+          if (Test-Path "$root\data10\recheck.log.jsonl") { throw "refused fingerprint consume wrote a recheck log" }
+          # Council 72, idea (أ): the same refusal is previewed
+          # read-only by --inspect, with both fingerprints printed.
+          # This block belongs HERE too, before the recovery chain:
+          # the chain consumes and deletes the request, so an
+          # --inspect after it can only print {"pending":false}.
+          # (Run #24: the block sat after the chain and failed on a
+          # correct recovery — same class as run #23.)
+          $out = & $bin --data-dir "$root\data10" --inspect
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "fingerprint-mismatch inspect exited $code, expected 0" }
+          if ($out -notmatch '"identity_gate":"fingerprint_mismatch"') { throw "fingerprint-mismatch inspect printed '$out', expected identity_gate fingerprint_mismatch" }
+          if (-not (Test-Path "$root\data10\recheck-request.json")) { throw "inspect deleted the pending request" }
+          if (Test-Path "$root\data10\recheck.log.jsonl") { throw "inspect wrote a recheck log" }
+          # Cycle 135 (§25) + council 73, conditions 1–3: the
+          # recovery loop on the same dir — the snapshot (the
+          # original bytes, copied from the fixture) restores the
+          # manifest, quarantines the re-serialised bytes, records
+          # what it overwrote, and the same consume then succeeds
+          # and deletes the request, the snapshot, and the
+          # quarantine together.
+          Copy-Item "$fix\current-manifest.json" "$root\data10\manifest.target.json"
+          $out = & $bin --data-dir "$root\data10" --recover
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "recover recheck-consume exited $code, expected 0" }
+          if ($out -notmatch 'recovered') { throw "recover recheck-consume printed '$out', expected recovered" }
+          $cur10 = (Get-Content "$root\data10\manifest.json" -Raw | ConvertFrom-Json).version
+          if ($cur10 -ne '2026-11-28.1') { throw "recovered manifest is $cur10, expected 2026-11-28.1" }
+          if (-not (Test-Path "$root\data10\manifest.pre-recover.json")) { throw "recover wrote no pre-recover quarantine" }
+          $log10 = Get-Content "$root\data10\recheck.log.jsonl" -Raw
+          if ($log10 -notmatch 'guardian\.target_snapshot_restored') { throw "recover left no restored line" }
+          $prevFp = (Get-FileHash "$fix\current-manifest-reserialized.json" -Algorithm SHA256).Hash.ToLower()
+          if ($log10 -notmatch $prevFp) { throw "restored line names no previous fingerprint $prevFp" }
+          $out = & $bin --data-dir "$root\data10"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "post-recover recheck-consume exited $code, expected 0" }
+          if ($out -notmatch 'consumed') { throw "post-recover recheck-consume printed '$out', expected consumed" }
+          if ($out -notmatch '"fingerprint_checked":true') { throw "post-recover recheck-consume printed '$out', expected fingerprint_checked:true" }
+          if (Test-Path "$root\data10\recheck-request.json") { throw "post-recover consume left the recheck request behind" }
+          if (Test-Path "$root\data10\manifest.target.json") { throw "post-recover consume left the target snapshot behind" }
+          if (Test-Path "$root\data10\manifest.pre-recover.json") { throw "post-recover consume left the pre-recover quarantine behind" }
+          # Cycle 134 (§24): a legacy request with no fingerprint
+          # still consumes on the two parsed fields alone.
+          New-Item -ItemType Directory -Force -Path "$root\data11\files" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data11\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data11\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data11\files\b.bin"
+          Copy-Item "$fix\recheck-request-legacy.json" "$root\data11\recheck-request.json"
+          $out = & $bin --data-dir "$root\data11"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "legacy recheck-consume exited $code, expected 0" }
+          if ($out -notmatch 'consumed') { throw "legacy recheck-consume printed '$out', expected consumed" }
+          if ($out -notmatch '"fingerprint_checked":false') { throw "legacy recheck-consume printed '$out', expected fingerprint_checked:false" }
+          if (Test-Path "$root\data11\recheck-request.json") { throw "legacy consume left the recheck request behind" }
+          # Council 72, condition 5: a request stamped after the
+          # cycle-134 cutoff without a fingerprint is corrupt — the
+          # writer dropped the field. Refuse, keep the request.
+          New-Item -ItemType Directory -Force -Path "$root\data12\files" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data12\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data12\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data12\files\b.bin"
+          Copy-Item "$fix\recheck-request-fresh-no-fp.json" "$root\data12\recheck-request.json"
+          $out = & $bin --data-dir "$root\data12"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "fresh-no-fingerprint recheck-consume exited $code, expected 3" }
+          if ($out -notmatch 'corrupt_request') { throw "fresh-no-fingerprint recheck-consume printed '$out', expected corrupt_request" }
+          if (-not (Test-Path "$root\data12\recheck-request.json")) { throw "refused fresh consume deleted the request" }
+          if (Test-Path "$root\data12\recheck.log.jsonl") { throw "refused fresh consume wrote a recheck log" }
+          # No request at all: a successful no-op, nothing written.
+          New-Item -ItemType Directory -Force -Path "$root\data6" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data6\manifest.json"
+          $out = & $bin --data-dir "$root\data6"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "no-request recheck-consume exited $code, expected 0" }
+          if ($out -notmatch 'no_recheck_pending') { throw "no-request recheck-consume printed '$out', expected no_recheck_pending" }
+          if (Test-Path "$root\data6\recheck.log.jsonl") { throw "no-request consume wrote a recheck log" }
+          # Council 67, condition 2, same trap as rollback-execute:
+          # `--data-dir --inspect` must be a usage error, never a
+          # silent entry into a directory literally named --inspect.
+          & $bin --data-dir --inspect 2>$null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "--data-dir --inspect exited $code, expected 2" }
+          # Council 73, improvement (a): the same parser trap for
+          # --recover — a flag must never be swallowed as the
+          # directory value.
+          & $bin --data-dir --recover 2>$null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "--data-dir --recover exited $code, expected 2" }
+          # Council 73, condition 1: --recover on a manifest that
+          # already matches the target is a no-op — exit 0, no
+          # write, no audit line, the snapshot stays.
+          New-Item -ItemType Directory -Force -Path "$root\data13\files" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\data13\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\data13\manifest.target.json"
+          Copy-Item "$fix\files\a.bin" "$root\data13\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data13\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data13\recheck-request.json"
+          $before13 = (Get-FileHash "$root\data13\manifest.json" -Algorithm SHA256).Hash
+          $out = & $bin --data-dir "$root\data13" --recover
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "already-matching recover exited $code, expected 0" }
+          if ($out -notmatch 'already_matching') { throw "already-matching recover printed '$out', expected already_matching" }
+          $after13 = (Get-FileHash "$root\data13\manifest.json" -Algorithm SHA256).Hash
+          if ($after13 -ne $before13) { throw "already-matching recover rewrote the manifest" }
+          if (Test-Path "$root\data13\recheck.log.jsonl") { throw "already-matching recover wrote a recheck log" }
+          if (-not (Test-Path "$root\data13\manifest.target.json")) { throw "already-matching recover deleted the snapshot" }
+          # Council 73, condition 1: --recover on a NEWER manifest
+          # refuses without touching anything — restoring old bytes
+          # over a newer package would be a silent downgrade.
+          New-Item -ItemType Directory -Force -Path "$root\data14\files" | Out-Null
+          # A newer manifest than the request targets: same fixture
+          # bytes with the version bumped, so its hash differs from
+          # the request fingerprint AND its version differs from
+          # the target — the version gate must fire, not the
+          # already-matching path. (Run #25: the Replace targeted
+          # "2026-11-29.1", which belongs to the rollback-executor
+          # fixture set — this fixture carries "2026-11-28.1", so
+          # the Replace was a no-op and --recover rightly answered
+          # already_matching. The version string below is read from
+          # THIS fixture set, verified against the file.)
+          $m14 = (Get-Content "$fix\current-manifest.json" -Raw).Replace('"version": "2026-11-28.1"', '"version": "2026-11-30.1"')
+          $m14 | Out-File -FilePath "$root\data14\manifest.json" -Encoding utf8 -NoNewline
+          Copy-Item "$fix\current-manifest.json" "$root\data14\manifest.target.json"
+          Copy-Item "$fix\files\a.bin" "$root\data14\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data14\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data14\recheck-request.json"
+          $before14 = (Get-FileHash "$root\data14\manifest.json" -Algorithm SHA256).Hash
+          $out = & $bin --data-dir "$root\data14" --recover
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "newer-version recover exited $code, expected 3" }
+          if ($out -notmatch 'version_mismatch') { throw "newer-version recover printed '$out', expected version_mismatch" }
+          $after14 = (Get-FileHash "$root\data14\manifest.json" -Algorithm SHA256).Hash
+          if ($after14 -ne $before14) { throw "newer-version recover rewrote the manifest" }
+          $log14 = Get-Content "$root\data14\recheck.log.jsonl" -Raw
+          if ($log14 -notmatch 'guardian\.recover_refused') { throw "newer-version refusal left no refused line" }
+          if ($log14 -notmatch 'version_mismatch') { throw "newer-version refused line names no version_mismatch" }
+          # Council 73, condition 3: a tampered snapshot refuses
+          # AND leaves a refused line — tampering must not pass
+          # silently.
+          New-Item -ItemType Directory -Force -Path "$root\data15\files" | Out-Null
+          Copy-Item "$fix\current-manifest-reserialized.json" "$root\data15\manifest.json"
+          Copy-Item "$fix\current-manifest-reserialized.json" "$root\data15\manifest.target.json"
+          Copy-Item "$fix\files\a.bin" "$root\data15\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data15\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data15\recheck-request.json"
+          $out = & $bin --data-dir "$root\data15" --recover
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "tampered-snapshot recover exited $code, expected 3" }
+          if ($out -notmatch 'snapshot_mismatch') { throw "tampered-snapshot recover printed '$out', expected snapshot_mismatch" }
+          $log15 = Get-Content "$root\data15\recheck.log.jsonl" -Raw
+          if ($log15 -notmatch 'guardian\.recover_refused') { throw "tampered-snapshot refusal left no refused line" }
+          if ($log15 -notmatch 'snapshot_mismatch') { throw "tampered-snapshot refused line names no snapshot_mismatch" }
+          # Council 73, condition 3: no snapshot at all refuses
+          # with the same trace.
+          New-Item -ItemType Directory -Force -Path "$root\data16\files" | Out-Null
+          Copy-Item "$fix\current-manifest-reserialized.json" "$root\data16\manifest.json"
+          Copy-Item "$fix\files\a.bin" "$root\data16\files\a.bin"
+          Copy-Item "$fix\files\b.bin" "$root\data16\files\b.bin"
+          Copy-Item "$fix\recheck-request.json" "$root\data16\recheck-request.json"
+          $out = & $bin --data-dir "$root\data16" --recover
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "no-snapshot recover exited $code, expected 3" }
+          if ($out -notmatch 'no_target_snapshot') { throw "no-snapshot recover printed '$out', expected no_target_snapshot" }
+          $log16 = Get-Content "$root\data16\recheck.log.jsonl" -Raw
+          if ($log16 -notmatch 'guardian\.recover_refused') { throw "no-snapshot refusal left no refused line" }
+          # Council 73, improvement (b): the full morning chain in
+          # one dir on Windows, with a snapshot the EXECUTOR wrote
+          # (not a fixture copy) — execute, re-serialise the
+          # installed target, refuse, recover, consume.
+          $execBin = ".\target\x86_64-pc-windows-msvc\release\rollback-execute.exe"
+          $execFix = "$env:GITHUB_WORKSPACE\crates\bimo-watchdog\tests\fixtures\rollback-executor"
+          New-Item -ItemType Directory -Force -Path "$root\data17" | Out-Null
+          Copy-Item "$execFix\current-manifest.json" "$root\data17\manifest.json"
+          Copy-Item "$execFix\previous-manifest.json" "$root\data17\manifest.previous.json"
+          '{}' | Out-File -FilePath "$root\data17\a.exe" -Encoding utf8 -NoNewline
+          '{}' | Out-File -FilePath "$root\data17\iso.dll" -Encoding utf8 -NoNewline
+          & $execBin "$execFix\request-clean.json" --data-dir "$root\data17"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "end-to-end execute exited $code, expected 0" }
+          if (-not (Test-Path "$root\data17\manifest.target.json")) { throw "end-to-end execute wrote no target snapshot" }
+          $m17 = Get-Content "$root\data17\manifest.json" -Raw
+          ($m17.Replace('"schema": 1', '"schema":1') + "`n") | Out-File -FilePath "$root\data17\manifest.json" -Encoding utf8 -NoNewline
+          $out = & $bin --data-dir "$root\data17"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "end-to-end re-serialised consume exited $code, expected 3" }
+          if ($out -notmatch 'fingerprint_mismatch') { throw "end-to-end re-serialised consume printed '$out', expected fingerprint_mismatch" }
+          $out = & $bin --data-dir "$root\data17" --recover
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "end-to-end recover exited $code, expected 0" }
+          if ($out -notmatch 'recovered') { throw "end-to-end recover printed '$out', expected recovered" }
+          $out = & $bin --data-dir "$root\data17"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "end-to-end post-recover consume exited $code, expected 0" }
+          if ($out -notmatch 'consumed') { throw "end-to-end post-recover consume printed '$out', expected consumed" }
+          if ($out -notmatch '"fingerprint_checked":true') { throw "end-to-end post-recover consume printed '$out', expected fingerprint_checked:true" }
+          if (Test-Path "$root\data17\recheck-request.json") { throw "end-to-end consume left the recheck request behind" }
+          if (Test-Path "$root\data17\manifest.target.json") { throw "end-to-end consume left the target snapshot behind" }
+          if (Test-Path "$root\data17\manifest.pre-recover.json") { throw "end-to-end consume left the pre-recover quarantine behind" }
+          $LASTEXITCODE = 0
+
+      # Cycle 136 (§26): boot-scan contracts (exit codes 0/3/2).
+      # The boot-repair scanner runs at supervisor boot, before any
+      # new rollback: it reports the orphan states a crash can leave
+      # (swap → request → snapshot → audit line) and repairs only an
+      # orphan whose request lifecycle provably ended — a terminal
+      # re-check line binding THOSE bytes (same version, same
+      # fingerprint, stamped after the last rollback to that
+      # version; council 75, condition 1). It never invents
+      # a request and never fabricates an audit line.
+      - name: Boot-scan contracts (exit codes 0/3/2)
+        shell: pwsh
+        run: |
+          $bin = ".\target\x86_64-pc-windows-msvc\release\boot-scan.exe"
+          $fix = "$env:GITHUB_WORKSPACE\crates\bimo-watchdog\tests\fixtures\recheck-consumer"
+          $root = "$env:RUNNER_TEMP\boot-scan"
+          # Hardening (cycle 136, after run 27 failed in 1s with zero
+          # execution output and no named error): the step must name
+          # its own failure. A missing binary or fixture throws a
+          # named error here instead of dying silently downstream,
+          # and each case echoes its name so the log shows exactly
+          # how far the step got.
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path $bin)) { throw "boot-scan.exe not found at $bin - the build did not produce it" }
+          foreach ($f in @('current-manifest.json','current-manifest-reserialized.json','recheck-request.json','recheck-completed.log.jsonl','recheck-restored.log.jsonl','dashboard-rollback.log.jsonl')) { if (-not (Test-Path "$fix\$f")) { throw "fixture missing: $f" } }
+          # boot1: orphan snapshot with a terminal re-check line —
+          # scan reports it (3), repair quarantines it (0) after a
+          # guardian.boot_scan audit line. The completed line binds
+          # the snapshot's bytes (its target_fingerprint is the
+          # sha256 of current-manifest.json) and is stamped after
+          # the rollback line (ts 1795953660 > 1795953600). Cycle
+          # 138: the deed is an atomic move to orphans/, never a
+          # delete — the bytes must survive, byte-identical.
+          Write-Host "== boot1 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot1" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot1\manifest.target.json"
+          Copy-Item "$fix\recheck-completed.log.jsonl" "$root\boot1\recheck.log.jsonl"
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot1\dashboard.log.jsonl"
+          $out = & $bin --data-dir "$root\boot1"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot1 scan exited $code, expected 3" }
+          if ($out -notmatch 'orphan_snapshot') { throw "boot1 scan printed '$out', expected orphan_snapshot" }
+          if ($out -notmatch '"outcome":"findings"') { throw "boot1 scan printed '$out', expected outcome findings" }
+          $out = & $bin --data-dir "$root\boot1" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot1 repair exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"repaired"') { throw "boot1 repair printed '$out', expected outcome repaired" }
+          if ($out -notmatch 'manifest\.target\.json') { throw "boot1 repair printed '$out', expected the quarantined file named" }
+          if (Test-Path "$root\boot1\manifest.target.json") { throw "boot1 repair left the orphan snapshot behind" }
+          $q1 = Get-ChildItem "$root\boot1\orphans" -File
+          if ($q1.Count -ne 1) { throw "boot1 repair left $($q1.Count) quarantined files, expected 1" }
+          if ((Get-FileHash $q1.FullName -Algorithm SHA256).Hash -ne (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash) { throw "boot1 quarantined bytes differ from the orphan" }
+          $log1 = Get-Content "$root\boot1\recheck.log.jsonl" -Raw
+          if ($log1 -notmatch 'guardian\.boot_scan') { throw "boot1 repair left no guardian.boot_scan line" }
+          if ($log1 -notmatch 'orphan_snapshot_quarantined') { throw "boot1 boot_scan line names no orphan_snapshot_quarantined" }
+          if ($log1 -notmatch 'quarantine_path') { throw "boot1 boot_scan line names no quarantine_path" }
+          if ($log1 -notmatch 'deleted_fingerprint') { throw "boot1 boot_scan line names no deleted fingerprint" }
+          # boot2: orphan snapshot with NO terminal line — the
+          # request may have been deleted by hand and the snapshot
+          # may be the only recovery bytes. Repair refuses (3),
+          # keeps the file, writes nothing.
+          Write-Host "== boot2 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot2" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot2\manifest.target.json"
+          $out = & $bin --data-dir "$root\boot2" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot2 repair exited $code, expected 3" }
+          if ($out -notmatch '"outcome":"unresolved"') { throw "boot2 repair printed '$out', expected outcome unresolved" }
+          if ($out -notmatch 'orphan_snapshot') { throw "boot2 repair printed '$out', expected orphan_snapshot" }
+          if (-not (Test-Path "$root\boot2\manifest.target.json")) { throw "boot2 repair deleted an unproven orphan" }
+          if (Test-Path "$root\boot2\recheck.log.jsonl") { throw "boot2 repair wrote a log for an unrepaired orphan" }
+          # boot3: orphan pre-recover quarantine with a restore line
+          # binding its bytes (previous_fingerprint = the sha256 of
+          # current-manifest.json) AND a completed line agreeing on
+          # the same target — council 75, condition 2: a cleared
+          # line alone never repairs the quarantine. Same audit,
+          # the quarantine is moved to orphans/ (cycle 138), never
+          # deleted.
+          Write-Host "== boot3 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot3" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot3\manifest.pre-recover.json"
+          Copy-Item "$fix\recheck-restored.log.jsonl" "$root\boot3\recheck.log.jsonl"
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot3\dashboard.log.jsonl"
+          $out = & $bin --data-dir "$root\boot3" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot3 repair exited $code, expected 0" }
+          if ($out -notmatch 'manifest\.pre-recover\.json') { throw "boot3 repair printed '$out', expected the quarantined file named" }
+          if (Test-Path "$root\boot3\manifest.pre-recover.json") { throw "boot3 repair left the orphan quarantine behind" }
+          $q3 = Get-ChildItem "$root\boot3\orphans" -File
+          if ($q3.Count -ne 1) { throw "boot3 repair left $($q3.Count) quarantined files, expected 1" }
+          if ((Get-FileHash $q3.FullName -Algorithm SHA256).Hash -ne (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash) { throw "boot3 quarantined bytes differ from the orphan" }
+          $log3 = Get-Content "$root\boot3\recheck.log.jsonl" -Raw
+          if ($log3 -notmatch 'orphan_pre_recover_quarantined') { throw "boot3 boot_scan line names no orphan_pre_recover_quarantined" }
+          if ($log3 -notmatch 'quarantine_path') { throw "boot3 boot_scan line names no quarantine_path" }
+          if ($log3 -notmatch 'deleted_fingerprint') { throw "boot3 boot_scan line names no deleted fingerprint" }
+          # boot4: quarantine WITH a pending request belongs to that
+          # request's recovery — scan is clean, repair touches
+          # nothing, the quarantine stays.
+          Write-Host "== boot4 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot4" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot4\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot4\manifest.pre-recover.json"
+          Copy-Item "$fix\recheck-request.json" "$root\boot4\recheck-request.json"
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot4\dashboard.log.jsonl"
+          $out = & $bin --data-dir "$root\boot4"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot4 scan exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"clean"') { throw "boot4 scan printed '$out', expected outcome clean" }
+          $out = & $bin --data-dir "$root\boot4" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot4 repair exited $code, expected 0" }
+          if (-not (Test-Path "$root\boot4\manifest.pre-recover.json")) { throw "boot4 repair deleted a quarantine that belongs to a pending request" }
+          # boot5: drifted snapshot with a pending request — the
+          # bytes do not hash to the request's fingerprint. Loud
+          # (3), never deleted: it stays for forensics.
+          Write-Host "== boot5 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot5" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot5\manifest.json"
+          Copy-Item "$fix\current-manifest-reserialized.json" "$root\boot5\manifest.target.json"
+          Copy-Item "$fix\recheck-request.json" "$root\boot5\recheck-request.json"
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot5\dashboard.log.jsonl"
+          $out = & $bin --data-dir "$root\boot5" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot5 repair exited $code, expected 3" }
+          if ($out -notmatch 'snapshot_mismatch') { throw "boot5 repair printed '$out', expected snapshot_mismatch" }
+          if (-not (Test-Path "$root\boot5\manifest.target.json")) { throw "boot5 repair deleted a drifted snapshot" }
+          if (Test-Path "$root\boot5\recheck.log.jsonl") { throw "boot5 repair wrote a log for a drifted snapshot" }
+          # boot6: pending request with no rollback audit line — the
+          # crash window between the snapshot write and the audit
+          # line. Reported (3), never repaired, nothing written:
+          # the scanner never fabricates audit lines.
+          Write-Host "== boot6 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot6" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot6\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot6\manifest.target.json"
+          Copy-Item "$fix\recheck-request.json" "$root\boot6\recheck-request.json"
+          $out = & $bin --data-dir "$root\boot6" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot6 repair exited $code, expected 3" }
+          if ($out -notmatch 'rollback_audit_line_missing') { throw "boot6 repair printed '$out', expected rollback_audit_line_missing" }
+          if (-not (Test-Path "$root\boot6\recheck-request.json")) { throw "boot6 repair deleted the pending request" }
+          if (Test-Path "$root\boot6\recheck.log.jsonl") { throw "boot6 repair wrote a log for a missing audit line" }
+          # boot7: empty data dir — clean, nothing written. And the
+          # council-67 parser trap: --data-dir --repair is a usage
+          # error (2), never a scan of a directory named --repair.
+          Write-Host "== boot7 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot7" | Out-Null
+          $out = & $bin --data-dir "$root\boot7"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot7 scan exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"clean"') { throw "boot7 scan printed '$out', expected outcome clean" }
+          if (Test-Path "$root\boot7\recheck.log.jsonl") { throw "boot7 clean scan wrote a log" }
+          & $bin --data-dir --repair 2>$null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "--data-dir --repair exited $code, expected 2" }
+          $LASTEXITCODE = 0
+          # boot8: two rollbacks to the same version — the terminal
+          # line (ts 1795953660) predates the newest rollback line
+          # (ts 1795953720, written inline), so it belongs to the
+          # earlier lifecycle and authorizes nothing. Repair refuses
+          # (3), keeps the orphan, writes no boot_scan line.
+          Write-Host "== boot8 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot8" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot8\manifest.target.json"
+          Copy-Item "$fix\recheck-completed.log.jsonl" "$root\boot8\recheck.log.jsonl"
+          '{"event":"definitions.rollback","from_version":"2026-11-29.1","requested_by":"supervisor","target_package_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","to_version":"2026-11-28.1","ts":1795953720}' | Out-File -FilePath "$root\boot8\dashboard.log.jsonl" -Encoding utf8
+          $out = & $bin --data-dir "$root\boot8" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot8 repair exited $code, expected 3" }
+          if ($out -notmatch 'orphan_snapshot') { throw "boot8 repair printed '$out', expected orphan_snapshot" }
+          if (-not (Test-Path "$root\boot8\manifest.target.json")) { throw "boot8 repair deleted an orphan on an old terminal line" }
+          $log8 = Get-Content "$root\boot8\recheck.log.jsonl" -Raw
+          if ($log8 -match 'guardian\.boot_scan') { throw "boot8 repair wrote a boot_scan line for an unauthorized orphan" }
+          # boot9: cycle 137 — the second repair rule (council 75
+          # idea (c)). The orphan snapshot is a byte copy of the
+          # live current manifest and there is NO recheck log at
+          # all (no terminal line exists). The bytes live
+          # elsewhere, so the repair quarantines the orphan (0) —
+          # cycle 138: a move to orphans/, never a delete — and
+          # the audit line names basis byte_match_current. The
+          # current manifest itself must be untouched.
+          Write-Host "== boot9 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot9" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot9\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot9\manifest.target.json"
+          $out = & $bin --data-dir "$root\boot9" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot9 repair exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"repaired"') { throw "boot9 repair printed '$out', expected outcome repaired" }
+          if ($out -notmatch 'manifest\.target\.json') { throw "boot9 repair printed '$out', expected the quarantined file named" }
+          if (Test-Path "$root\boot9\manifest.target.json") { throw "boot9 repair left the byte-matching orphan behind" }
+          if (-not (Test-Path "$root\boot9\manifest.json")) { throw "boot9 repair touched the current manifest" }
+          $q9 = Get-ChildItem "$root\boot9\orphans" -File
+          if ($q9.Count -ne 1) { throw "boot9 repair left $($q9.Count) quarantined files, expected 1" }
+          $log9 = Get-Content "$root\boot9\recheck.log.jsonl" -Raw
+          if ($log9 -notmatch 'guardian\.boot_scan') { throw "boot9 repair left no guardian.boot_scan line" }
+          if ($log9 -notmatch 'byte_match_current') { throw "boot9 boot_scan line names no byte_match_current basis" }
+          if ($log9 -notmatch 'quarantine_path') { throw "boot9 boot_scan line names no quarantine_path" }
+          if ($log9 -notmatch 'deleted_fingerprint') { throw "boot9 boot_scan line names no deleted fingerprint" }
+          # boot10: cycle 137, council 76 condition 3 — the
+          # quarantine is NOT repaired by byte-match (council 75,
+          # condition 2 survives it). A pre-recover quarantine
+          # byte-identical to the current, with NO log at all
+          # (no restore line, no completed line), stays in place,
+          # exit 3, and no boot_scan line is written.
+          Write-Host "== boot10 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot10" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot10\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot10\manifest.pre-recover.json"
+          $out = & $bin --data-dir "$root\boot10" --repair
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot10 repair exited $code, expected 3" }
+          if ($out -notmatch '"outcome":"unresolved"') { throw "boot10 repair printed '$out', expected outcome unresolved" }
+          if ($out -notmatch 'orphan_pre_recover') { throw "boot10 repair printed '$out', expected orphan_pre_recover" }
+          if (-not (Test-Path "$root\boot10\manifest.pre-recover.json")) { throw "boot10 repair deleted a byte-matching quarantine" }
+          if (Test-Path "$root\boot10\recheck.log.jsonl") { throw "boot10 repair wrote a log for an unrepaired quarantine" }
+          # boot11: cycle 138 — the supervisor-owned purge. A
+          # quarantined file 31 days old is deleted with one
+          # guardian.orphan_purged line naming its age; a fresh
+          # quarantine stays. The purge is the only delete in the
+          # soft-delete design, and it never runs silently.
+          Write-Host "== boot11 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot11\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot11\orphans\manifest.target.json.1795000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot11\orphans\manifest.target.json.1796100000.orphan"
+          (Get-Item "$root\boot11\orphans\manifest.target.json.1795000000.orphan").LastWriteTime = (Get-Date).AddDays(-31)
+          $out = & $bin --data-dir "$root\boot11" --purge-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot11 purge exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"purged"') { throw "boot11 purge printed '$out', expected outcome purged" }
+          if ($out -notmatch 'manifest\.target\.json\.1795000000\.orphan') { throw "boot11 purge printed '$out', expected the old file named" }
+          if (Test-Path "$root\boot11\orphans\manifest.target.json.1795000000.orphan") { throw "boot11 purge left the 31-day-old quarantine behind" }
+          if (-not (Test-Path "$root\boot11\orphans\manifest.target.json.1796100000.orphan")) { throw "boot11 purge deleted a fresh quarantine" }
+          $log11 = Get-Content "$root\boot11\recheck.log.jsonl" -Raw
+          if ($log11 -notmatch 'guardian\.orphan_purged') { throw "boot11 purge left no guardian.orphan_purged line" }
+          if ($log11 -notmatch 'orphan-retention-30d') { throw "boot11 purge line cites no retention policy" }
+          # boot11b: purge with no orphans dir is a no-op (0) and
+          # writes nothing.
+          Write-Host "== boot11b =="
+          New-Item -ItemType Directory -Force -Path "$root\boot11b" | Out-Null
+          $out = & $bin --data-dir "$root\boot11b" --purge-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot11b purge exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"purged"') { throw "boot11b purge printed '$out', expected outcome purged" }
+          if (Test-Path "$root\boot11b\recheck.log.jsonl") { throw "boot11b purge wrote a log for nothing" }
+          # boot12: cycle 139 — the recorded decision. The
+          # byte-matching pre-recover quarantine that boot10's
+          # automatic repair refuses is decided by hand: a delete
+          # decision with the compared fingerprint quarantines
+          # it (0) with one guardian.supervisor_decision line
+          # naming the decision, the fingerprint and the
+          # quarantine path. The current manifest is untouched.
+          Write-Host "== boot12 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot12" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot12\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot12\manifest.pre-recover.json"
+          $fp12 = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $out = & $bin --data-dir "$root\boot12" --record-decision manifest.pre-recover.json --decision delete --reason "byte-identical to current; recovery was unknown-outcome" --fingerprint $fp12
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot12 decision exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"recorded"') { throw "boot12 decision printed '$out', expected outcome recorded" }
+          if ($out -notmatch '"decision":"delete"') { throw "boot12 decision printed '$out', expected decision delete" }
+          if (Test-Path "$root\boot12\manifest.pre-recover.json") { throw "boot12 decision left the decided quarantine behind" }
+          if (-not (Test-Path "$root\boot12\manifest.json")) { throw "boot12 decision touched the current manifest" }
+          # The sidecar (§30) shares the orphans dir, so count only
+          # the quarantined file itself — the dir holds 2 files.
+          $q12 = Get-ChildItem "$root\boot12\orphans" -File -Filter *.orphan
+          if ($q12.Count -ne 1) { throw "boot12 decision left $($q12.Count) quarantined files, expected 1" }
+          $all12 = Get-ChildItem "$root\boot12\orphans" -File
+          if ($all12.Count -ne 2) { throw "boot12 orphans dir holds $($all12.Count) files, expected 2 (quarantine + sidecar)" }
+          if ((Get-FileHash $q12.FullName -Algorithm SHA256).Hash -ne $fp12) { throw "boot12 quarantined bytes differ from the decided fingerprint" }
+          $log12 = Get-Content "$root\boot12\recheck.log.jsonl" -Raw
+          if ($log12 -notmatch 'guardian\.supervisor_decision') { throw "boot12 decision left no guardian.supervisor_decision line" }
+          if ($log12 -notmatch '"decision":"delete"') { throw "boot12 decision line names no delete decision" }
+          if ($log12 -notmatch 'quarantine_path') { throw "boot12 decision line names no quarantine_path" }
+          if ($log12 -notmatch 'measured_fingerprint') { throw "boot12 decision line names no measured fingerprint" }
+          # boot12 sidecar (cycle 140, §30): the delete decision
+          # writes a decision record beside the quarantined file
+          # — the second record that survives when the audit line
+          # fails.
+          $side12 = "$root\boot12\orphans\$($q12.Name).decision.json"
+          if (-not (Test-Path $side12)) { throw "boot12 decision left no sidecar beside the quarantine" }
+          $side12text = Get-Content $side12 -Raw
+          if ($side12text -notmatch '"decision":"delete"') { throw "boot12 sidecar names no delete decision" }
+          if ($side12text -notmatch 'quarantine_path') { throw "boot12 sidecar names no quarantine_path" }
+          if ($side12text -notmatch '"requested_by":"supervisor"') { throw "boot12 sidecar names no requested_by" }
+          # boot12b: a keep decision records one line and leaves
+          # the orphan in place — no deed, no quarantine dir.
+          Write-Host "== boot12b =="
+          New-Item -ItemType Directory -Force -Path "$root\boot12b" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot12b\manifest.target.json"
+          $out = & $bin --data-dir "$root\boot12b" --record-decision manifest.target.json --decision keep --reason "bytes unaccounted for; keep for forensics"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot12b decision exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"recorded"') { throw "boot12b decision printed '$out', expected outcome recorded" }
+          if ($out -notmatch '"decision":"keep"') { throw "boot12b decision printed '$out', expected decision keep" }
+          if (-not (Test-Path "$root\boot12b\manifest.target.json")) { throw "boot12b keep decision removed the orphan" }
+          if (Test-Path "$root\boot12b\orphans") { throw "boot12b keep decision created a quarantine dir" }
+          $log12b = Get-Content "$root\boot12b\recheck.log.jsonl" -Raw
+          if ($log12b -notmatch 'guardian\.supervisor_decision') { throw "boot12b decision left no guardian.supervisor_decision line" }
+          # boot12c: a decision on a file a pending request owns
+          # is refused (3) with no line at all — the decision
+          # never reaches a live file.
+          Write-Host "== boot12c =="
+          New-Item -ItemType Directory -Force -Path "$root\boot12c" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot12c\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot12c\manifest.target.json"
+          Copy-Item "$fix\recheck-request.json" "$root\boot12c\recheck-request.json"
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot12c\dashboard.log.jsonl"
+          $out = & $bin --data-dir "$root\boot12c" --record-decision manifest.target.json --decision keep --reason "should not record"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot12c decision exited $code, expected 3" }
+          if (-not (Test-Path "$root\boot12c\manifest.target.json")) { throw "boot12c decision removed a snapshot a pending request owns" }
+          if (Test-Path "$root\boot12c\recheck.log.jsonl") { throw "boot12c refused decision wrote a log" }
+          # boot12d: cycle 139 + council 78, condition 2 — the
+          # retention clock starts at the quarantine. An orphan
+          # whose mtime is 31 days old, decided delete today, is
+          # quarantined with a fresh stamp: the purge right after
+          # must KEEP it (without the stamp the purge would
+          # delete it today, 31 days after its birth).
+          Write-Host "== boot12d =="
+          New-Item -ItemType Directory -Force -Path "$root\boot12d" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot12d\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot12d\manifest.pre-recover.json"
+          (Get-Item "$root\boot12d\manifest.pre-recover.json").LastWriteTime = (Get-Date).AddDays(-31)
+          $fp12d = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $out = & $bin --data-dir "$root\boot12d" --record-decision manifest.pre-recover.json --decision delete --reason "old orphan, decided by hand" --fingerprint $fp12d
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot12d decision exited $code, expected 0" }
+          # Same filter as boot12: the sidecar shares the dir.
+          $q12d = Get-ChildItem "$root\boot12d\orphans" -File -Filter *.orphan
+          if ($q12d.Count -ne 1) { throw "boot12d decision left $($q12d.Count) quarantined files, expected 1" }
+          $age12d = (Get-Date) - $q12d.LastWriteTime
+          if ($age12d.TotalDays -gt 1) { throw "boot12d quarantined file mtime is $($age12d.TotalDays) days old, expected a fresh stamp" }
+          $out = & $bin --data-dir "$root\boot12d" --purge-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot12d purge exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"purged"') { throw "boot12d purge printed '$out', expected outcome purged" }
+          if (-not (Test-Path $q12d.FullName)) { throw "boot12d purge deleted a file quarantined today" }
+          # boot13: cycle 140 — the reconciler names all three
+          # contradictions in one dir: a boot_scan line naming a
+          # quarantine path with no file behind it, a quarantined
+          # file named by no line, and a pending request whose
+          # snapshot is missing (the executor writes request →
+          # snapshot, so the snapshot is owed).
+          Write-Host "== boot13 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot13\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot13\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot13\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\recheck-request.json" "$root\boot13\recheck-request.json"
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot13\dashboard.log.jsonl"
+          $fp13 = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $line13 = "{`"event`":`"guardian.boot_scan`",`"action`":`"orphan_snapshot_quarantined`",`"file`":`"manifest.target.json`",`"target_version`":`"2026-11-28.1`",`"deleted_fingerprint`":`"$fp13`",`"measured_fingerprint`":`"$fp13`",`"quarantine_path`":`"orphans/manifest.target.json.1795999999.orphan`",`"basis`":`"terminal_line`",`"requested_by`":`"supervisor`",`"ts`":1796000000}"
+          Set-Content -Path "$root\boot13\recheck.log.jsonl" -Value $line13 -Encoding utf8
+          $out = & $bin --data-dir "$root\boot13" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot13 reconcile exited $code, expected 3" }
+          if ($out -notmatch '"outcome":"contradictions"') { throw "boot13 reconcile printed '$out', expected outcome contradictions" }
+          if ($out -notmatch 'line_without_file') { throw "boot13 reconcile printed '$out', expected line_without_file" }
+          if ($out -notmatch 'file_without_line') { throw "boot13 reconcile printed '$out', expected file_without_line" }
+          if ($out -notmatch 'live_file_missing') { throw "boot13 reconcile printed '$out', expected live_file_missing" }
+          if ($out -notmatch 'next_step') { throw "boot13 reconcile printed '$out', expected a next_step per contradiction (council 79, condition 4)" }
+          if ($out -notmatch 'orphans/manifest.target.json.1795999999.orphan') { throw "boot13 reconcile printed '$out', expected the missing path named" }
+          # boot13b: the same reconcile on a clean state — a real
+          # delete decision, then reconcile (0) with the listing
+          # naming the audit line as the explaining record.
+          Write-Host "== boot13b =="
+          New-Item -ItemType Directory -Force -Path "$root\boot13b" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot13b\manifest.json"
+          Copy-Item "$fix\current-manifest.json" "$root\boot13b\manifest.target.json"
+          $fp13b = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $out = & $bin --data-dir "$root\boot13b" --record-decision manifest.target.json --decision delete --reason "boot13b clean-state decision" --fingerprint $fp13b
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot13b decision exited $code, expected 0" }
+          Copy-Item "$fix\current-manifest.json" "$root\boot13b\manifest.target.json"
+          $out = & $bin --data-dir "$root\boot13b" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot13b reconcile exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"clean"') { throw "boot13b reconcile printed '$out', expected outcome clean" }
+          if ($out -notmatch '"explained_by":"audit_line"') { throw "boot13b reconcile printed '$out', expected explained_by audit_line" }
+          if ($out -notmatch 'cannot be proven present') { throw "boot13b reconcile printed '$out', expected the clean-limit note (council 79, condition 5)" }
+          # boot13c: the sidecar alone explains a file — a
+          # hand-placed quarantine with a hand-written sidecar
+          # and NO audit log at all reconciles clean: the second
+          # record does its job when the line is missing.
+          Write-Host "== boot13c =="
+          New-Item -ItemType Directory -Force -Path "$root\boot13c\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot13c\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot13c\manifest.json"
+          $fp13c = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $side13c = "{`"file`":`"manifest.target.json`",`"fingerprint`":`"$fp13c`",`"decision`":`"delete`",`"reason`":`"boot13c sidecar-only record`",`"requested_by`":`"supervisor`",`"ts`":1796000000,`"quarantine_path`":`"orphans/manifest.target.json.1796000000.orphan`"}"
+          Set-Content -Path "$root\boot13c\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side13c -Encoding utf8
+          $out = & $bin --data-dir "$root\boot13c" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot13c reconcile exited $code, expected 0" }
+          if ($out -notmatch '"outcome":"clean"') { throw "boot13c reconcile printed '$out', expected outcome clean" }
+          if ($out -notmatch '"explained_by":"sidecar"') { throw "boot13c reconcile printed '$out', expected explained_by sidecar" }
+          # boot14: council 79, condition 1 — the recency rule.
+          # A failure line says the file should still be live
+          # (the deed did not land), and a terminal line sits in
+          # the log — but a rollback AFTER the terminal line
+          # makes it stale: the older lifecycle cannot explain a
+          # file that vanished after the newer rollback. Exit 3
+          # with a named next step, and no explanation recorded.
+          Write-Host "== boot14 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot14" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot14\manifest.json"
+          $fp14 = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $fail14 = "{`"event`":`"guardian.supervisor_decision_failed`",`"action`":`"supervisor_decision`",`"file`":`"manifest.target.json`",`"target_version`":`"2026-11-28.1`",`"fingerprint`":`"$fp14`",`"decision`":`"delete`",`"reason`":`"boot14 stale-terminal expectation`",`"error`":`"boot14 fixture failure line`",`"requested_by`":`"supervisor`",`"ts`":1796000000}"
+          $term14 = "{`"event`":`"guardian.recheck_completed`",`"target_version`":`"2026-11-28.1`",`"target_fingerprint`":`"$fp14`",`"files`":1,`"ts`":1795953660}"
+          Set-Content -Path "$root\boot14\recheck.log.jsonl" -Value $fail14 -Encoding utf8
+          Add-Content -Path "$root\boot14\recheck.log.jsonl" -Value $term14 -Encoding utf8
+          $rb14 = "{`"event`":`"definitions.rollback`",`"from_version`":`"2026-11-29.1`",`"to_version`":`"2026-11-28.1`",`"ts`":1795953780}"
+          Set-Content -Path "$root\boot14\dashboard.log.jsonl" -Value $rb14 -Encoding utf8
+          $out = & $bin --data-dir "$root\boot14" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot14 reconcile exited $code, expected 3" }
+          if ($out -notmatch 'live_file_missing') { throw "boot14 reconcile printed '$out', expected live_file_missing" }
+          if ($out -notmatch 'next_step') { throw "boot14 reconcile printed '$out', expected a next_step" }
+          if ($out -match '\"explained_by\":\"terminal_line\"') { throw "boot14 reconcile printed '$out', expected no terminal_line explanation for a stale line" }
+          # boot14b: the same state with the rollback BEFORE the
+          # terminal line — the line is fresh, explains the
+          # absence, and the report names it. Exit 0.
+          Write-Host "== boot14b =="
+          New-Item -ItemType Directory -Force -Path "$root\boot14b" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot14b\manifest.json"
+          Set-Content -Path "$root\boot14b\recheck.log.jsonl" -Value $fail14 -Encoding utf8
+          Add-Content -Path "$root\boot14b\recheck.log.jsonl" -Value $term14 -Encoding utf8
+          Copy-Item "$fix\dashboard-rollback.log.jsonl" "$root\boot14b\dashboard.log.jsonl"
+          $out = & $bin --data-dir "$root\boot14b" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot14b reconcile exited $code, expected 0" }
+          if ($out -notmatch '\"outcome\":\"clean\"') { throw "boot14b reconcile printed '$out', expected outcome clean" }
+          if ($out -notmatch '\"explained_by\":\"terminal_line\"') { throw "boot14b reconcile printed '$out', expected the terminal line named as the explanation" }
+          if ($out -notmatch '\"ts\":1795953660') { throw "boot14b reconcile printed '$out', expected the explaining line's ts" }
+          # boot14c: council 79, condition 2 — replay the line.
+          # A hand-placed quarantine with a hand-written sidecar
+          # and NO audit log: --replay-decision-line rebuilds
+          # the decision line from the sidecar (marked
+          # "replayed"), the reconcile turns clean, and a second
+          # replay refuses — the same decision is never recorded
+          # twice.
+          Write-Host "== boot14c =="
+          New-Item -ItemType Directory -Force -Path "$root\boot14c\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot14c\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot14c\manifest.json"
+          $fp14c = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash
+          $side14c = "{`"file`":`"manifest.target.json`",`"fingerprint`":`"$fp14c`",`"decision`":`"delete`",`"reason`":`"boot14c replay record`",`"requested_by`":`"supervisor`",`"ts`":1796000000,`"quarantine_path`":`"orphans/manifest.target.json.1796000000.orphan`"}"
+          Set-Content -Path "$root\boot14c\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side14c -Encoding utf8
+          $out = & $bin --data-dir "$root\boot14c" --replay-decision-line "orphans/manifest.target.json.1796000000.orphan"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot14c replay exited $code, expected 0" }
+          if ($out -notmatch '\"outcome\":\"replayed\"') { throw "boot14c replay printed '$out', expected outcome replayed" }
+          $log14c = Get-Content "$root\boot14c\recheck.log.jsonl" -Raw
+          if ($log14c -notmatch 'guardian\.supervisor_decision') { throw "boot14c replay left no decision line" }
+          if ($log14c -notmatch '\"replayed\":true') { throw "boot14c replay line is not marked replayed" }
+          $out = & $bin --data-dir "$root\boot14c" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot14c reconcile after replay exited $code, expected 0" }
+          $out = & $bin --data-dir "$root\boot14c" --replay-decision-line "orphans/manifest.target.json.1796000000.orphan"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot14c second replay exited $code, expected 3" }
+          # boot14d: council 79, idea C — the sidecar-only
+          # fallback. The audit log is a directory (unreadable):
+          # the reconcile still reports the sidecars and orphan
+          # files, asserts no contradiction that needs the log,
+          # and the exit stays 3 with outcome sidecar_only.
+          Write-Host "== boot14d =="
+          New-Item -ItemType Directory -Force -Path "$root\boot14d\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot14d\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot14d\manifest.json"
+          Set-Content -Path "$root\boot14d\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side14c -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$root\boot14d\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot14d" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot14d reconcile exited $code, expected 3" }
+          if ($out -notmatch '\"outcome\":\"sidecar_only\"') { throw "boot14d reconcile printed '$out', expected outcome sidecar_only" }
+          if ($out -notmatch '\"explained_by\":\"sidecar\"') { throw "boot14d reconcile printed '$out', expected explained_by sidecar" }
+          # boot15: cycle 141 — the morning-rehearsal pack
+          # (council 79, idea A). The build + run scripts in
+          # scripts/rehearsal/ rebuild the four live t1–t4
+          # states from cycle 140 and assert the four expected
+          # exit codes, so a later change to reconcile
+          # behaviour fails CI before the pack rots. The run
+          # script prints PASS/FAIL per fixture with expected
+          # vs actual — a FAIL here names the drifted case.
+          Write-Host "== boot15 =="
+          & "$env:GITHUB_WORKSPACE\scripts\rehearsal\build-rehearsal.ps1" -Bin $bin -Fixtures $fix -Root "$root\rehearsal"
+          if ($LASTEXITCODE -ne 0) { throw "boot15 build-rehearsal.ps1 exited $LASTEXITCODE, expected 0" }
+          # run-rehearsal.ps1 throws on any FAIL and returns
+          # normally on 4/4 PASS — it must never call `exit`,
+          # which would end the whole host session even when
+          # invoked with `&` and kill every line after it
+          # (council 80, condition 2). No $LASTEXITCODE check
+          # follows it: on success the last native call inside
+          # it is t4's reconcile (exit 0), which says nothing
+          # about t1–t3.
+          & "$env:GITHUB_WORKSPACE\scripts\rehearsal\run-rehearsal.ps1" -Bin $bin -Root "$root\rehearsal"
+          # boot16: cycle 142 — the orphan status screen (§32,
+          # council 78 idea 1). One row per quarantined file
+          # with the latest decision on it, or none. A sidecar
+          # decision reads `sidecar`; a file with no record
+          # reads a null decision; the screen is read-only and
+          # exits 0 even with undecided orphans.
+          Write-Host "== boot16 =="
+          New-Item -ItemType Directory -Force -Path "$root\boot16\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot16\orphans\manifest.pre-recover.json.1796000001.orphan"
+          $fp16 = (Get-FileHash "$fix\current-manifest.json" -Algorithm SHA256).Hash.ToLower()
+          $side16 = "{`"file`":`"manifest.target.json`",`"fingerprint`":`"$fp16`",`"decision`":`"keep`",`"reason`":`"boot16 status record`",`"requested_by`":`"supervisor`",`"ts`":1796000000,`"quarantine_path`":`"orphans/manifest.target.json.1796000000.orphan`"}"
+          Set-Content -Path "$root\boot16\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side16 -Encoding utf8
+          New-Item -ItemType File -Force -Path "$root\boot16\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot16" --orphan-status
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16 orphan-status exited $code, expected 0" }
+          if ($out -notmatch '\"outcome\":\"status\"') { throw "boot16 printed '$out', expected outcome status" }
+          if ($out -notmatch '\"decision\":\"keep\"') { throw "boot16 printed '$out', expected a keep decision" }
+          if ($out -notmatch '\"decision_source\":\"sidecar\"') { throw "boot16 printed '$out', expected decision_source sidecar" }
+          if ($out -notmatch '\"decision_reason\":\"boot16 status record\"') { throw "boot16 printed '$out', expected the sidecar reason" }
+          if ($out -notmatch '\"decision\":null') { throw "boot16 printed '$out', expected a null decision for the undecided orphan" }
+          if ($out -notmatch '\"decision_source\":\"none\"') { throw "boot16 printed '$out', expected decision_source none for the undecided orphan" }
+          # Per-row assertions, parsed — substring matches cannot
+          # bind a value to its row (council 81, condition 4).
+          # Rows sort by name: pre-recover (undecided) first,
+          # target (keep, sidecar) second.
+          $j16 = $out | ConvertFrom-Json
+          if ($j16.orphans.Count -ne 2) { throw "boot16 listed $($j16.orphans.Count) orphans, expected 2" }
+          if ($j16.audit_log -ne 'present') { throw "boot16 audit_log is $($j16.audit_log), expected present" }
+          if ($null -ne $j16.next_step) { throw "boot16 next_step is set on full evidence, expected null" }
+          $u16 = $j16.orphans[0]
+          if ($u16.decision -ne $null) { throw "boot16 undecided row carries a decision" }
+          if ($u16.decision_matches_bytes -ne $null) { throw "boot16 undecided row carries a match flag" }
+          if ([string]::IsNullOrEmpty($u16.record_command)) { throw "boot16 undecided row has no record_command" }
+          if ($u16.record_command -notmatch 'manifest\.pre-recover\.json') { throw "boot16 record_command names the wrong file: $($u16.record_command)" }
+          if ($u16.record_command -notmatch [regex]::Escape($fp16)) { throw "boot16 record_command lacks the fingerprint" }
+          if ($u16.previous_decision -ne $null -or $u16.decision_changes -ne 0) { throw "boot16 undecided row carries history it does not have" }
+          $k16 = $j16.orphans[1]
+          if ($k16.decision -ne 'keep') { throw "boot16 decided row decision is $($k16.decision), expected keep" }
+          if ($k16.decision_matches_bytes -ne $true) { throw "boot16 decided row match flag is $($k16.decision_matches_bytes), expected true" }
+          if ($null -ne $k16.record_command) { throw "boot16 decided row carries a record_command" }
+          # boot16b: council 81, condition 4 — the sidecar-only
+          # path. The audit log is a directory (unreadable): the
+          # sidecar decision still reads, the row with no
+          # sidecar reads `unknown` (never `none`), the exit is
+          # 3, and the report carries its next_step.
+          Write-Host "== boot16b =="
+          New-Item -ItemType Directory -Force -Path "$root\boot16b\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16b\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot16b\orphans\manifest.pre-recover.json.1796000001.orphan"
+          Set-Content -Path "$root\boot16b\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side16 -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$root\boot16b\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot16b" --orphan-status
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16b orphan-status exited $code, expected 3" }
+          $j16b = $out | ConvertFrom-Json
+          if ($j16b.outcome -ne 'sidecar_only') { throw "boot16b outcome is $($j16b.outcome), expected sidecar_only" }
+          if ($j16b.audit_log -ne 'unreadable') { throw "boot16b audit_log is $($j16b.audit_log), expected unreadable" }
+          if ([string]::IsNullOrEmpty($j16b.next_step)) { throw "boot16b carries no next_step" }
+          if ($j16b.next_step -notmatch 'do not delete') { throw "boot16b next_step does not forbid deleting the log" }
+          if ($j16b.orphans[0].decision_source -ne 'unknown') { throw "boot16b undecided row source is $($j16b.orphans[0].decision_source), expected unknown" }
+          if ($j16b.orphans[1].decision_source -ne 'sidecar') { throw "boot16b decided row source is $($j16b.orphans[1].decision_source), expected sidecar" }
+          # boot16c: cycle 144 — the council-81 general
+          # improvements (§34). --strict refuses an undecided
+          # screen (exit 3) and passes a decided one (exit 0);
+          # --human prints the text screen; malformed records
+          # warn instead of dropping silently; a sidecar with
+          # no valid ts warns and reads as ts 0; unreadable
+          # bytes warn exactly once (a locked file at arrival).
+          Write-Host "== boot16c =="
+          New-Item -ItemType Directory -Force -Path "$root\boot16c\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16c\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot16c\orphans\manifest.pre-recover.json.1796000001.orphan"
+          Set-Content -Path "$root\boot16c\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side16 -Encoding utf8
+          # Two malformed decision lines: one with no file, one
+          # with no decision — both must warn, not vanish.
+          $bad1 = "{`"event`":`"guardian.supervisor_decision`",`"decision`":`"keep`",`"reason`":`"no file field`",`"ts`":1796000000}"
+          $bad2 = "{`"event`":`"guardian.supervisor_decision`",`"file`":`"manifest.target.json`",`"reason`":`"no decision field`",`"ts`":1796000000}"
+          Set-Content -Path "$root\boot16c\recheck.log.jsonl" -Value $bad1,$bad2 -Encoding utf8
+          $out = & $bin --data-dir "$root\boot16c" --orphan-status
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16c orphan-status exited $code, expected 0" }
+          $j16c = $out | ConvertFrom-Json
+          if (($j16c.warnings | Where-Object { $_ -match 'no file' }).Count -ne 1) { throw "boot16c has no warning for the file-less line: $($j16c.warnings -join '; ')" }
+          if (($j16c.warnings | Where-Object { $_ -match 'no decision field' }).Count -ne 1) { throw "boot16c has no warning for the decision-less line: $($j16c.warnings -join '; ')" }
+          # --strict: the pre-recover row is undecided, so the
+          # screen refuses (exit 3).
+          $out = & $bin --data-dir "$root\boot16c" --orphan-status --strict
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16c --strict exited $code, expected 3" }
+          # --human prints the text screen with the same rows.
+          # The output is an array of lines, so it is joined to
+          # one string before -match (the boot17 array trap).
+          $text = (& $bin --data-dir "$root\boot16c" --orphan-status --human) -join "`n"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16c --human exited $code, expected 0" }
+          if ($text -notmatch 'orphan status') { throw "boot16c --human printed no header" }
+          if ($text -notmatch 'keep \(sidecar') { throw "boot16c --human printed no decided row" }
+          if ($text -notmatch 'no decision \(none\)') { throw "boot16c --human printed no undecided row" }
+          if ($text -notmatch 'record:') { throw "boot16c --human printed no record command" }
+          # --human --strict together (§34, council 83
+          # condition 5): the text screen with the strict exit —
+          # the pre-recover row is undecided, so it refuses.
+          $text = (& $bin --data-dir "$root\boot16c" --orphan-status --human --strict) -join "`n"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16c --human --strict exited $code, expected 3" }
+          if ($text -notmatch 'no decision \(none\)') { throw "boot16c --human --strict printed no undecided row" }
+          # --strict passes when every row is decided.
+          New-Item -ItemType Directory -Force -Path "$root\boot16c-strict0\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16c-strict0\orphans\manifest.target.json.1796000000.orphan"
+          Set-Content -Path "$root\boot16c-strict0\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side16 -Encoding utf8
+          New-Item -ItemType File -Force -Path "$root\boot16c-strict0\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot16c-strict0" --orphan-status --strict
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16c --strict on a decided screen exited $code, expected 0" }
+          # A sidecar with no valid ts warns and reads as ts 0.
+          New-Item -ItemType Directory -Force -Path "$root\boot16c-ts\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16c-ts\orphans\manifest.target.json.1796000000.orphan"
+          $sideNoTs = "{`"file`":`"manifest.target.json`",`"fingerprint`":`"$fp16`",`"decision`":`"keep`",`"reason`":`"no ts field`",`"requested_by`":`"supervisor`",`"quarantine_path`":`"orphans/manifest.target.json.1796000000.orphan`"}"
+          Set-Content -Path "$root\boot16c-ts\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $sideNoTs -Encoding utf8
+          New-Item -ItemType File -Force -Path "$root\boot16c-ts\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot16c-ts" --orphan-status
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16c-ts orphan-status exited $code, expected 0" }
+          $jts = $out | ConvertFrom-Json
+          if (($jts.warnings | Where-Object { $_ -match 'no valid ts' }).Count -ne 1) { throw "boot16c-ts has no warning for the ts-less sidecar: $($jts.warnings -join '; ')" }
+          if ($jts.orphans[0].decision -ne 'keep') { throw "boot16c-ts decided row is $($jts.orphans[0].decision), expected keep" }
+          if ($jts.orphans[0].decision_ts -ne 0) { throw "boot16c-ts ts is $($jts.orphans[0].decision_ts), expected 0" }
+          # Unreadable bytes warn exactly once: hold the orphan
+          # open with no sharing (a locked file at arrival)
+          # while the screen runs — the decision still shows,
+          # with a null match flag.
+          New-Item -ItemType Directory -Force -Path "$root\boot16c-lock\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16c-lock\orphans\manifest.target.json.1796000000.orphan"
+          Set-Content -Path "$root\boot16c-lock\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side16 -Encoding utf8
+          New-Item -ItemType File -Force -Path "$root\boot16c-lock\recheck.log.jsonl" | Out-Null
+          $lock = [System.IO.File]::Open("$root\boot16c-lock\orphans\manifest.target.json.1796000000.orphan", 'Open', 'Read', 'None')
+          try {
+            $out = & $bin --data-dir "$root\boot16c-lock" --orphan-status
+            $code = $LASTEXITCODE
+          } finally { $lock.Close() }
+          if ($code -ne 0) { throw "boot16c-lock orphan-status exited $code, expected 0" }
+          $jl = $out | ConvertFrom-Json
+          if (($jl.warnings | Where-Object { $_ -match 'could not be read' }).Count -ne 1) { throw "boot16c-lock warned for unreadable bytes $($jl.warnings.Count) time(s), expected exactly 1: $($jl.warnings -join '; ')" }
+          if ($jl.orphans[0].decision -ne 'keep') { throw "boot16c-lock decided row is $($jl.orphans[0].decision), expected keep" }
+          if ($jl.orphans[0].decision_matches_bytes -ne $null) { throw "boot16c-lock match flag is set on unreadable bytes" }
+          # boot16d: cycle 146 - the structured gate field
+          # (section 36, council 83 idea B). The JSON `gate`
+          # verdict mirrors --strict exactly: pass only on a
+          # decided screen with matching bytes; fail with
+          # every reason that applies, naming the rows; the
+          # text screen prints the same verdict on one line.
+          # All new script text here is pure ASCII (cycle
+          # 145 rule: anything run under PS 5.1 stays ASCII).
+          Write-Host "== boot16d =="
+          # Clean screen (boot16c-strict0 fixtures, one
+          # decided row on matching bytes): gate pass, empty
+          # reasons, strict exit 0.
+          $out = & $bin --data-dir "$root\boot16c-strict0" --orphan-status --strict
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16d clean --strict exited $code, expected 0" }
+          $jd = $out | ConvertFrom-Json
+          if ($jd.gate.verdict -ne 'pass') { throw "boot16d clean gate is $($jd.gate.verdict), expected pass" }
+          if (@($jd.gate.reasons).Count -ne 0) { throw "boot16d clean gate carries reasons: $($jd.gate.reasons -join ',')" }
+          if (@($jd.gate.undecided).Count -ne 0) { throw "boot16d clean gate names undecided rows" }
+          if (@($jd.gate.mismatched).Count -ne 0) { throw "boot16d clean gate names mismatched rows" }
+          # Undecided screen (boot16c fixtures): gate fail,
+          # reason undecided naming the pre-recover row only,
+          # strict exit 3; the text screen prints the same
+          # verdict with the same name.
+          $out = & $bin --data-dir "$root\boot16c" --orphan-status --strict
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16d undecided --strict exited $code, expected 3" }
+          $jd = $out | ConvertFrom-Json
+          if ($jd.gate.verdict -ne 'fail') { throw "boot16d undecided gate is $($jd.gate.verdict), expected fail" }
+          if (@($jd.gate.reasons).Count -ne 1 -or @($jd.gate.reasons)[0] -ne 'undecided') { throw "boot16d undecided reasons are $($jd.gate.reasons -join ', '), expected undecided alone" }
+          if (@($jd.gate.undecided).Count -ne 1 -or @($jd.gate.undecided)[0] -ne 'manifest.pre-recover.json.1796000001.orphan') { throw "boot16d undecided names $($jd.gate.undecided -join ', '), expected the pre-recover row" }
+          $text = (& $bin --data-dir "$root\boot16c" --orphan-status --human) -join "`n"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot16d --human exited $code, expected 0" }
+          if ($text -notmatch 'gate: fail \(undecided: manifest\.pre-recover\.json\.1796000001\.orphan\)') { throw "boot16d --human printed no gate line with the undecided name" }
+          # Mismatch screen: a sidecar decision taken on
+          # other bytes (all-zero fingerprint) fails the gate
+          # under mismatch, strict exit 3.
+          New-Item -ItemType Directory -Force -Path "$root\boot16d-mismatch\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16d-mismatch\orphans\manifest.target.json.1796000000.orphan"
+          $zeroFp = '0' * 64
+          $sideMismatch = "{`"file`":`"manifest.target.json`",`"fingerprint`":`"$zeroFp`",`"decision`":`"delete`",`"reason`":`"decided on other bytes`",`"requested_by`":`"supervisor`",`"ts`":1796000000,`"quarantine_path`":`"orphans/manifest.target.json.1796000000.orphan`"}"
+          Set-Content -Path "$root\boot16d-mismatch\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $sideMismatch -Encoding utf8
+          New-Item -ItemType File -Force -Path "$root\boot16d-mismatch\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot16d-mismatch" --orphan-status --strict
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16d mismatch --strict exited $code, expected 3" }
+          $jd = $out | ConvertFrom-Json
+          if ($jd.gate.verdict -ne 'fail') { throw "boot16d mismatch gate is $($jd.gate.verdict), expected fail" }
+          if (@($jd.gate.reasons).Count -ne 1 -or @($jd.gate.reasons)[0] -ne 'mismatch') { throw "boot16d mismatch reasons are $($jd.gate.reasons -join ', '), expected mismatch alone" }
+          if (@($jd.gate.mismatched).Count -ne 1 -or @($jd.gate.mismatched)[0] -ne 'manifest.target.json.1796000000.orphan') { throw "boot16d mismatch names $($jd.gate.mismatched -join ', '), expected the target row" }
+          # Sidecar-only screen (boot16b fixtures, log as a
+          # directory): gate fail under sidecar_only even
+          # though the visible row is decided on matching
+          # bytes; exit 3 without --strict. The boot16b
+          # fixtures carry a second, undecided row (the
+          # pre-recover orphan has no sidecar, and the log
+          # that could hide its decision is unreadable), so
+          # the reasons list both - this is the
+          # sidecar+undecided two-reason combination, covered
+          # here on real Windows (cycle 146 fix: the first
+          # seal run #47 failed here because the assertion
+          # expected sidecar_only alone - the binary was
+          # right, the expectation was wrong).
+          $out = & $bin --data-dir "$root\boot16b" --orphan-status
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16d sidecar-only exited $code, expected 3" }
+          $jd = $out | ConvertFrom-Json
+          if ($jd.gate.verdict -ne 'fail') { throw "boot16d sidecar-only gate is $($jd.gate.verdict), expected fail" }
+          if (($jd.gate.reasons -join ',') -ne 'sidecar_only,undecided') { throw "boot16d sidecar-only reasons are $($jd.gate.reasons -join ', '), expected sidecar_only,undecided" }
+          if (@($jd.gate.undecided).Count -ne 1 -or @($jd.gate.undecided)[0] -ne 'manifest.pre-recover.json.1796000001.orphan') { throw "boot16d sidecar-only undecided names $($jd.gate.undecided -join ', '), expected the pre-recover row" }
+          $text = (& $bin --data-dir "$root\boot16b" --orphan-status --human) -join "`n"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16d --human exited $code, expected 3" }
+          if ($text -notmatch 'gate: fail \(sidecar_only; undecided: manifest\.pre-recover\.json\.1796000001\.orphan\)') { throw "boot16d --human printed no gate line with sidecar_only and the undecided name" }
+          # All three reasons at once: sidecar-only evidence
+          # plus an undecided row plus a mismatched row.
+          New-Item -ItemType Directory -Force -Path "$root\boot16d-all\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot16d-all\orphans\manifest.target.json.1796000000.orphan"
+          Copy-Item "$fix\current-manifest.json" "$root\boot16d-all\orphans\manifest.pre-recover.json.1796000001.orphan"
+          $sideMismatchPre = "{`"file`":`"manifest.pre-recover.json`",`"fingerprint`":`"$zeroFp`",`"decision`":`"delete`",`"reason`":`"decided on other bytes`",`"requested_by`":`"supervisor`",`"ts`":1796000001,`"quarantine_path`":`"orphans/manifest.pre-recover.json.1796000001.orphan`"}"
+          Set-Content -Path "$root\boot16d-all\orphans\manifest.pre-recover.json.1796000001.orphan.decision.json" -Value $sideMismatchPre -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$root\boot16d-all\recheck.log.jsonl" | Out-Null
+          $out = & $bin --data-dir "$root\boot16d-all" --orphan-status
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16d all-reasons exited $code, expected 3" }
+          $jd = $out | ConvertFrom-Json
+          if (($jd.gate.reasons -join ',') -ne 'sidecar_only,undecided,mismatch') { throw "boot16d all-reasons are $($jd.gate.reasons -join ', '), expected all three in order" }
+          if (@($jd.gate.undecided).Count -ne 1 -or @($jd.gate.undecided)[0] -ne 'manifest.target.json.1796000000.orphan') { throw "boot16d all-reasons undecided names $($jd.gate.undecided -join ', ')" }
+          if (@($jd.gate.mismatched).Count -ne 1 -or @($jd.gate.mismatched)[0] -ne 'manifest.pre-recover.json.1796000001.orphan') { throw "boot16d all-reasons mismatched names $($jd.gate.mismatched -join ', ')" }
+          $text = (& $bin --data-dir "$root\boot16d-all" --orphan-status --human) -join "`n"
+          $code = $LASTEXITCODE
+          if ($code -ne 3) { throw "boot16d --human exited $code, expected 3" }
+          if ($text -notmatch 'gate: fail \(sidecar_only; undecided: manifest\.target\.json\.1796000000\.orphan; mismatch: manifest\.pre-recover\.json\.1796000001\.orphan\)') { throw "boot16d --human printed no gate line with all three reasons" }
+          # boot16e: cycle 148 -- the corrected form of the
+          # gate-consistency checker (council 86, condition
+          # 6). It reads the binary's OWN two outputs -- the
+          # JSON `gate` field and the exit code -- and checks
+          # they agree; it never re-derives the rule from the
+          # evidence or the rows (that was the named defect
+          # of the first boot16e proposal: a third parallel
+          # derivation of the same rule). A drift between
+          # gate() and the exit would fail here on real
+          # Windows. ASCII only (cycle 145 rule).
+          # Cycle 149 (council 87 improvement 6): the plain
+          # half derives its expected exit from the JSON
+          # `evidence` field -- independent of gate()'s
+          # reasons-list construction, not of the evidence
+          # computation itself -- not from `gate.reasons`, the
+          # very field it checks: reading the checked field to
+          # check itself could not catch a reasons-list drift.
+          # Cycle 150 (council 88, idea C): the plain half
+          # now derives its expected evidence from the
+          # FILESYSTEM, not from the binary's own `evidence`
+          # field -- the mirror of the Rust rule (bootscan.rs:
+          # a missing log is an empty trail, full evidence;
+          # an unreadable log is sidecar-only). A directory
+          # in place of recheck.log.jsonl is sidecar_only;
+          # an absent log, or a readable file, is full. Only
+          # the two states the fixtures produce are derived;
+          # any other state (an unreadable file) fails the
+          # step loudly instead of guessing `full` -- the
+          # named limit: other unreadable patterns read
+          # SidecarOnly in Rust while the mirror would have
+          # derived `full`, and the failure direction there
+          # is loud (this step throws), not a silent pass.
+          # Council 89 correction: "no guessed `full`" is
+          # inaccurate for a Test-Path-invisible file
+          # (ACL-denied) — it derives `full` without a read
+          # attempt — but Rust then reports SidecarOnly and
+          # the comparison below throws, so the outcome stays
+          # loud.
+          Write-Host "== boot16e =="
+          $gateDirs = @(
+            "$root\boot16c-strict0",
+            "$root\boot16c",
+            "$root\boot16d-mismatch",
+            "$root\boot16b",
+            "$root\boot16d-all"
+          )
+          foreach ($d in $gateDirs) {
+            $logPath = "$d\recheck.log.jsonl"
+            if (Test-Path $logPath -PathType Container) { $fsEvidence = 'sidecar_only' }
+            elseif (-not (Test-Path $logPath)) { $fsEvidence = 'full' }
+            elseif (Test-Path $logPath -PathType Leaf) {
+              try { [void][System.IO.File]::ReadAllText($logPath); $fsEvidence = 'full' }
+              catch { throw "boot16e $d audit log is a file but unreadable: $_" }
+            }
+            else { throw "boot16e $d audit log is neither file, directory nor absent" }
+            $out = & $bin --data-dir $d --orphan-status --strict
+            $strictCode = $LASTEXITCODE
+            $jd = $out | ConvertFrom-Json
+            # Council 89 (Contrarian, defect 2): the strict
+            # run's evidence is compared to the filesystem
+            # value too — before this line the strict JSON was
+            # parsed and then overwritten by the plain run, so
+            # only the plain run's evidence was ever checked.
+            if ($jd.evidence -ne $fsEvidence) { throw "boot16e $d --strict evidence is $($jd.evidence) but the filesystem says $fsEvidence" }
+            $expectStrict = if ($jd.gate.verdict -eq 'pass') { 0 } else { 3 }
+            if ($strictCode -ne $expectStrict) { throw "boot16e $d --strict exited $strictCode but gate says $($jd.gate.verdict) (expected $expectStrict)" }
+            $out = & $bin --data-dir $d --orphan-status
+            $plainCode = $LASTEXITCODE
+            $jd = $out | ConvertFrom-Json
+            if ($jd.evidence -ne $fsEvidence) { throw "boot16e $d evidence is $($jd.evidence) but the filesystem says $fsEvidence" }
+            $expectPlain = if ($fsEvidence -eq 'sidecar_only') { 3 } else { 0 }
+            if ($plainCode -ne $expectPlain) { throw "boot16e $d plain exited $plainCode but filesystem evidence is $fsEvidence (expected $expectPlain)" }
+          }
+          # boot17: cycle 143 — match-real.ps1 (council 80,
+          # idea B; council 82 conditions 1–3). The script sorts
+          # a real reconcile failure onto a rehearsal row and
+          # prints the literal work step. Five cases, all on
+          # real Windows PowerShell (the script's first
+          # execution anywhere — council 80's blind spot):
+          # t2-keep (sidecar-only, keep decision: NO replay
+          # command — replay refuses non-delete — and the keep
+          # recovery executed: remove log dir, reconcile clean
+          # with the orphan explained by the sidecar);
+          # t2-delete (sidecar-only, delete decision: replay
+          # command carrying the full --data-dir, then the
+          # printed recovery executed: remove log dir, replay,
+          # reconcile clean with the orphan explained by the
+          # audit line); t1 and t3 on the rehearsal fixtures
+          # boot15 built in this same step (t1 names its
+          # explained_by; t3 prints the delete replay command
+          # with --data-dir); t4 fresh. The timings log gains
+          # one line per run (council 80, idea C — the
+          # rehearsal timeline, executed here).
+          # match-real.ps1 emits via Write-Output (council 82,
+          # condition 2): the output IS the success stream, so
+          # it is captured — Write-Host would write to the
+          # information stream and the capture would be empty.
+          # The captured output is an array of lines, so it is
+          # joined to one string before -notmatch — the same
+          # array trap run-rehearsal.ps1 documents.
+          Write-Host "== boot17 =="
+          # t2-keep: the $side16 sidecar (boot16) records keep.
+          New-Item -ItemType Directory -Force -Path "$root\boot17\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot17\orphans\manifest.target.json.1796000000.orphan"
+          Set-Content -Path "$root\boot17\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side16 -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$root\boot17\recheck.log.jsonl" | Out-Null
+          $m17 = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\boot17" -TimingsLog "$root\boot17-timings.jsonl") -join "`n"
+          if ($m17 -notmatch 'row t2') { throw "boot17 t2-keep printed '$m17', expected row t2" }
+          if ($m17 -match 'replay-decision-line') { throw "boot17 t2-keep printed a replay command for a keep decision - replay refuses non-delete" }
+          if ($m17 -notmatch 'no command can restore its line') { throw "boot17 t2-keep printed '$m17', expected the no-command keep step" }
+          # Execute the printed keep recovery: remove the log
+          # dir, re-reconcile — clean, orphan explained by the
+          # sidecar (the decision survives only there).
+          Remove-Item -Recurse -Force "$root\boot17\recheck.log.jsonl"
+          $out = & $bin --data-dir "$root\boot17" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot17 t2-keep recovery reconcile exited $code, expected 0" }
+          if ($out -notmatch '\"outcome\":\"clean\"') { throw "boot17 t2-keep recovery printed '$out', expected outcome clean" }
+          if ($out -notmatch '\"explained_by\":\"sidecar\"') { throw "boot17 t2-keep recovery printed '$out', expected explained_by sidecar" }
+          # t2-delete: same shape with a delete sidecar.
+          $side17d = "{`"file`":`"manifest.target.json`",`"fingerprint`":`"$fp16`",`"decision`":`"delete`",`"reason`":`"boot17 t2 delete`",`"requested_by`":`"supervisor`",`"ts`":1796000000,`"quarantine_path`":`"orphans/manifest.target.json.1796000000.orphan`"}"
+          New-Item -ItemType Directory -Force -Path "$root\boot17d\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot17d\orphans\manifest.target.json.1796000000.orphan"
+          Set-Content -Path "$root\boot17d\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side17d -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$root\boot17d\recheck.log.jsonl" | Out-Null
+          $m17d = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\boot17d" -TimingsLog "$root\boot17-timings.jsonl") -join "`n"
+          if ($m17d -notmatch 'row t2') { throw "boot17 t2-delete printed '$m17d', expected row t2" }
+          if ($m17d -notmatch [regex]::Escape("--data-dir `"$root\boot17d`"")) { throw "boot17 t2-delete replay command lacks the full --data-dir" }
+          if ($m17d -notmatch 'replay-decision-line orphans/manifest\.target\.json\.1796000000\.orphan') { throw "boot17 t2-delete printed '$m17d', expected the replay command for the orphan" }
+          # Execute the printed delete recovery literally:
+          # remove the log dir, replay, re-reconcile clean.
+          Remove-Item -Recurse -Force "$root\boot17d\recheck.log.jsonl"
+          $out = & $bin --data-dir "$root\boot17d" --replay-decision-line orphans/manifest.target.json.1796000000.orphan
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot17 t2-delete replay exited $code, expected 0" }
+          if ($out -notmatch '\"outcome\":\"replayed\"') { throw "boot17 t2-delete replay printed '$out', expected outcome replayed" }
+          $out = & $bin --data-dir "$root\boot17d" --reconcile-orphans
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "boot17 t2-delete recovery reconcile exited $code, expected 0" }
+          if ($out -notmatch '\"outcome\":\"clean\"') { throw "boot17 t2-delete recovery printed '$out', expected outcome clean" }
+          if ($out -notmatch '\"explained_by\":\"audit_line\"') { throw "boot17 t2-delete recovery printed '$out', expected explained_by audit_line" }
+          # t1 and t3: the rehearsal fixtures boot15 built in
+          # this same step ($root\rehearsal). t1 names its
+          # explained_by; t3 prints the delete replay command
+          # with the full --data-dir (the fixture timestamp is
+          # the build time, so the orphan name is matched by
+          # pattern, not by a fixed stamp).
+          $m17t1 = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\rehearsal\t1" -TimingsLog "$root\boot17-timings.jsonl") -join "`n"
+          if ($m17t1 -notmatch 'row t1') { throw "boot17 t1 printed '$m17t1', expected row t1" }
+          if ($m17t1 -notmatch 'audit_line') { throw "boot17 t1 printed '$m17t1', expected the actual explained_by audit_line" }
+          $m17t3 = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\rehearsal\t3" -TimingsLog "$root\boot17-timings.jsonl") -join "`n"
+          if ($m17t3 -notmatch 'row t3') { throw "boot17 t3 printed '$m17t3', expected row t3" }
+          if ($m17t3 -notmatch 'line_without_file') { throw "boot17 t3 printed '$m17t3', expected the line_without_file contradiction" }
+          if ($m17t3 -notmatch [regex]::Escape("--data-dir `"$root\rehearsal\t3`"")) { throw "boot17 t3 replay command lacks the full --data-dir" }
+          if ($m17t3 -notmatch 'replay-decision-line orphans/manifest\.pre-recover\.json\.[0-9]+\.orphan') { throw "boot17 t3 printed '$m17t3', expected the delete replay command" }
+          New-Item -ItemType Directory -Force -Path "$root\boot17fresh" | Out-Null
+          $m17f = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\boot17fresh" -TimingsLog "$root\boot17-timings.jsonl") -join "`n"
+          if ($m17f -notmatch 'row t4') { throw "boot17 fresh dir printed '$m17f', expected row t4" }
+          $t17 = Get-Content "$root\boot17-timings.jsonl"
+          if ($t17.Count -ne 5) { throw "boot17 timings log has $($t17.Count) lines, expected 5" }
+          if ($t17[0] -notmatch '"row":"t2"') { throw "boot17 first timing line is $($t17[0]), expected row t2" }
+          if ($t17[1] -notmatch '"row":"t2"') { throw "boot17 second timing line is $($t17[1]), expected row t2" }
+          if ($t17[2] -notmatch '"row":"t1"') { throw "boot17 third timing line is $($t17[2]), expected row t1" }
+          if ($t17[3] -notmatch '"row":"t3"') { throw "boot17 fourth timing line is $($t17[3]), expected row t3" }
+          if ($t17[4] -notmatch '"row":"t4"') { throw "boot17 fifth timing line is $($t17[4]), expected row t4" }
+          # boot18: cycle 145 — the match-real equivalence check
+          # (council 82, idea C, corrected form; the idea hit its
+          # sunset after two untouched units, 143 and 144). The
+          # reference (.ps1) and the Linux mirror (.sh) must agree
+          # on the SAME dir, SAME binary, SAME failure — but a
+          # literal comparison can never pass by design (the row
+          # line carries run seconds; replay lines differ in
+          # quoting and separators). So only two things are
+          # compared, after normalisation: the extracted row code
+          # and the replay-target path (quotes stripped, `\` -> `/`).
+          # SCOPE, NAMED (council 84): what is proven here is
+          # exactly that — row code + replay-target path, on t1 and
+          # t2-delete only. NOT t3/t4, NOT the full replay command,
+          # NOT the keep/delete text inside a row, NOT the t3
+          # next_step lines, NOT the timings lines. The name
+          # "equivalence check" is shorthand for those two
+          # quantities, nothing more.
+          # Two fixtures: t2-delete (row + replay path) and t1-clean
+          # (row only — no replay command exists there). The .sh
+          # runs under Git Bash, which ships on the runner; its
+          # absence is a named throw, not a silent skip.
+          Write-Host "== boot18 =="
+          function Get-Boot18Row([string]$text) {
+            # Anchored to a line start (council 84): the match must
+            # come from the `match-real: row tX` line itself, never
+            # from a quoted echo of it inside another line.
+            if ($text -match '(?m)^match-real: row (t[1-4])') { return $Matches[1] }
+            return $null
+          }
+          function Get-Boot18Replay([string]$text) {
+            # Anchored to the line carrying the flag (council 84):
+            # `.*` cannot cross a line, so the captured token comes
+            # from the replay-command line, never from a following
+            # line in the merged stdout+stderr block.
+            if ($text -match '(?m)^.*--replay-decision-line\s+\"?([^\s\"]+)') {
+              return ($Matches[1] -replace '\\', '/').Trim()
+            }
+            return $null
+          }
+          $bash = "C:\Program Files\Git\bin\bash.exe"
+          if (-not (Test-Path $bash)) { throw "boot18 Git Bash not found at $bash - the .sh half cannot run" }
+          $binAbs = (Resolve-Path $bin).Path
+          $sh18 = "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.sh"
+          if (-not (Test-Path $sh18)) { throw "boot18 match-real.sh not found at $sh18" }
+          # t2-delete: same recipe as boot17d, fresh dir.
+          New-Item -ItemType Directory -Force -Path "$root\boot18\orphans" | Out-Null
+          Copy-Item "$fix\current-manifest.json" "$root\boot18\orphans\manifest.target.json.1796000000.orphan"
+          Set-Content -Path "$root\boot18\orphans\manifest.target.json.1796000000.orphan.decision.json" -Value $side17d -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$root\boot18\recheck.log.jsonl" | Out-Null
+          $ps18 = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\boot18" -TimingsLog "$root\boot18-ps-timings.jsonl") -join "`n"
+          $sh18out = (& $bash $sh18 $binAbs "$root\boot18" "$root\boot18-sh-timings.jsonl" 2>&1) -join "`n"
+          $sh18code = $LASTEXITCODE
+          if ($sh18code -ne 0) { throw "boot18 .sh on t2-delete exited ${sh18code}: $sh18out" }
+          $psRow = Get-Boot18Row $ps18
+          $shRow = Get-Boot18Row $sh18out
+          if ($psRow -ne 't2') { throw "boot18 .ps1 on t2-delete printed row '$psRow', expected t2: $ps18" }
+          if ($shRow -ne 't2') { throw "boot18 .sh on t2-delete printed row '$shRow', expected t2: $sh18out" }
+          $psPath = Get-Boot18Replay $ps18
+          $shPath = Get-Boot18Replay $sh18out
+          if ($null -eq $psPath) { throw "boot18 .ps1 on t2-delete printed no replay command: $ps18" }
+          if ($null -eq $shPath) { throw "boot18 .sh on t2-delete printed no replay command: $sh18out" }
+          if ($psPath -ne $shPath) { throw "boot18 replay targets differ: .ps1 '$psPath' vs .sh '$shPath'" }
+          if ($psPath -ne 'orphans/manifest.target.json.1796000000.orphan') { throw "boot18 replay target '$psPath', expected orphans/manifest.target.json.1796000000.orphan" }
+          # t1-clean: the rehearsal fixture boot15 built (same dir
+          # boot17 used for t1). Row only — no replay command on
+          # either side.
+          $ps18t1 = (& "$env:GITHUB_WORKSPACE\scripts\rehearsal\match-real.ps1" -Bin $bin -DataDir "$root\rehearsal\t1" -TimingsLog "$root\boot18-ps-timings.jsonl") -join "`n"
+          $sh18t1 = (& $bash $sh18 $binAbs "$root\rehearsal\t1" "$root\boot18-sh-timings.jsonl" 2>&1) -join "`n"
+          $sh18t1code = $LASTEXITCODE
+          if ($sh18t1code -ne 0) { throw "boot18 .sh on t1 exited ${sh18t1code}: $sh18t1" }
+          if ((Get-Boot18Row $ps18t1) -ne 't1') { throw "boot18 .ps1 on t1 printed '$ps18t1', expected row t1" }
+          if ((Get-Boot18Row $sh18t1) -ne 't1') { throw "boot18 .sh on t1 printed '$sh18t1', expected row t1" }
+          if ($null -ne (Get-Boot18Replay $ps18t1)) { throw "boot18 .ps1 on t1 printed a replay command where none exists: $ps18t1" }
+          if ($null -ne (Get-Boot18Replay $sh18t1)) { throw "boot18 .sh on t1 printed a replay command where none exists: $sh18t1" }
+          # Each timings log holds exactly two lines, t2 then t1 —
+          # proof both scripts really ran on both fixtures.
+          $t18ps = Get-Content "$root\boot18-ps-timings.jsonl"
+          $t18sh = Get-Content "$root\boot18-sh-timings.jsonl"
+          if ($t18ps.Count -ne 2) { throw "boot18 ps timings log has $($t18ps.Count) lines, expected 2" }
+          if ($t18sh.Count -ne 2) { throw "boot18 sh timings log has $($t18sh.Count) lines, expected 2" }
+          if ($t18ps[0] -notmatch '"row":"t2"') { throw "boot18 ps first timing line is $($t18ps[0]), expected row t2" }
+          if ($t18ps[1] -notmatch '"row":"t1"') { throw "boot18 ps second timing line is $($t18ps[1]), expected row t1" }
+          if ($t18sh[0] -notmatch '"row":"t2"') { throw "boot18 sh first timing line is $($t18sh[0]), expected row t2" }
+          if ($t18sh[1] -notmatch '"row":"t1"') { throw "boot18 sh second timing line is $($t18sh[1]), expected row t1" }
+          # The runner appends `exit $LASTEXITCODE` to every pwsh
+          # step, so a step whose last native call legitimately
+          # exits 3 (boot10's repair, boot8's before it, boot12c's
+          # refused decision, boot13's contradictions) fails the
+          # step with no error of its own — run 28 died exactly
+          # this way, after all 8 cases had passed (run 27 shows
+          # the same signature). The step's last native call is
+          # now the boot18 t1 .sh run via Git Bash (exit 0 — the
+          # script exits 0 on a matched row), so the reset below
+          # is a guard again, not load-bearing — the boot15/boot17
+          # failure path is the throw inside the called script,
+          # not this reset. (One reset only: the duplicated reset
+          # the Contrarian flagged in council 82 is removed.)
+          $LASTEXITCODE = 0
+
+      # S1–S8 + session spike + hb-lock spike + agent-singleton check.
+      # One data dir per scenario under $RUNNER_TEMP\watchdog. The
+      # script writes watchdog-test-results.json with one verdict per
+      # scenario plus the regression measurements. It FAILS the step
+      # when any scenario verdict is not "pass" — except the session
+      # spike, which reports a finding (launched / fallback) and
+      # never fails the run on a missing desktop.
+      - name: Run watchdog scenarios S1-S8 + spikes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = "$env:RUNNER_TEMP\watchdog"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $bin = ".\target\x86_64-pc-windows-msvc\release"
+          $dummy = (Resolve-Path "$bin\watchdog-dummy-agent.exe").Path
+          $wd = (Resolve-Path "$bin\bimo-watchdog.exe").Path
+          $cc = (Resolve-Path "$bin\watchdog-canary-check.exe").Path
+          $spike = (Resolve-Path "$bin\watchdog-session-spike.exe").Path
+          $hash = (Get-FileHash $dummy -Algorithm SHA256).Hash.ToLower()
+          $results = @{ schema = 1; verdict = 'pass'; scenarios = @{}; measurements = @{}; runner_note = 'runner measurements do not prove device performance' }
+
+          function New-Config($dir) {
+            $cfg = @{ schema = 1; agent_path = $dummy; agent_args = @('--data-dir', $dir, '--beat-interval-secs', '2'); agent_sha256 = $hash; shadow = $false; data_dir = $dir; session_launch = $false }
+            ($cfg | ConvertTo-Json) | Out-File -FilePath "$dir\watchdog.json" -Encoding utf8
+          }
+          function Wait-Beat($dir, $timeoutSecs) {
+            $deadline = (Get-Date).AddSeconds($timeoutSecs)
+            while ((Get-Date) -lt $deadline) {
+              if (Test-Path "$dir\guardian.heartbeat") { return $true }
+              Start-Sleep -Milliseconds 500
+            }
+            return $false
+          }
+          function Log-Has($dir, $pattern) {
+            $log = "$dir\watchdog.log.jsonl"
+            if (-not (Test-Path $log)) { return $false }
+            return ((Get-Content $log -Raw) -match $pattern)
+          }
+          function Log-Count($dir, $pattern) {
+            $log = "$dir\watchdog.log.jsonl"
+            if (-not (Test-Path $log)) { return 0 }
+            return @((Get-Content $log | Select-String $pattern)).Count
+          }
+          # Run 6 (cycle 120): S6 died on "no first heartbeat" and the
+          # throw skipped the results write, so the run left no
+          # evidence at all. Two guards from that failure:
+          # (1) Clear-StrayDummy — a dummy left alive by an earlier
+          # scenario holds Global\BIMO-Agent-Singleton, so the next
+          # dummy exits at once with code 3 and never beats. Kill
+          # strays before any fresh dummy launch and RECORD their
+          # PIDs (a leak is evidence, never silently hidden).
+          # (2) The whole scenario section runs in try/finally: the
+          # results JSON + the scenario logs are written even when a
+          # scenario throws mid-way. A failed run must leave evidence.
+          function Clear-StrayDummy($where) {
+            $strays = @(Get-Process -Name 'watchdog-dummy-agent' -ErrorAction SilentlyContinue)
+            if ($strays.Count -gt 0) {
+              $pids = @($strays | ForEach-Object { $_.Id })
+              $strays | Stop-Process -Force -ErrorAction SilentlyContinue
+              $results.measurements."stray_dummies_killed_before_$where" = $pids
+              Write-Host "stray dummy processes killed before ${where}: $($pids -join ',')"
+            }
+            return $strays.Count
+          }
+          # Council 61, idea 3 (stray autopsy): after every
+          # scenario, record the live dummy agents (PID + owning
+          # scenario) in measurements — so a stray found later can
+          # be attributed to the scenario that left it, instead of
+          # guessed at (run 8's stray, PID 2288, had no owner).
+          function Record-LiveAgents($where) {
+            $live = @(Get-Process -Name 'watchdog-dummy-agent' -ErrorAction SilentlyContinue)
+            $list = @($live | ForEach-Object { @{ pid = $_.Id; scenario = $where } })
+            $results.measurements."live_agents_after_$where" = $list
+            if ($live.Count -gt 0) { Write-Host "live agents after ${where}: $(($live | ForEach-Object { $_.Id }) -join ',')" }
+            return $live.Count
+          }
+
+          try {
+          # --- S1: restart — kill the dummy, the watchdog must relaunch it ---
+          $s1 = "$root\s1"; New-Item -ItemType Directory -Force -Path $s1 | Out-Null
+          New-Config $s1
+          $proc = Start-Process $dummy -ArgumentList '--data-dir', $s1, '--beat-interval-secs', '2' -PassThru
+          if (-not (Wait-Beat $s1 15)) { throw 'S1: no first heartbeat from the dummy' }
+          $wdProc = Start-Process $wd -ArgumentList '--config', "$s1\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '6', '--first-beat-grace-secs', '5', '--first-beat-timeout-secs', '15', '--run-secs', '45' -PassThru
+          Start-Sleep -Seconds 5
+          $t0 = Get-Date
+          Stop-Process -Id $proc.Id -Force
+          $relaunched = $false; $newPid = $null
+          $deadline = (Get-Date).AddSeconds(40)
+          while ((Get-Date) -lt $deadline) {
+            $hb = Get-Content "$s1\guardian.heartbeat" -Raw | ConvertFrom-Json
+            if ($hb.pid -ne $proc.Id) { $relaunched = $true; $newPid = $hb.pid; break }
+            Start-Sleep -Milliseconds 500
+          }
+          $restartLatencyMs = [int]((Get-Date) - $t0).TotalMilliseconds
+          $wdProc.WaitForExit()
+          if ($null -ne $newPid) { try { Stop-Process -Id $newPid -Force -ErrorAction Stop } catch {} }
+          $s1pass = $relaunched -and (Log-Has $s1 'watchdog\.restart_ok')
+          $results.scenarios.S1_restart = @{ pass = $s1pass; relaunched = $relaunched; restart_latency_ms = $restartLatencyMs }
+          $results.measurements.watchdog_restart_latency_ms = $restartLatencyMs
+          Write-Host "S1 restart: pass=$s1pass relaunched=$relaunched latency_ms=$restartLatencyMs"
+          Record-LiveAgents 'S1' | Out-Null
+
+          # --- S2: cap — a dummy that dies at once (exit 1) must be relaunched 3x, then the cap hits ---
+          $s2 = "$root\s2"; New-Item -ItemType Directory -Force -Path $s2 | Out-Null
+          New-Config $s2
+          # The config launches the dummy with the dying args: overwrite agent_args for this scenario.
+          $cfg2 = Get-Content "$s2\watchdog.json" -Raw | ConvertFrom-Json
+          $cfg2.agent_args = @('--data-dir', $s2, '--beat-interval-secs', '2', '--exit-after-secs', '1', '--exit-code', '1')
+          ($cfg2 | ConvertTo-Json) | Out-File -FilePath "$s2\watchdog.json" -Encoding utf8
+          $wdProc2 = Start-Process $wd -ArgumentList '--config', "$s2\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '6', '--first-beat-grace-secs', '5', '--first-beat-timeout-secs', '15', '--run-secs', '120' -PassThru
+          $wdProc2.WaitForExit()
+          $capHit = Log-Has $s2 'watchdog\.restart_cap_hit'
+          $alerts = @(Get-ChildItem $s2 -Filter 'watchdog.alert-*-restart-cap.json')
+          $bundleOk = $false
+          if ($alerts.Count -ge 1) {
+            $alert = Get-Content $alerts[0].FullName -Raw | ConvertFrom-Json
+            $bundleBytes = ($alert.bundle | ConvertTo-Json -Depth 10).Length
+            # The agent log tail is null when no agent.log exists — that
+            # is by design (missing file => null, never an error). The
+            # bundle must carry the heartbeat + the last exit instead.
+            $bundleOk = ($bundleBytes -le 65536) -and ($null -ne $alert.bundle.last_heartbeat) -and ($null -ne $alert.bundle.last_exit)
+          }
+          $attempts = @(Get-Content "$s2\watchdog.log.jsonl" | Select-String 'watchdog\.restart_attempt').Count
+          # Run-2 diagnosis fields: if the cap never fires, these say
+          # whether the daemon stalled on a failed check, looped on a
+          # graceful stop, or failed to launch — instead of guessing.
+          $launchFailed = Log-Count $s2 'watchdog\.launch_failed'
+          $stopReq = Log-Count $s2 'watchdog\.stop_requested'
+          $killFailed = Log-Count $s2 'watchdog\.kill_failed'
+          $waitingReasons = @()
+          if (Test-Path "$s2\watchdog.log.jsonl") {
+            $waitingReasons = @((Get-Content "$s2\watchdog.log.jsonl" | Select-String 'watchdog\.waiting') -replace '.*"reason"\s*:\s*"([^"]+)".*', '$1' | Select-Object -Unique)
+          }
+          $dummyAlive = @(Get-Process -Name 'watchdog-dummy-agent' -ErrorAction SilentlyContinue).Count
+          $exitExists = Test-Path "$s2\agent.exit"
+          $s2pass = $capHit -and ($alerts.Count -ge 1) -and $bundleOk -and ($attempts -eq 3)
+          $results.scenarios.S2_cap = @{ pass = $s2pass; cap_hit = $capHit; alerts = $alerts.Count; bundle_le_64kb = $bundleOk; restart_attempts = $attempts; launch_failed = $launchFailed; stop_requested = $stopReq; kill_failed = $killFailed; waiting_reasons = $waitingReasons; dummy_processes_alive = $dummyAlive; exit_file_exists = $exitExists }
+          Write-Host "S2 cap: pass=$s2pass cap_hit=$capHit alerts=$($alerts.Count) bundle_ok=$bundleOk attempts=$attempts launch_failed=$launchFailed stop_requested=$stopReq kill_failed=$killFailed waiting=[$($waitingReasons -join ',')] dummy_alive=$dummyAlive exit_exists=$exitExists"
+          Record-LiveAgents 'S2' | Out-Null
+
+          # --- S3: intended stop — exit 0 + agent.stopped flag must NEVER relaunch ---
+          $s3 = "$root\s3"; New-Item -ItemType Directory -Force -Path $s3 | Out-Null
+          New-Config $s3
+          $cfg3 = Get-Content "$s3\watchdog.json" -Raw | ConvertFrom-Json
+          $cfg3.agent_args = @('--data-dir', $s3, '--beat-interval-secs', '2', '--exit-after-secs', '3', '--exit-code', '0', '--stopped-on-exit')
+          ($cfg3 | ConvertTo-Json) | Out-File -FilePath "$s3\watchdog.json" -Encoding utf8
+          $wdProc3 = Start-Process $wd -ArgumentList '--config', "$s3\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '6', '--first-beat-grace-secs', '5', '--first-beat-timeout-secs', '15', '--run-secs', '25' -PassThru
+          $wdProc3.WaitForExit()
+          # The bootstrap launch is ONE restart_attempt, and it is
+          # expected: the watchdog must start the agent once (run 2
+          # proved the old "no restart_attempt at all" assertion wrong
+          # — it counted the correct bootstrap launch as a failure).
+          # The failure is a restart AFTER the intended stop, so the
+          # assertion is: exactly 1 attempt, none after the flag time.
+          $attempts3 = Log-Count $s3 'watchdog\.restart_attempt'
+          $flagExists = Test-Path "$s3\agent.stopped"
+          $flagEpoch = 0
+          if ($flagExists) { $flagEpoch = [int64]((Get-Item "$s3\agent.stopped").LastWriteTimeUtc - [datetime]'1970-01-01').TotalSeconds }
+          $afterFlag = 0
+          if (Test-Path "$s3\watchdog.log.jsonl") {
+            $afterFlag = @((Get-Content "$s3\watchdog.log.jsonl" | ConvertFrom-Json) | Where-Object { $_.event -eq 'watchdog.restart_attempt' -and $_.ts -gt $flagEpoch }).Count
+          }
+          $noRestartAfterFlag = ($afterFlag -eq 0)
+          $s3pass = $flagExists -and ($attempts3 -eq 1) -and $noRestartAfterFlag
+          $results.scenarios.S3_intended_stop = @{ pass = $s3pass; restart_attempts = $attempts3; attempts_after_flag = $afterFlag; no_restart_after_flag = $noRestartAfterFlag; stopped_flag = $flagExists }
+          Write-Host "S3 intended stop: pass=$s3pass attempts=$attempts3 after_flag=$afterFlag flag=$flagExists"
+          # Council 61, condition 2: S3 end cleanup. The autopsy
+          # above names any live agent first; kill it here so no S3
+          # agent can stray into a later scenario (run 8's stray,
+          # PID 2288, was most likely an S3 relaunched agent left
+          # uncleaned).
+          $s3Live = Record-LiveAgents 'S3'
+          if ($s3Live -gt 0) {
+            Get-Process -Name 'watchdog-dummy-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Write-Host "S3 cleanup: killed $s3Live stray dummy agent(s)"
+          }
+
+          # --- S4: canary — fresh passes, missing and stale block the release ---
+          $s4 = "$root\s4"; New-Item -ItemType Directory -Force -Path $s4 | Out-Null
+          New-Config $s4
+          $wdProc4 = Start-Process $wd -ArgumentList '--config', "$s4\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '60', '--first-beat-grace-secs', '5', '--run-secs', '8' -PassThru
+          $wdProc4.WaitForExit()
+          $canaryPath = "$s4\guardian.canary"
+          $canary = Get-Content $canaryPath -Raw | ConvertFrom-Json
+          & $cc --data-dir $s4 | Out-Null; $freshOk = ($LASTEXITCODE -eq 0); $LASTEXITCODE = 0
+          & $cc --data-dir $s4 --expected-token $canary.token | Out-Null; $tokenOk = ($LASTEXITCODE -eq 0); $LASTEXITCODE = 0
+          & $cc --data-dir $s4 --expected-token 'deadbeef' | Out-Null; $mismatchBlocks = ($LASTEXITCODE -eq 1); $LASTEXITCODE = 0
+          Remove-Item $canaryPath -Force
+          & $cc --data-dir $s4 | Out-Null; $missingBlocks = ($LASTEXITCODE -eq 1); $LASTEXITCODE = 0
+          # write a stale canary with a numeric epoch ts, 300s old
+          $epoch = [int64]((Get-Date).ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds - 300
+          (@{ token = 'abc'; ts = $epoch; seq = 1 } | ConvertTo-Json) | Out-File $canaryPath -Encoding utf8
+          & $cc --data-dir $s4 | Out-Null; $staleBlocks = ($LASTEXITCODE -eq 1); $LASTEXITCODE = 0
+          $s4pass = $freshOk -and $tokenOk -and $mismatchBlocks -and $missingBlocks -and $staleBlocks
+          $results.scenarios.S4_canary = @{ pass = $s4pass; fresh_ok = $freshOk; token_ok = $tokenOk; mismatch_blocks = $mismatchBlocks; missing_blocks = $missingBlocks; stale_blocks = $staleBlocks }
+          Write-Host "S4 canary: pass=$s4pass fresh=$freshOk token=$tokenOk mismatch=$mismatchBlocks missing=$missingBlocks stale=$staleBlocks"
+          Record-LiveAgents 'S4' | Out-Null
+
+          # --- S5: corrupt heartbeat — "unknown", never a restart, never a crash ---
+          $s5 = "$root\s5"; New-Item -ItemType Directory -Force -Path $s5 | Out-Null
+          New-Config $s5
+          '{not json' | Out-File -FilePath "$s5\guardian.heartbeat" -Encoding utf8
+          & $wd --config "$s5\watchdog.json" --poll-secs 1 --beat-secs 2 --silence-secs 6 --first-beat-grace-secs 5 --once
+          $s5exit = $LASTEXITCODE; $LASTEXITCODE = 0
+          $s5pass = ($s5exit -eq 0) -and (-not (Log-Has $s5 'watchdog\.restart_attempt'))
+          $results.scenarios.S5_corrupt_heartbeat = @{ pass = $s5pass; exit_code = $s5exit }
+          Write-Host "S5 corrupt heartbeat: pass=$s5pass exit=$s5exit"
+          Record-LiveAgents 'S5' | Out-Null
+
+          # --- S6: idle 60s — CPU/RAM inside the budget shape (<20MB, ~0% CPU) ---
+          $s6 = "$root\s6"; New-Item -ItemType Directory -Force -Path $s6 | Out-Null
+          New-Config $s6
+          Clear-StrayDummy 's6' | Out-Null
+          $dummy6 = Start-Process $dummy -ArgumentList '--data-dir', $s6, '--beat-interval-secs', '2' -PassThru
+          if (-not (Wait-Beat $s6 15)) {
+            # Run 6: this exact throw erased the whole run's evidence.
+            # Record the diagnosis in the results first — the finally
+            # block below writes it out even though we throw.
+            $s6diag = @{ dummy_exited = $dummy6.HasExited; dummy_exit_code = $(if ($dummy6.HasExited) { $dummy6.ExitCode } else { $null }); heartbeat_exists = (Test-Path "$s6\guardian.heartbeat"); live_dummies = @(Get-Process -Name 'watchdog-dummy-agent' -ErrorAction SilentlyContinue).Count }
+            $results.scenarios.S6_idle = @{ pass = $false; beat_timeout = $true; diagnostics = $s6diag }
+            throw 'S6: no first heartbeat from the dummy'
+          }
+          $wdProc6 = Start-Process $wd -ArgumentList '--config', "$s6\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '60', '--first-beat-grace-secs', '5', '--run-secs', '60' -PassThru
+          $p0 = Get-Process -Id $wdProc6.Id; $cpu0 = $p0.CPU; $cpuLast = $cpu0; $ramPeak = 0
+          $t0 = Get-Date
+          while (-not $wdProc6.HasExited) {
+            $p = Get-Process -Id $wdProc6.Id -ErrorAction SilentlyContinue
+            if ($p) { $ramPeak = [Math]::Max($ramPeak, $p.WorkingSet64); $cpuLast = $p.CPU }
+            Start-Sleep -Seconds 5
+          }
+          $elapsed = ((Get-Date) - $t0).TotalSeconds
+          $cpuPct = [Math]::Round((($cpuLast - $cpu0) / $elapsed * 100 / $env:NUMBER_OF_PROCESSORS), 2)
+          $ramMb = [Math]::Round($ramPeak / 1MB, 1)
+          Stop-Process -Id $dummy6.Id -Force -ErrorAction SilentlyContinue
+          $s6pass = ($ramMb -lt 20) -and ($cpuPct -lt 5)
+          $results.scenarios.S6_idle = @{ pass = $s6pass; idle_cpu_pct = $cpuPct; idle_ram_mb = $ramMb }
+          $results.measurements.watchdog_idle_cpu_pct = $cpuPct
+          $results.measurements.watchdog_idle_ram_mb = $ramMb
+          Write-Host "S6 idle: pass=$s6pass cpu_pct=$cpuPct ram_mb=$ramMb"
+          Record-LiveAgents 'S6' | Out-Null
+
+          # --- S7: second opinion, forced (council 60, condition 1) ---
+          # Seed a heartbeat whose PID is the System process (PID 4):
+          # alive but unopenable, so pid_is_agent returns None — the
+          # run-3 stall, forced. The snapshot must then say "no agent
+          # process runs" and the watchdog must relaunch, logging the
+          # watchdog.second_opinion_used audit event. The file mtime
+          # is set 30s in the past so the beat counts as silent.
+          # Premise: PID 4 is unopenable from the runner user (run 3
+          # showed OpenProcess error 5 on recycled PIDs). If the
+          # premise fails, pid_check_failed_unknown_seen is false and
+          # the scenario fails loudly with the diagnosis in the JSON.
+          $s7 = "$root\s7"; New-Item -ItemType Directory -Force -Path $s7 | Out-Null
+          New-Config $s7
+          $seedTs = [int64]((Get-Date).ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds - 30
+          (@{ schema = 1; pid = 4; version = '0.1.0-dummy'; ts = $seedTs; seq = 1; link = 'up' } | ConvertTo-Json) | Out-File -FilePath "$s7\guardian.heartbeat" -Encoding utf8
+          (Get-Item "$s7\guardian.heartbeat").LastWriteTime = (Get-Date).AddSeconds(-30)
+          $wdProc7 = Start-Process $wd -ArgumentList '--config', "$s7\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '6', '--first-beat-grace-secs', '5', '--first-beat-timeout-secs', '15', '--run-secs', '45' -PassThru
+          $wdProc7.WaitForExit()
+          $s7SecondOpinion = Log-Has $s7 'watchdog\.second_opinion_used'
+          $s7RestartOk = Log-Has $s7 'watchdog\.restart_ok'
+          # Council 61, condition 1 (revised form): the event must
+          # carry the literal diagnostic field
+          # "reason": "pid_check_failed_unknown" plus the failed PID
+          # (idea 1) — a future reader greps the log literally. The
+          # bare waiting-line check stays diagnostic only (run 7,
+          # cycle 120): the engine relaunches on the FIRST poll when
+          # the snapshot answers, so the Nothing reason
+          # `pid_check_failed_unknown` never fires as a waiting line
+          # — it only fires when the snapshot ALSO fails (see S8).
+          # The PID-check failure is proven by the
+          # second_opinion_used event itself: the helper requires
+          # agent_pid_alive None, and the event literally carries
+          # "pid_check": "failed_unknown". If PID 4 were openable,
+          # the relaunch would take the Some(false) branch and the
+          # event could never fire.
+          $s7PidUnknown = Log-Has $s7 'pid_check_failed_unknown'
+          $s7ReasonLiteral = $false; $s7FailedPid = $null
+          if (Test-Path "$s7\watchdog.log.jsonl") {
+            $s7ev = @(Get-Content "$s7\watchdog.log.jsonl" | ConvertFrom-Json | Where-Object { $_.event -eq 'watchdog.second_opinion_used' })
+            if ($s7ev.Count -ge 1) {
+              $s7ReasonLiteral = ($s7ev[0].reason -eq 'pid_check_failed_unknown')
+              $s7FailedPid = $s7ev[0].pid
+            }
+          }
+          $s7Attempts = Log-Count $s7 'watchdog\.restart_attempt'
+          $s7NewPid = $null
+          if (Test-Path "$s7\guardian.heartbeat") { $s7NewPid = (Get-Content "$s7\guardian.heartbeat" -Raw | ConvertFrom-Json).pid }
+          if ($null -ne $s7NewPid) { try { Stop-Process -Id $s7NewPid -Force -ErrorAction Stop } catch {} }
+          $s7pass = $s7SecondOpinion -and $s7RestartOk -and ($s7Attempts -eq 1) -and $s7ReasonLiteral -and ($s7FailedPid -eq 4)
+          $results.scenarios.S7_second_opinion = @{ pass = $s7pass; second_opinion_used = $s7SecondOpinion; restart_ok = $s7RestartOk; pid_check_failed_unknown_seen = $s7PidUnknown; reason_literal = $s7ReasonLiteral; failed_pid = $s7FailedPid; restart_attempts = $s7Attempts; relaunched_pid = $s7NewPid }
+          Write-Host "S7 second opinion: pass=$s7pass second_opinion=$s7SecondOpinion restart_ok=$s7RestartOk pid_unknown_seen=$s7PidUnknown reason_literal=$s7ReasonLiteral failed_pid=$s7FailedPid attempts=$s7Attempts"
+          Record-LiveAgents 'S7' | Out-Null
+
+          # --- S8: snapshot-unknown alert (council 60, condition 2) ---
+          # Same seeded heartbeat as S7 (PID 4, silent), but the
+          # snapshot is forced to answer "unknown" (CI fault injection
+          # --force-snapshot-unknown): the watchdog must wait, then
+          # alert after the poll limit — and NEVER relaunch blind.
+          $s8 = "$root\s8"; New-Item -ItemType Directory -Force -Path $s8 | Out-Null
+          New-Config $s8
+          (@{ schema = 1; pid = 4; version = '0.1.0-dummy'; ts = $seedTs; seq = 1; link = 'up' } | ConvertTo-Json) | Out-File -FilePath "$s8\guardian.heartbeat" -Encoding utf8
+          (Get-Item "$s8\guardian.heartbeat").LastWriteTime = (Get-Date).AddSeconds(-30)
+          $wdProc8 = Start-Process $wd -ArgumentList '--config', "$s8\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--silence-secs', '2', '--first-beat-grace-secs', '5', '--force-snapshot-unknown', '--unknown-wait-max-polls', '3', '--run-secs', '20' -PassThru
+          $wdProc8.WaitForExit()
+          $s8Alerts = @(Get-ChildItem $s8 -Filter 'watchdog.alert-*-snapshot-unknown.json')
+          $s8AlertLogged = Log-Has $s8 'watchdog\.snapshot_unknown_alert'
+          $s8Attempts = Log-Count $s8 'watchdog\.restart_attempt'
+          $s8pass = ($s8Alerts.Count -ge 1) -and $s8AlertLogged -and ($s8Attempts -eq 0)
+          $results.scenarios.S8_snapshot_unknown_alert = @{ pass = $s8pass; alert_files = $s8Alerts.Count; alert_logged = $s8AlertLogged; restart_attempts = $s8Attempts }
+          Write-Host "S8 snapshot unknown alert: pass=$s8pass alerts=$($s8Alerts.Count) logged=$s8AlertLogged attempts=$s8Attempts"
+          Record-LiveAgents 'S8' | Out-Null
+
+          # --- Agent single-instance mutex (council 60, idea (a)) ---
+          # A live dummy holds Global\BIMO-Agent-Singleton; a second
+          # copy with the same data dir must exit at once with code 3
+          # and touch neither the heartbeat nor the exit file.
+          $mx = "$root\mx"; New-Item -ItemType Directory -Force -Path $mx | Out-Null
+          Clear-StrayDummy 'mutex' | Out-Null
+          $mx1 = Start-Process $dummy -ArgumentList '--data-dir', $mx, '--beat-interval-secs', '2' -PassThru
+          if (-not (Wait-Beat $mx 15)) { throw 'mutex: no first heartbeat from the dummy' }
+          $hb1 = (Get-Content "$mx\guardian.heartbeat" -Raw | ConvertFrom-Json).pid
+          $mx2 = Start-Process $dummy -ArgumentList '--data-dir', $mx, '--beat-interval-secs', '2' -PassThru -Wait
+          $mx2exit = $mx2.ExitCode
+          $hbAfter = (Get-Content "$mx\guardian.heartbeat" -Raw | ConvertFrom-Json).pid
+          $mx1Alive = -not $mx1.HasExited
+          $mxNoExit = -not (Test-Path "$mx\agent.exit")
+          Stop-Process -Id $mx1.Id -Force -ErrorAction SilentlyContinue
+          $mxpass = ($mx2exit -eq 3) -and ($hbAfter -eq $hb1) -and $mx1Alive -and $mxNoExit
+          $results.scenarios.agent_singleton_mutex = @{ pass = $mxpass; second_exit_code = $mx2exit; heartbeat_pid_unchanged = ($hbAfter -eq $hb1); first_still_alive = $mx1Alive; no_exit_file = $mxNoExit }
+          Write-Host "agent singleton mutex: pass=$mxpass second_exit=$mx2exit hb_unchanged=$($hbAfter -eq $hb1) first_alive=$mx1Alive no_exit=$mxNoExit"
+          Record-LiveAgents 'mutex' | Out-Null
+
+          # --- Heartbeat-lock spike (council 60, idea (b)) ---
+          # A finding, never a run failure: the spike writes its own
+          # verdict (viable / not_viable) and the recommendation stays
+          # "complement" either way. Pass = the experiment ran and a
+          # verdict was recorded; the verdict itself is judged by the
+          # council, not by the workflow.
+          $spikeHb = (Resolve-Path "$bin\watchdog-hb-lock-spike.exe").Path
+          $hblock = "$root\hblock"; New-Item -ItemType Directory -Force -Path $hblock | Out-Null
+          Clear-StrayDummy 'hblock' | Out-Null
+          & $spikeHb --data-dir $hblock --dummy $dummy --out "$root\hb-lock-spike.json"
+          $hbSpikeExit = $LASTEXITCODE; $LASTEXITCODE = 0
+          $hbSpikeReport = $null
+          if (Test-Path "$root\hb-lock-spike.json") { $hbSpikeReport = Get-Content "$root\hb-lock-spike.json" -Raw | ConvertFrom-Json }
+          $hbSpikePass = ($hbSpikeExit -eq 0) -and ($null -ne $hbSpikeReport) -and ($hbSpikeReport.verdict -in 'viable','not_viable')
+          $results.scenarios.hb_lock_spike = @{ pass = $hbSpikePass; verdict = $(if ($null -ne $hbSpikeReport) { $hbSpikeReport.verdict } else { $null }); recommendation = $(if ($null -ne $hbSpikeReport) { $hbSpikeReport.recommendation } else { $null }); alive_probe = $(if ($null -ne $hbSpikeReport) { $hbSpikeReport.alive_probe } else { $null }); dead_probe = $(if ($null -ne $hbSpikeReport) { $hbSpikeReport.dead_probe } else { $null }); stale_probe = $(if ($null -ne $hbSpikeReport) { $hbSpikeReport.stale_probe } else { $null }) }
+          Write-Host "hb-lock spike: pass=$hbSpikePass verdict=$(if ($null -ne $hbSpikeReport) { $hbSpikeReport.verdict })"
+          Record-LiveAgents 'hblock' | Out-Null
+
+          # --- Session spike (condition 5): a finding, never a failure ---
+          & $spike --out "$root\session-spike.json" | Out-Null
+          $spikeReport = Get-Content "$root\session-spike.json" -Raw | ConvertFrom-Json
+          $results.scenarios.session_spike = @{ pass = $true; launched = $spikeReport.launched; token_acquired = $spikeReport.token_acquired; fallback_needed = $spikeReport.fallback_needed; active_session = $spikeReport.active_session; note = $spikeReport.note }
+          $results.measurements.session_launch_works = $spikeReport.launched
+          Write-Host "session spike: launched=$($spikeReport.launched) fallback_needed=$($spikeReport.fallback_needed) note=$($spikeReport.note)"
+
+          # --- detect latency: from the S1 log, last beat before the kill to the restart_ok line ---
+          if (Test-Path "$s1\watchdog.log.jsonl") {
+            $s1log = Get-Content "$s1\watchdog.log.jsonl" | ConvertFrom-Json
+          }
+          $results.measurements.note = 'detect latency is bounded by silence_secs (6s in CI) + poll (1s); the production 90s silence is the same code path'
+          }
+          finally {
+            # ALWAYS write the evidence (run 6): a scenario that
+            # throws mid-way must not erase the verdicts already
+            # earned, nor the daemon logs. Missing scenarios are
+            # recorded as not-run failures, never silently dropped.
+            $expected = @('S1_restart','S2_cap','S3_intended_stop','S4_canary','S5_corrupt_heartbeat','S6_idle','S7_second_opinion','S8_snapshot_unknown_alert','agent_singleton_mutex','hb_lock_spike','session_spike')
+            foreach ($k in $expected) {
+              if (-not $results.scenarios.ContainsKey($k)) {
+                $results.scenarios.$k = @{ pass = $false; not_run = $true }
+              }
+            }
+            $fails = @($results.scenarios.Keys | Where-Object { $results.scenarios.$_.pass -ne $true })
+            if ($fails.Count -gt 0) { $results.verdict = 'fail' }
+            ($results | ConvertTo-Json -Depth 10) | Out-File -FilePath 'watchdog-test-results.json' -Encoding utf8
+            if (Test-Path "$root\session-spike.json") { Copy-Item "$root\session-spike.json" 'session-spike.json' -Force }
+            if (Test-Path "$root\hb-lock-spike.json") { Copy-Item "$root\hb-lock-spike.json" 'hb-lock-spike.json' -Force }
+            # Copy the scenario daemon logs next to the results, so a
+            # failed run can be diagnosed from the daemon's own lines
+            # (run 2 left only the verdict — the "why" was unreadable;
+            # run 6 left nothing at all).
+            New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\watchdog-results\logs" | Out-Null
+            foreach ($n in 's1','s2','s3','s4','s5','s6','s7','s8') { if (Test-Path "$root\$n\watchdog.log.jsonl") { Copy-Item "$root\$n\watchdog.log.jsonl" "$env:RUNNER_TEMP\watchdog-results\logs\$n-watchdog.log.jsonl" -Force } }
+          }
+          $fails = @($results.scenarios.Keys | Where-Object { $results.scenarios.$_.pass -ne $true })
+          if ($results.verdict -eq 'fail') { throw "watchdog scenarios failed: $($fails -join ', ')" }
+          Write-Host 'watchdog scenarios: all pass'
+
+      # Cycle 324 (council 152, condition 2): the revive cloud drill.
+      # The real bimo-revive helper (never --dry-run) against a real
+      # bimo-watchdog on this Windows runner, three cases:
+      #   dead    - no watchdog.heartbeat: revive must start the
+      #             watchdog; its own heartbeat appears with the
+      #             started pid.
+      #   hung    - watchdog alive (path-verified pid) but its
+      #             heartbeat mtime backdated past the stale
+      #             threshold: revive must kill the hung copy and
+      #             start a fresh one (new pid beats; the new copy
+      #             logs watchdog.revival_gap for the absence).
+      #   healthy - fresh heartbeat: revive must do nothing; the
+      #             same single watchdog stays alive, no revive.*
+      #             audit line is written.
+      # Failure of any case reopens the council 152 adoption.
+      # shadow=true in the drill config: the watchdog beats and
+      # holds the singleton but never launches the dummy agent.
+      # Revive is run via Start-Process with redirected stdout: the
+      # watchdog it spawns inherits handles, and a captured pipe
+      # would block pwsh until that child exits.
+      - name: Revive drill - dead, hung, healthy-single (council 152 condition 2)
+        # Run #88 hung 22m in the dead case and ate the whole job
+        # timeout: Start-Process -Wait waits for the whole process
+        # tree, and the watchdog revive spawns runs forever. The
+        # step gets its own short timeout so a hang fails fast and
+        # named, never silently eats the job.
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Evidence channel (cycle 324): the drill transcript is
+          # published to the watchdog-results branch by the publish
+          # step, so the exact output is readable from git, not
+          # only from the Actions web log.
+          Start-Transcript -Path "$env:GITHUB_WORKSPACE\revive-drill.log" -Force | Out-Null
+          $root = "$env:RUNNER_TEMP\revive-drill"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $bin = ".\target\x86_64-pc-windows-msvc\release"
+          $dummy = (Resolve-Path "$bin\watchdog-dummy-agent.exe").Path
+          $wd = (Resolve-Path "$bin\bimo-watchdog.exe").Path
+          $revive = (Resolve-Path "$bin\bimo-revive.exe").Path
+          $hash = (Get-FileHash $dummy -Algorithm SHA256).Hash.ToLower()
+          function New-DrillConfig($dir) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $cfg = @{ schema = 1; agent_path = $dummy; agent_args = @('--data-dir', $dir); agent_sha256 = $hash; shadow = $true; data_dir = $dir; session_launch = $false }
+            ($cfg | ConvertTo-Json) | Out-File -FilePath "$dir\watchdog.json" -Encoding utf8
+          }
+          function Invoke-Revive($dir) {
+            $outFile = "$dir\revive-stdout.txt"
+            # No -Wait: it waits for descendants too, and the
+            # watchdog revive spawns never exits (run #88). Wait on
+            # the revive process alone, with a hard cap.
+            $p = Start-Process $revive -ArgumentList '--config', "$dir\watchdog.json", '--watchdog-exe', $wd, '--data-dir', $dir, '--stale-secs', '90' -PassThru -RedirectStandardOutput $outFile -RedirectStandardError "$dir\revive-stderr.txt"
+            if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "revive ($dir) did not exit within 30s" }
+            $p.WaitForExit()
+            $out = if (Test-Path $outFile) { Get-Content $outFile -Raw } else { '' }
+            Write-Host "revive ($dir) exit=$($p.ExitCode) out=$out"
+            return @{ code = $p.ExitCode; out = "$out" }
+          }
+          function Wait-WdBeat($dir, $timeoutSecs) {
+            $deadline = (Get-Date).AddSeconds($timeoutSecs)
+            while ((Get-Date) -lt $deadline) {
+              if (Test-Path "$dir\watchdog.heartbeat") {
+                try { return (Get-Content "$dir\watchdog.heartbeat" -Raw | ConvertFrom-Json) } catch {}
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            return $null
+          }
+          function Wait-PidDead($pidToCheck, $timeoutSecs) {
+            $deadline = (Get-Date).AddSeconds($timeoutSecs)
+            while ((Get-Date) -lt $deadline) {
+              if (-not (Get-Process -Id $pidToCheck -ErrorAction SilentlyContinue)) { return $true }
+              Start-Sleep -Milliseconds 500
+            }
+            return $false
+          }
+          function Log-Raw($dir) {
+            if (Test-Path "$dir\watchdog.log.jsonl") { return (Get-Content "$dir\watchdog.log.jsonl" -Raw) }
+            return ''
+          }
+          function Clear-Watchdogs($where) {
+            $live = @(Get-Process -Name 'bimo-watchdog' -ErrorAction SilentlyContinue)
+            if ($live.Count -gt 0) {
+              Write-Host "clearing $($live.Count) watchdog process(es) $where : $(($live | ForEach-Object { $_.Id }) -join ',')"
+              $live | Stop-Process -Force -ErrorAction SilentlyContinue
+            }
+            # Run #90: healthy case found a second watchdog. A fixed
+            # sleep does not prove the killed copy finished dying
+            # (and releasing the singleton); poll until zero.
+            $deadline = (Get-Date).AddSeconds(15)
+            while ((Get-Date) -lt $deadline) {
+              if (@(Get-Process -Name 'bimo-watchdog' -ErrorAction SilentlyContinue).Count -eq 0) { return }
+              Start-Sleep -Milliseconds 500
+            }
+            $left = @(Get-Process -Name 'bimo-watchdog' -ErrorAction SilentlyContinue)
+            throw "Clear-Watchdogs $where : still alive after 15s: $(($left | ForEach-Object { $_.Id }) -join ',')"
+          }
+          function Show-Watchdogs($where) {
+            $rows = @(Get-CimInstance Win32_Process -Filter "Name='bimo-watchdog.exe'" -ErrorAction SilentlyContinue)
+            foreach ($row in $rows) { Write-Host "watchdog $where : pid=$($row.ProcessId) parent=$($row.ParentProcessId) created=$($row.CreationDate) cmd=$($row.CommandLine)" }
+            if ($rows.Count -eq 0) { Write-Host "watchdog $where : none" }
+          }
+          try {
+            # --- dead: no heartbeat at all -> revive starts one ---
+            Write-Host '== revive drill: dead =='
+            Clear-Watchdogs 'before dead case'
+            $dead = "$root\dead"; New-DrillConfig $dead
+            $r = Invoke-Revive $dead
+            if ($r.code -ne 0) { throw "dead case: revive exited $($r.code), expected 0" }
+            if ($r.out -notmatch 'Start') { throw "dead case: decision '$($r.out)', expected Start" }
+            $hb = Wait-WdBeat $dead 20
+            if ($null -eq $hb) { throw 'dead case: no watchdog.heartbeat after revive start' }
+            if (-not (Get-Process -Id $hb.pid -ErrorAction SilentlyContinue)) { throw "dead case: heartbeat pid $($hb.pid) is not alive" }
+            if ((Log-Raw $dead) -notmatch 'revive\.started') { throw 'dead case: no revive.started audit line' }
+            Write-Host "dead case pass: watchdog pid $($hb.pid) beating"
+            Clear-Watchdogs 'after dead case'
+
+            # --- hung: alive pid, stale heartbeat -> kill + restart ---
+            Write-Host '== revive drill: hung =='
+            $hung = "$root\hung"; New-DrillConfig $hung
+            # beat-secs 3600: one immediate beat, then silence - the
+            # process stays alive holding the singleton while its
+            # heartbeat ages, exactly a hung supervisor.
+            $hungProc = Start-Process $wd -ArgumentList '--config', "$hung\watchdog.json", '--poll-secs', '1', '--beat-secs', '3600', '--run-secs', '600' -PassThru
+            $hb1 = Wait-WdBeat $hung 20
+            if ($null -eq $hb1) { throw 'hung case: watchdog wrote no first heartbeat' }
+            if ($hb1.pid -ne $hungProc.Id) { throw "hung case: heartbeat pid $($hb1.pid) != started pid $($hungProc.Id)" }
+            (Get-Item "$hung\watchdog.heartbeat").LastWriteTime = (Get-Date).AddSeconds(-300)
+            $r = Invoke-Revive $hung
+            if ($r.code -ne 0) { throw "hung case: revive exited $($r.code), expected 0" }
+            if ($r.out -notmatch 'KillHungThenStart') { throw "hung case: decision '$($r.out)', expected KillHungThenStart" }
+            if (-not (Wait-PidDead $hungProc.Id 15)) { throw "hung case: hung pid $($hungProc.Id) still alive after revive" }
+            $deadline = (Get-Date).AddSeconds(20); $hb2 = $null
+            while ((Get-Date) -lt $deadline) {
+              $cur = Wait-WdBeat $hung 2
+              if ($null -ne $cur -and $cur.pid -ne $hungProc.Id) { $hb2 = $cur; break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($null -eq $hb2) { Write-Host "hung case log tail:"; Get-Content "$hung\watchdog.log.jsonl" -Tail 20; throw 'hung case: no fresh watchdog heartbeat with a new pid after kill+restart' }
+            if (-not (Get-Process -Id $hb2.pid -ErrorAction SilentlyContinue)) { throw "hung case: new heartbeat pid $($hb2.pid) is not alive" }
+            $log = Log-Raw $hung
+            if ($log -notmatch 'revive\.hung_detected') { throw 'hung case: no revive.hung_detected audit line' }
+            if ($log -notmatch 'revive\.hung_restarted') { throw 'hung case: no revive.hung_restarted audit line' }
+            if ($log -notmatch 'watchdog\.revival_gap') { throw 'hung case: new watchdog logged no watchdog.revival_gap' }
+            Write-Host "hung case pass: killed $($hungProc.Id), fresh pid $($hb2.pid) beating, revival_gap logged"
+            Clear-Watchdogs 'after hung case'
+
+            # --- healthy-single: fresh heartbeat -> do nothing ---
+            Write-Host '== revive drill: healthy-single =='
+            $ok = "$root\healthy"; New-DrillConfig $ok
+            $okProc = Start-Process $wd -ArgumentList '--config', "$ok\watchdog.json", '--poll-secs', '1', '--beat-secs', '2', '--run-secs', '120' -PassThru
+            $hb3 = Wait-WdBeat $ok 20
+            if ($null -eq $hb3) { throw 'healthy case: watchdog wrote no heartbeat' }
+            if ($hb3.pid -ne $okProc.Id) { throw "healthy case: heartbeat pid $($hb3.pid) != started pid $($okProc.Id)" }
+            Show-Watchdogs 'before healthy revive'
+            Start-Sleep -Seconds 3
+            $r = Invoke-Revive $ok
+            if ($r.code -ne 0) { throw "healthy case: revive exited $($r.code), expected 0" }
+            if ($r.out -notmatch 'Healthy') { throw "healthy case: decision '$($r.out)', expected Healthy" }
+            if (-not (Get-Process -Id $okProc.Id -ErrorAction SilentlyContinue)) { throw 'healthy case: the healthy watchdog died' }
+            $live = @(Get-Process -Name 'bimo-watchdog' -ErrorAction SilentlyContinue)
+            if ($live.Count -ne 1 -or $live[0].Id -ne $okProc.Id) { Show-Watchdogs 'at healthy failure'; throw "healthy case: expected exactly the one watchdog $($okProc.Id), found $(($live | ForEach-Object { $_.Id }) -join ',')" }
+            if ((Log-Raw $ok) -match 'revive\.') { throw 'healthy case: revive wrote an audit line on a healthy tick' }
+            Write-Host "healthy-single case pass: pid $($okProc.Id) untouched, still the only watchdog"
+            Clear-Watchdogs 'after healthy case'
+            Write-Host 'revive drill: all three cases pass (dead, hung, healthy-single)'
+          } finally {
+            Clear-Watchdogs 'in finally'
+            Stop-Transcript | Out-Null
+          }
+
+      # Publish the results + the session-spike report to the
+      # watchdog-results branch (same move-aside/checkout pattern as
+      # windows-hand), and upload them as artifacts.
+      - name: Publish results to watchdog-results
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path watchdog-test-results.json) {
+            New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\watchdog-results" | Out-Null
+            Move-Item watchdog-test-results.json "$env:RUNNER_TEMP\watchdog-results\watchdog-test-results.json" -Force
+            if (Test-Path session-spike.json) { Move-Item session-spike.json "$env:RUNNER_TEMP\watchdog-results\session-spike.json" -Force }
+            if (Test-Path hb-lock-spike.json) { Move-Item hb-lock-spike.json "$env:RUNNER_TEMP\watchdog-results\hb-lock-spike.json" -Force }
+            if (Test-Path revive-drill.log) { Move-Item revive-drill.log "$env:RUNNER_TEMP\watchdog-results\revive-drill.log" -Force }
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin watchdog-results 2>$null; git checkout watchdog-results 2>$null; if ($LASTEXITCODE -ne 0) { git checkout --orphan watchdog-results }
+            git pull --rebase origin watchdog-results 2>$null
+            # Orphan checkout leaves the old index staged: clear it, or
+            # the first commit snapshots the whole tree (run 1 did —
+            # 58 files). Only the two result files belong here. (On
+            # later runs this also drops run 1's snapshot from the tip:
+            # the branch holds the latest results only, like
+            # hand-results.)
+            git rm -r --cached . -q 2>$null
+            Copy-Item "$env:RUNNER_TEMP\watchdog-results\watchdog-test-results.json" watchdog-test-results.json -Force
+            if (Test-Path "$env:RUNNER_TEMP\watchdog-results\session-spike.json") { Copy-Item "$env:RUNNER_TEMP\watchdog-results\session-spike.json" session-spike.json -Force }
+            if (Test-Path "$env:RUNNER_TEMP\watchdog-results\hb-lock-spike.json") { Copy-Item "$env:RUNNER_TEMP\watchdog-results\hb-lock-spike.json" hb-lock-spike.json -Force }
+            if (Test-Path "$env:RUNNER_TEMP\watchdog-results\revive-drill.log") { Copy-Item "$env:RUNNER_TEMP\watchdog-results\revive-drill.log" revive-drill.log -Force }
+            git add watchdog-test-results.json
+            if (Test-Path session-spike.json) { git add session-spike.json }
+            if (Test-Path hb-lock-spike.json) { git add hb-lock-spike.json }
+            if (Test-Path revive-drill.log) { git add revive-drill.log }
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "watchdog: test results run ${{ github.run_number }}"
+              git push origin watchdog-results
+            }
+          }
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchdog-test-results
+          path: |
+            ${{ runner.temp }}/watchdog-results/watchdog-test-results.json
+            ${{ runner.temp }}/watchdog-results/session-spike.json
+            ${{ runner.temp }}/watchdog-results/hb-lock-spike.json
+          if-no-files-found: error
+
+      # The daemon logs (one per scenario) are the diagnosis evidence
+      # for a failed run; they are not published to the branch.
+      - name: Upload scenario logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchdog-scenario-logs
+          path: ${{ runner.temp }}/watchdog-results/logs/
+          if-no-files-found: warn

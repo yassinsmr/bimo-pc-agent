@@ -1,0 +1,247 @@
+# Guardian Inheritance-Stop Spike (Unit 4, council 49 condition 2, cycle 104)
+#
+# Question: does an inherited deny-execute ACE on a watched folder apply to
+# files created by OTHER processes, without breaking installers? (Idea A.)
+# Decision rule (written before the run, see
+# hidden_files/dev/track-a-unit4-guardian-inheritance-spike.md): spike pass
+# -> design §5 switches to the inheritance hold; spike fail -> the promise
+# "known-bad never runs" is downgraded in writing before Yassin, before
+# any guardian code.
+#
+# Also proves the supervisor primitives (council 49 condition 5):
+# ACE + quarantine move + hash-chained receipt + janitor release + restore.
+#
+# Results: guardian-spike.json on the `guardian-results` branch + artifact.
+# The verdict is computed by the script itself; a non-pass verdict fails
+# this run loudly. Runner measurements are tagged "does not prove device
+# performance" (rule 11g).
+name: Guardian Inheritance Spike
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/guardian-inheritance-spike.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  spike:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run inheritance-stop spike
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = "$env:RUNNER_TEMP\guardian-spike"
+          $watched = "$root\watched"
+          $quarantine = "$root\quarantine"
+          $outside = "$root\outside"
+          New-Item -ItemType Directory -Force -Path $watched, $quarantine, $outside | Out-Null
+          $whoami = 'C:\Windows\System32\whoami.exe'
+          $notes = New-Object System.Collections.Generic.List[string]
+          $swTotal = [System.Diagnostics.Stopwatch]::StartNew()
+
+          function Test-DenyExecute($path) {
+            $out = icacls $path 2>&1 | Out-String
+            return ($out -match 'DENY' -and $out -match '\(X\)')
+          }
+          function Try-RunExe($path) {
+            try {
+              $p = Start-Process -FilePath $path -ArgumentList '/all' -Wait -PassThru -NoNewWindow -ErrorAction Stop
+              return @{ blocked = $false; exit_code = $p.ExitCode; error = $null }
+            } catch {
+              $msg = $_.Exception.Message
+              $blocked = ($msg -match 'Access is denied' -or $_.Exception.HResult -eq -2147024891)
+              return @{ blocked = $blocked; exit_code = $null; error = $msg }
+            }
+          }
+          function Wait-ForDeny($path, $maxMs = 5000) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $polls = 0
+            while ($sw.ElapsedMilliseconds -lt $maxMs) {
+              $polls++
+              if (Test-DenyExecute $path) { return @{ ms = $sw.ElapsedMilliseconds; polls = $polls } }
+              Start-Sleep -Milliseconds 25
+            }
+            return @{ ms = $null; polls = $polls }
+          }
+          function Get-Sha256Hex($bytes) {
+            $h = [System.Security.Cryptography.SHA256]::Create()
+            return (($h.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+          }
+
+          # --- T1: inherited deny-execute on the watched folder, file created by another process
+          icacls $watched /deny 'Everyone:(OI)(CI)(IO)(X)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls folder deny failed (exit $LASTEXITCODE) — (OI)(CI)(IO)(X) syntax rejected on this Windows build" }
+          $t1 = @{ ace_on_folder = (Test-DenyExecute $watched) }
+          # (IO) must NOT deny traverse on the folder itself: listing + reading must still work.
+          $probeText = "$watched\readme.txt"
+          'guardian spike probe' | Out-File -FilePath $probeText -Encoding ascii
+          $t1.folder_traversable = ((Get-ChildItem $watched).Count -ge 1) -and ((Get-Content $probeText -Raw) -match 'guardian spike probe')
+          $swA = [System.Diagnostics.Stopwatch]::StartNew()
+          Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-Command',"Copy-Item '$whoami' '$watched\probe-created.exe'" -Wait -NoNewWindow
+          $created = "$watched\probe-created.exe"
+          $t1.file_created_by_other_process = Test-Path $created
+          $w = Wait-ForDeny $created
+          $t1.create_to_ace_ms = $w.ms; $t1.create_to_ace_polls = $w.polls
+          $t1.ace_present = Test-DenyExecute $created
+          $r = Try-RunExe $created
+          $t1.execute_blocked = $r.blocked; $t1.execute_error = $r.error
+          $t1.pass = ($t1.ace_present -and $t1.execute_blocked -and $t1.folder_traversable -and $t1.file_created_by_other_process -and $null -ne $t1.create_to_ace_ms)
+
+          # --- T2: moved file keeps its ACL (expected: NO inherited ACE) + explicit hold on arrival
+          $movedSrc = "$outside\probe-moved.exe"
+          Copy-Item $whoami $movedSrc
+          $swB = [System.Diagnostics.Stopwatch]::StartNew()
+          Move-Item $movedSrc "$watched\probe-moved.exe"
+          $moved = "$watched\probe-moved.exe"
+          $t2 = @{}
+          $t2.inherited_ace_present = Test-DenyExecute $moved
+          if ($t2.inherited_ace_present) { $notes.Add('T2 surprise: moved file DID inherit the deny ACE (design simplifies).') }
+          else { $notes.Add('T2 as expected: moved file kept its own ACL, no inherited deny ACE — explicit hold-on-arrival is mandatory.') }
+          icacls $moved /deny 'Everyone:(X)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls explicit file deny failed (exit $LASTEXITCODE)" }
+          $w2 = Wait-ForDeny $moved
+          $t2.move_to_hold_ms = $w2.ms; $t2.move_to_hold_polls = $w2.polls
+          $t2.explicit_hold_applied = Test-DenyExecute $moved
+          $r2 = Try-RunExe $moved
+          $t2.execute_blocked_after_hold = $r2.blocked; $t2.execute_error = $r2.error
+          $t2.pass = ($t2.explicit_hold_applied -and $t2.execute_blocked_after_hold -and $null -ne $t2.move_to_hold_ms)
+
+          # --- T3: installer simulation — a separate process writes several files, then runs after release
+          Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-Command',"Copy-Item '$whoami' '$watched\setup.exe'; 'MZ-placeholder' | Out-File '$watched\app.dll' -Encoding ascii; 'data' | Out-File '$watched\data.dat' -Encoding ascii; 'k=v' | Out-File '$watched\config.ini' -Encoding ascii; 'log' | Out-File '$watched\install.log' -Encoding ascii" -Wait -NoNewWindow
+          $t3 = @{}
+          $t3.files_written = @('setup.exe','app.dll','data.dat','config.ini','install.log') | ForEach-Object { Test-Path "$watched\$_" }
+          $t3.writes_ok = ($t3.files_written -notcontains $false)
+          # Release everything (janitor preview): folder ACE + per-file explicit ACEs.
+          icacls $watched /remove:d Everyone | Out-Null
+          foreach ($f in @($created, $moved, "$watched\setup.exe")) { icacls $f /remove:d Everyone | Out-Null }
+          $r3 = Try-RunExe "$watched\setup.exe"
+          $t3.runs_after_release = (-not $r3.blocked -and $r3.exit_code -eq 0)
+          $t3.pass = ($t3.writes_ok -and $t3.runs_after_release)
+
+          # --- T4: access-to-stop budget (declared cap 1000 ms on the runner)
+          $capMs = 1000
+          $t4 = @{ cap_ms = $capMs; inheritance_path_ms = $t1.create_to_ace_ms; explicit_path_ms = $t2.move_to_hold_ms }
+          $t4.within_cap = ($null -ne $t4.inheritance_path_ms -and $t4.inheritance_path_ms -le $capMs -and $null -ne $t4.explicit_path_ms -and $t4.explicit_path_ms -le $capMs)
+          $t4.pass = $t4.within_cap
+
+          # --- T5: supervisor primitives (condition 5) — ACE + move + receipt + janitor + restore
+          # Re-hold the created probe, then quarantine-move it.
+          icacls $created /deny 'Everyone:(X)' | Out-Null
+          $t5 = @{}
+          $qFile = "$quarantine\probe-created.exe"
+          Move-Item $created $qFile
+          $t5.quarantine_move_keeps_ace = Test-DenyExecute $qFile
+          $rq = Try-RunExe $qFile
+          $t5.execute_blocked_from_quarantine = $rq.blocked
+          # Hash-chained receipt (JSONL), then verify the chain by recomputation.
+          $receipts = "$root\guardian-receipts.jsonl"
+          $prev = 'GENESIS'
+          $entries = @(
+            @{ seq = 1; file = 'probe-created.exe'; verdict = 'known-bad'; sha256 = (Get-FileHash $qFile -Algorithm SHA256).Hash }
+            @{ seq = 2; file = 'probe-moved.exe'; verdict = 'unknown'; sha256 = (Get-FileHash $moved -Algorithm SHA256).Hash }
+          )
+          foreach ($e in $entries) {
+            # ts as ticks (integer string): PS 5.1 ConvertFrom-Json parses
+            # ISO-8601 strings back into [DateTime], which re-stringifies
+            # differently and breaks the recomputed hash. Ticks round-trip
+            # exactly. (Run-1 diagnosis: receipt_chain_valid=false for
+            # exactly this reason — harness bug, not a mechanism failure.)
+            $ts = ([DateTime]::UtcNow).Ticks.ToString()
+            $payload = "$prev|$($e.seq)|$ts|$($e.file)|$($e.sha256)|$($e.verdict)"
+            $hash = Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($payload))
+            $line = @{ seq = $e.seq; ts = $ts; file = $e.file; sha256 = $e.sha256; verdict = $e.verdict; prev_hash = $prev; hash = $hash } | ConvertTo-Json -Compress
+            Add-Content -Path $receipts -Value $line -Encoding utf8
+            $prev = $hash
+          }
+          $chainOk = $true; $prevCheck = 'GENESIS'
+          foreach ($line in (Get-Content $receipts)) {
+            $j = $line | ConvertFrom-Json
+            $payload = "$prevCheck|$($j.seq)|$($j.ts)|$($j.file)|$($j.sha256)|$($j.verdict)"
+            if ((Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($payload))) -ne $j.hash) { $chainOk = $false; break }
+            if ($j.prev_hash -ne $prevCheck) { $chainOk = $false; break }
+            $prevCheck = $j.hash
+          }
+          $t5.receipt_chain_valid = $chainOk
+          # Registry: classification lives in the guardian registry, not the file.
+          $registry = "$root\guardian-registry.json"
+          @{ 'probe-created.exe' = 'known-bad'; 'probe-moved.exe' = 'unknown' } | ConvertTo-Json | Out-File $registry -Encoding utf8
+          # Janitor: release ALL holds, verify every file runs again.
+          icacls $watched /remove:d Everyone | Out-Null
+          foreach ($f in (Get-ChildItem $watched, $quarantine -File -ErrorAction SilentlyContinue)) { icacls $f.FullName /remove:d Everyone | Out-Null }
+          $janitorOk = $true
+          foreach ($f in @("$watched\probe-moved.exe", "$watched\setup.exe", $qFile)) {
+            if (Test-DenyExecute $f) { $janitorOk = $false }
+            $rr = Try-RunExe $f
+            if ($rr.blocked) { $janitorOk = $false }
+          }
+          $t5.janitor_released_all = $janitorOk
+          # Restore from quarantine with classification retained (from the registry).
+          Move-Item $qFile "$watched\probe-created.exe"
+          $reg = Get-Content $registry -Raw | ConvertFrom-Json
+          $t5.restore_retains_classification = ($reg.'probe-created.exe' -eq 'known-bad')
+          $t5.pass = ($t5.quarantine_move_keeps_ace -and $t5.execute_blocked_from_quarantine -and $t5.receipt_chain_valid -and $t5.janitor_released_all -and $t5.restore_retains_classification)
+
+          $verdict = 'pass'
+          foreach ($t in @($t1, $t2, $t3, $t4, $t5)) { if (-not $t.pass) { $verdict = 'fail' } }
+          $report = @{
+            spike = 'guardian-inheritance-stop'
+            cycle = 104
+            council_condition = 2
+            verdict = $verdict
+            runner = @{ os_version = [Environment]::OSVersion.VersionString; user = [Environment]::UserName; image_version = $env:ImageVersion }
+            tests = @{ t1_inherited_create = $t1; t2_moved_file = $t2; t3_installer_sim = $t3; t4_access_to_stop = $t4; t5_supervisor_primitives = $t5 }
+            notes = @($notes)
+            elapsed_ms = $swTotal.ElapsedMilliseconds
+          }
+          $report | ConvertTo-Json -Depth 10 | Out-File -FilePath guardian-spike.json -Encoding utf8
+          Get-Content guardian-spike.json -Raw | Write-Host
+          if ($verdict -ne 'pass') { throw "guardian spike verdict: $verdict" }
+
+      - name: Publish guardian-spike.json to guardian-results
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path guardian-spike.json) {
+            New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\guardian-results" | Out-Null
+            Move-Item guardian-spike.json "$env:RUNNER_TEMP\guardian-results\guardian-spike.json" -Force
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin guardian-results
+            if (git rev-parse --verify origin/guardian-results 2>$null) {
+              git checkout guardian-results
+              git pull --rebase origin guardian-results
+            } else {
+              git checkout -B guardian-results
+            }
+            Move-Item "$env:RUNNER_TEMP\guardian-results\guardian-spike.json" guardian-spike.json -Force
+            git add guardian-spike.json
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "guardian spike results run ${{ github.run_number }}"
+              git push origin guardian-results
+              if ($LASTEXITCODE -ne 0) {
+                git pull --rebase origin guardian-results
+                git push origin guardian-results
+              }
+            }
+          }
+
+      - name: Upload guardian spike results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guardian-spike
+          path: guardian-spike.json
+          retention-days: 30
+          if-no-files-found: warn

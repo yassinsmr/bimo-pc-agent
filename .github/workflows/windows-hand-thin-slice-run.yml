@@ -1,0 +1,871 @@
+# Windows hand thin-slice RUN workflow — HAND-ONLY variant (private repo).
+#
+# HISTORY: this workflow is the hand-only successor of the public
+# `windows-hand-thin-slice-run.yml` (branch hand-thin-slice-c50, runs
+# 1–26). The split (council 45 (c), Yassin: "الفصل أولا", cycles
+# 100–101) moved bimo-hand to this private repo and deleted it from
+# the public one — so the slice workflow can no longer build the eye
+# or the shot crates. Council 46 (cycle 101) ordered the move to be
+# EXECUTED with a green run, not merely decided (cond. 2, option 1:
+# hand-only copy), and the ordering pin to live here (cond. 1).
+#
+# WHAT CHANGED vs the public original:
+# - Builds -p bimo-hand ONLY; S0b (arm eye), S0c (sense probe), S4
+#   (eye witness), S5 (shot check) and StopEye are gone.
+# - S4 is now a HAND-SIDE quiet poll (see its comment): a snapshot
+#   signature (file count, total bytes, max LastWriteTimeUtc) under
+#   WATCH_PARENT every 250 ms; quiet = no change for the pinned
+#   threshold (5 s). This is WEAKER than the eye witness (same
+#   machine, no independent observer) and is recorded as
+#   witness_kind = "hand-side-quiet-poll", never as eye evidence.
+# - The stale-read fix (council 41, spec cycle 96) is built into the
+#   new S4 from the start: read_start_ts/poll_ts per tick + a fresh
+#   re-read before locking the decision.
+# - Results publish to the hand-results branch (shared with
+#   windows-hand.yml — both publish steps rebase + retry on push).
+# - The I1 guard (no Parse() on ConvertFrom-Json values) and the
+#   S-THRESHOLD-PIN step are kept verbatim.
+#
+# ORDERING PIN (idea 4, council 45; council 46 cond. 1): S8 reads
+# hand-slice.json and pins probe_8_12e externally — e1/e2 must answer
+# needs_approval, e3 file_not_found, e4 sha256-mismatch. A missing
+# probe fails as ordering-pin-missing; a mismatch as
+# ordering-pin-mismatch. The full-mode self-test carries the same pin
+# (windows-hand.yml); this slice run is its primary home.
+#
+# REGRESSION GATE: this workflow is the ordering pin's home in the
+# private repo. It runs on push to main (same paths as windows-hand)
+# and on dispatch. A non-pass verdict fails the push; two consecutive
+# non-pass runs with the same signature require a council before the
+# next run, and repeat flakes are investigated per the flake-log rule
+# (two flakes on the same phase in one week = mandatory
+# investigation). No silent success on any cap.
+#
+# Execution order (spec labels, not temporal order): S3 -> S6 -> S4
+# (quiet poll) -> S7 -> S8. S7 (revert) runs in the live step's
+# `finally` block whenever S3 completed, before S8 assembles the
+# verdict. probe-timeout-unsettled (no hand-slice.json) runs NO
+# revert: the machine is discarded per §27.2.
+#
+# Timeout ceiling (S1): the S0-ceiling step below computes the
+# worst-case budget of the live step and asserts it fits inside the
+# job's 45-minute timeout BEFORE anything is armed. The live step
+# itself carries timeout-minutes: 42 as a backstop. If the live step
+# is killed by its timeout, no verdict JSON is published — the run
+# fails loudly with no verdict, and the (ephemeral) runner machine
+# is discarded with whatever install state it holds.
+#
+# Naming: the spike workflow (windows-hand-thin-slice.yml) stays
+# untouched — the spike is capped at 4 runs by council ruling and
+# must never re-run; overwriting it with the slice run would destroy
+# that guard. This file is a NEW workflow in the private repo.
+
+name: windows-hand-thin-slice-run
+
+# REGRESSION GATE (council 46, cycle 102): the `push` trigger below is
+# the slice's future-run mechanism on main. It is NOT temporary: it
+# stays armed so that any later push touching the slice re-runs it on
+# real Windows. A `schedule` (cron) trigger was REJECTED as the
+# mechanism: scheduled workflows only run from the default branch.
+# workflow_dispatch stays as the manual fallback. A non-pass verdict
+# fails the push; two consecutive non-pass runs with the same
+# signature require a council before the next run (see the header).
+# Paths: only files the slice run consumes (the built hand crate, the
+# lockfile, this workflow). bimo-core is NOT a dependency of the
+# built crate, so it is excluded on purpose — a change there cannot
+# affect this run.
+# RULE27 GUARD (council 170 cond4, cycle 368): push trigger REMOVED
+# until a council authorizes a thin-slice rerun on the root cause.
+# Manual dispatch only; restoring push needs that council verdict.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SLICE_INSTALL_DIR: 'C:\bimo-slice\Notepad++'
+  WATCH_PARENT: 'C:\bimo-slice'
+  MSI_SHA256: e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80
+  MSI_SIZE: 7933952
+  WINGET_PRODUCT_CODE: '{A23B657D-838B-4C9B-8F9D-386E50C1A76B}'
+  WINGET_UPGRADE_CODE: '{CDB13460-04DF-4708-A7FD-4CB4A0684605}'
+  GPG_FPR: 14BCE4362749B2B51F8C71226C429F1D8D84F46E
+  MSI_URL: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.msi
+  MSI_SIG_URL: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.msi.sig
+  CHECKSUMS_URL: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.checksums.sha256
+  CHECKSUMS_SIG_URL: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.checksums.sha256.sig
+  GPG_KEY_URL: https://raw.githubusercontent.com/notepad-plus-plus/notepad-plus-plus/master/nppGpgPub.asc
+  KEYSERVER_URL: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x14BCE4362749B2B51F8C71226C429F1D8D84F46E
+
+jobs:
+  slice:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # I1 guard (council 40 cond. 5; pattern widened cycle 90, council 42 cond. 2):
+      # The pattern allows optional spaces — `Parse( $x)` and `Parse ($x)` are
+      # caught too, not just the literal `Parse($`. Scope: .github/workflows/*.yml.
+      # KNOWN ESCAPE, BY DESIGN: Parse on a non-`$` argument (e.g. a raw
+      # Get-Content string) is allowed by the pattern — the guard is a NEGATIVE
+      # check for Parse( on a `$` variable only. (The old arm-ts.txt escape
+      # site died with S0b in the hand-only move, cycle 102.)
+      # LIMIT (council 42 cond. 4): this is a NEGATIVE check only — "0 sites"
+      # proves no Parse( on a $ variable; it does NOT prove the casts exist
+      # (deleting a cast site entirely prints the same "0 sites").
+      # PERMANENT BLIND SPOT (council 43, cycle 91): ANY `Parse((` form escapes
+      # this pattern forever — the pattern requires `Parse(` followed (after
+      # optional spaces) by a `$` variable, so any `Parse((...` whose first
+      # argument is not a `$` variable is invisible to the guard by design.
+      # The guard is defined as a NEGATIVE check for one literal pattern
+      # only; it does not catch other spellings, a deleted cast, or a
+      # replacement logic. Recorded as a permanent constraint, not a bug.
+      - name: Guard — no Parse() on ConvertFrom-Json values (council 40 cond. 5 / I1)
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path .github/workflows/*.yml -Pattern '\[DateTimeOffset\]::Parse\s*\(\s*\$' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }
+          if ($hits) { Write-Error "Parse-on-object sites remain: $($hits -join ', ')"; exit 1 }
+          Write-Host "I1 guard: 0 Parse-on-object sites"
+
+      - name: Install Rust (stable + MSVC target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build hand for Windows
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
+
+      - name: S0-ceiling timeout check (council 17, S1)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sliceId = "slice-$env:GITHUB_RUN_ID"
+          $sliceDir = "$env:RUNNER_TEMP\bimo-slice-$sliceId"
+          $handData = "$sliceDir\hand-data"
+          "SLICE_ID=$sliceId" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SLICE_DIR=$sliceDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "HAND_DATA=$handData" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force -Path $handData | Out-Null
+          # Worst-case budget for the S-LIVE step, line by line. Each
+          # line is a ceiling, not a measurement: S1 fetch is 5 curls
+          # at --max-time 120 each; the install and revert phases are
+          # each capped at 600 s (the S7 external timeout from the
+          # spec); probes/publish are small fixed costs.
+          # The job timeout below MUST match the job's timeout-minutes.
+          $jobTimeoutSecs = 45 * 60
+          $budget = @(
+            @{ item = "S1 fetch (5 x curl --max-time 120)"; secs = 600 }
+            @{ item = "S1 GPG + Authenticode + P/Invoke"; secs = 120 }
+            @{ item = "Phase 1 install (S2+S3)"; secs = 600 }
+            @{ item = "S-DIAG capture (listing + registry + MSI log)"; secs = 60 }
+            @{ item = "S6 + S4 quiet poll (incl. settle cap 30 s)"; secs = 210 }
+            @{ item = "S7 revert"; secs = 600 }
+            @{ item = "S8 assemble/publish"; secs = 120 }
+          )
+          $total = ($budget | Measure-Object -Property secs -Sum).Sum
+          $margin = $jobTimeoutSecs - $total
+          $check = @{
+            job_timeout_secs = $jobTimeoutSecs
+            live_step_timeout_minutes = 42
+            budget = $budget
+            worst_case_secs = $total
+            margin_secs = $margin
+            fits = ($margin -gt 0)
+          }
+          $check | ConvertTo-Json -Depth 4 | Out-File -FilePath "$sliceDir\slice-timeout-check.json" -Encoding utf8
+          Write-Host "S0-ceiling: worst case ${total}s of ${jobTimeoutSecs}s, margin ${margin}s"
+          if (-not $check.fits) { throw "S0-ceiling FAIL: worst-case budget ${total}s exceeds job timeout ${jobTimeoutSecs}s — live step not started" }
+          Write-Host "S0-ceiling pass"
+
+      - name: S-THRESHOLD-PIN settle-loop check (council 32, cond. 2; binding cycle 76, council 33 cond. 2)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # THRESHOLD PIN (cycle 74, council 32 condition 2; binding
+          # cycle 76, council 33 condition 2): the settle threshold's
+          # SINGLE source of truth is $pinThreshold below (5 s — reverted
+          # after mutation run 18, council 33 cond. 3). This
+          # step verifies the settle loop is BOUND to it: exactly one
+          # line in THIS workflow file must carry the three anchors —
+          # the settle-loop variable, "-ge $thresholdSecs", and the
+          # settle-break assignment — so the loop reads the pinned
+          # field by name, never a literal. (Cycle 74's pin read the
+          # literal 5 out of the loop line — a guard on the literal,
+          # not a binding; council 33 proved the loop never read the
+          # field.) Mutation runs change $pinThreshold here and only
+          # here. The value is passed to S-LIVE via GITHUB_ENV and
+          # recorded as settle_threshold_secs in slice-results.json;
+          # threshold-pin.json is uploaded as evidence. NOTE: this
+          # step's own source cannot match itself — its pattern lines
+          # carry "-ge \$thresholdSecs" (backslash before $), never the
+          # literal "-ge $thresholdSecs" the loop line carries.
+          $pinThreshold = 5
+          $wfPath = "$env:GITHUB_WORKSPACE\.github\workflows\windows-hand-thin-slice-run.yml"
+          $wfLines = Get-Content $wfPath
+          $hits = @($wfLines | Where-Object { $_ -match '\$quietSince' -and $_ -match '-ge \$thresholdSecs' -and $_ -match '\$settled = \$true' })
+          if ($hits.Count -ne 1) { throw "threshold pin FAIL: expected exactly 1 settle-loop threshold line bound to `$thresholdSecs, found $($hits.Count)" }
+          "THRESHOLD_PIN_SECS=$pinThreshold" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          @{ settle_threshold_secs = $pinThreshold; source = "S-THRESHOLD-PIN single source in windows-hand-thin-slice-run.yml"; checked_at_step = "S-THRESHOLD-PIN" } | ConvertTo-Json | Out-File -FilePath "$env:SLICE_DIR\threshold-pin.json" -Encoding utf8
+          Write-Host "threshold pin: settle threshold is $pinThreshold s"
+
+      - name: S-LIVE all phases in ONE live step (council 17, S1)
+        shell: pwsh
+        timeout-minutes: 42
+        run: |
+          $ErrorActionPreference = "Continue"
+          $sliceDir = $env:SLICE_DIR
+          $handData = $env:HAND_DATA
+          # THRESHOLD PIN guard (cycle 74, council 32 cond. 2): the pin
+          # step must have run and passed its value through GITHUB_ENV.
+          # A missing value fails the live step before anything is
+          # armed — never emit a verdict without the threshold field.
+          if ($null -eq $env:THRESHOLD_PIN_SECS -or $env:THRESHOLD_PIN_SECS -eq "") { Fail "S-LIVE FAIL: THRESHOLD_PIN_SECS missing — the S-THRESHOLD-PIN step did not run" }
+          $thresholdSecs = [int]$env:THRESHOLD_PIN_SECS
+          $s3Succeeded = $false
+          $liveError = $null
+          $checkpoints = [System.Collections.ArrayList]::new()
+          function Write-Checkpoint($phase, $note) {
+            $cp = @{ phase = $phase; ts = [DateTimeOffset]::UtcNow.ToString("o"); note = $note }
+            [void]$checkpoints.Add($cp)
+            Write-Host "CHECKPOINT ${phase}: $note"
+          }
+          function Fail($msg) { throw $msg }
+          try {
+            # --- S0 precheck (custom dir absent + game_mode=false + free space) ---
+            Write-Checkpoint "S0" "enter"
+            New-Item -ItemType Directory -Force -Path $env:WATCH_PARENT | Out-Null
+            if (Test-Path $env:SLICE_INSTALL_DIR) { Fail "S0 fail: install dir already exists: $env:SLICE_INSTALL_DIR" }
+            $drive = Get-PSDrive C
+            $need = [int64]$env:MSI_SIZE + 512MB
+            if ($drive.Free -lt $need) { Fail "S0 fail: free space on C: $($drive.Free) < $need" }
+            Write-Host "S0 pass: install dir absent, free space on C: $($drive.Free) bytes"
+            # --- S1 fetch + verify + measure (four checks, §24.2) ---
+            Write-Checkpoint "S1" "enter"
+            # Slice-window file (cycle 102 FIX, run-1 failure): the
+            # creation line lived inside the deleted S0b block, so run 1
+            # died at the first Get-Content below ($w = $null, then
+            # "$w.product_code = ..." threw "property cannot be found").
+            # The window file is created HERE, at S1 start, before any
+            # read — same fields as before, minus arm_ts/probe_prefix
+            # (both died with S0b).
+            @{ slice_id = $env:SLICE_ID; s3_ts = $null; s6_ts = $null; window_end_ts = $null; product_dir_expected = $env:SLICE_INSTALL_DIR; msi_sha256 = $env:MSI_SHA256; product_code = $null; install_location_expected = $env:SLICE_INSTALL_DIR } | ConvertTo-Json | Out-File -FilePath "$sliceDir\slice-window.json" -Encoding utf8
+            $msi = "$sliceDir\npp.8.9.9.1.Installer.x64.msi"
+            $msiSig = "$msi.sig"
+            $sums = "$sliceDir\npp.8.9.9.1.checksums.sha256"
+            $sumsSig = "$sums.sig"
+            $keyAsc = "$sliceDir\nppGpgPub.asc"
+            $keySrv = "$sliceDir\keyserver.asc"
+            "MSI_PATH=$msi" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            curl.exe --fail --location --max-time 120 -o $msi $env:MSI_URL
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: MSI download failed (curl exit $LASTEXITCODE)" }
+            curl.exe --fail --location --max-time 120 -o $msiSig $env:MSI_SIG_URL
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: MSI sig download failed (curl exit $LASTEXITCODE)" }
+            curl.exe --fail --location --max-time 120 -o $sums $env:CHECKSUMS_URL
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: checksums download failed (curl exit $LASTEXITCODE)" }
+            curl.exe --fail --location --max-time 120 -o $sumsSig $env:CHECKSUMS_SIG_URL
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: checksums sig download failed (curl exit $LASTEXITCODE)" }
+            curl.exe --fail --location --max-time 120 -o $keyAsc $env:GPG_KEY_URL
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: GPG key download failed (curl exit $LASTEXITCODE)" }
+            # (1) Published SHA-256 vs §29-4 + the checksums file.
+            $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne $env:MSI_SHA256.ToLower()) { Fail "S1 fail: sha256 mismatch ($hash)" }
+            $sumsLine = Get-Content $sums | Where-Object { $_ -match "npp\.8\.9\.9\.1\.Installer\.x64\.msi" }
+            if (-not $sumsLine -or $sumsLine -notmatch $env:MSI_SHA256.ToLower()) { Fail "S1 fail: checksums file does not list the published hash" }
+            $size = (Get-Item $msi).Length
+            if ($size -ne [int64]$env:MSI_SIZE) { Fail "S1 fail: size-mismatch ($size != $env:MSI_SIZE)" }
+            # (2) GPG: keyserver first, nppGpgPub.asc second (§43.4);
+            # compare the fpr line IMMEDIATELY following `pub` (field 10);
+            # the subkey fpr is never compared.
+            # Council 18, F1 (ONE environmental variable + measurement
+            # tools only): short GNUPGHOME under C:\ — the run-3
+            # failure was "no writable keyring found" with GNUPGHOME
+            # under RUNNER_TEMP (long dirmngr socket path is the named
+            # hypothesis, unmeasured) — plus explicit --homedir on
+            # EVERY gpg call. No file-existence check before import
+            # (weakest argument — fixes a problem that did not occur).
+            # Council 18, F3: record the attempt number that succeeded
+            # + full stderr of every attempt; a success after a retry
+            # does NOT close the S1 mechanism question.
+            # Council 19, G1 (dual-parser trap, run-4 evidence):
+            # MSYS2 gpg 2.4.9 treats a Windows path as RELATIVE —
+            # gpg-version.txt in run 4 read
+            # "Home: /d/a/bimo-pc-agent/bimo-pc-agent/C:\gpg-home"
+            # — so gpg gets the POSIX form "/c/gpg-home" ONLY.
+            # PowerShell roots "/c/gpg-home" on the current drive
+            # (D: on the runner) and would create D:\c\gpg-home, so
+            # New-Item gets the Windows form "C:\gpg-home" ONLY.
+            # Two variables for one folder, never one shared string;
+            # no "C:/gpg-home" form (untested third form, rejected).
+            $gpgHomeWin = "C:\gpg-home"
+            $gpgHome = "/c/gpg-home"
+            $env:GNUPGHOME = $gpgHome
+            New-Item -ItemType Directory -Force -Path $gpgHomeWin | Out-Null
+            $gpgVersion = (gpg --version 2>&1 | Out-String).Trim()
+            $gpgVersion | Out-File -FilePath "$sliceDir\gpg-version.txt" -Encoding utf8
+            Write-Host "gpg version: $(($gpgVersion -split "`n" | Select-Object -First 1)); GNUPGHOME=$gpgHome"
+            curl.exe --fail --silent --show-error --max-time 30 $env:KEYSERVER_URL -o $keySrv
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: keyserver fetch failed (curl exit $LASTEXITCODE)" }
+            $gpgImportAttempt = $null
+            $keyserverStderr = @()
+            for ($attempt = 1; $attempt -le 2; $attempt++) {
+              $stderrFile = "$sliceDir\gpg-keyserver-attempt$attempt.stderr"
+              gpg --batch --homedir $gpgHome --import $keySrv 2> $stderrFile
+              $code = $LASTEXITCODE
+              if (Test-Path $stderrFile) { $keyserverStderr += (Get-Content $stderrFile -Raw) } else { $keyserverStderr += $null }
+              if ($code -eq 0) { $gpgImportAttempt = $attempt; break }
+              Write-Host "gpg keyserver import attempt $attempt failed (exit $code); stderr saved to $stderrFile"
+              if ($attempt -eq 2) { Fail "S1 fail: keyserver key import failed (attempts 1-2; stderr in gpg-keyserver-attempt*.stderr)" }
+            }
+            $nppStderrFile = "$sliceDir\gpg-npp-attempt1.stderr"
+            gpg --batch --homedir $gpgHome --import $keyAsc 2> $nppStderrFile
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: nppGpgPub.asc import failed" }
+            $cols = gpg --batch --homedir $gpgHome --with-colons --list-keys | Out-String
+            $lines = $cols -split "`n"
+            $fpr = $null
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -match "^pub:") {
+                if ($lines[$i+1] -match "^fpr:") { $fpr = ($lines[$i+1] -split ":")[9]; break }
+              }
+            }
+            if ($fpr -ne $env:GPG_FPR) { Fail "S1 fail: gpg-mismatch (fpr after pub: $fpr)" }
+            gpg --batch --homedir $gpgHome --verify $msiSig $msi
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: gpg-mismatch on the MSI signature" }
+            gpg --batch --homedir $gpgHome --verify $sumsSig $sums
+            if ($LASTEXITCODE -ne 0) { Fail "S1 fail: gpg-mismatch on the checksums signature" }
+            # (3) Authenticode at runtime.
+            $sig = Get-AuthenticodeSignature $msi
+            if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "NOTEPAD\+\+") { Fail "S1 fail: unsigned-msi (Authenticode: $($sig.Status))" }
+            # (4) P/Invoke read of ProductCode/UpgradeCode (§35.4) + winget cross-check (§35.5).
+            # Council 20, H1/H4 (cycle 63): COM (WindowsInstaller.Installer +
+            # $inst.Database($msi, 0)) failed in run 5 with
+            # "[System.__ComObject] does not contain a method named 'Database'"
+            # — mechanism unknown (H5: three hypotheses on equal footing),
+            # so COM is bypassed entirely via direct Msi* calls from msi.dll.
+            # No here-string: the C# source is an array of single-quoted
+            # lines (a here-string terminator cannot sit at column 0
+            # inside a YAML literal block).
+            $msiCs = @(
+              'using System;',
+              'using System.Runtime.InteropServices;',
+              'using System.Text;',
+              'public static class MsiNative {',
+              '  [DllImport("msi.dll", CharSet = CharSet.Unicode)]',
+              '  public static extern uint MsiOpenDatabase(string szDatabasePath, IntPtr phPersist, out IntPtr phDatabase);',
+              '  [DllImport("msi.dll", CharSet = CharSet.Unicode)]',
+              '  public static extern uint MsiDatabaseOpenView(IntPtr hDatabase, string szQuery, out IntPtr phView);',
+              '  [DllImport("msi.dll")]',
+              '  public static extern uint MsiViewExecute(IntPtr hView, IntPtr hRecord);',
+              '  [DllImport("msi.dll")]',
+              '  public static extern uint MsiViewFetch(IntPtr hView, out IntPtr phRecord);',
+              '  [DllImport("msi.dll", CharSet = CharSet.Unicode)]',
+              '  public static extern uint MsiRecordGetString(IntPtr hRecord, uint iField, StringBuilder szValueBuf, ref uint pcchValueBuf);',
+              '  [DllImport("msi.dll", CharSet = CharSet.Unicode)]',
+              '  public static extern uint MsiGetProductInfo(string szProduct, string szProperty, StringBuilder lpValueBuf, ref uint pcchValueBuf);',
+              '  [DllImport("msi.dll")]',
+              '  public static extern uint MsiCloseHandle(IntPtr hAny);',
+              '}'
+            )
+            Add-Type -TypeDefinition ($msiCs -join "`n")
+            function Get-MsiProp($name) {
+              $hDb = [IntPtr]::Zero; $hView = [IntPtr]::Zero; $hRec = [IntPtr]::Zero
+              try {
+                # phPersist = NULL = MSIDBOPEN_READONLY.
+                $rc = [MsiNative]::MsiOpenDatabase($msi, [IntPtr]::Zero, [ref]$hDb)
+                if ($rc -ne 0) { throw "MsiOpenDatabase failed (rc=$rc)" }
+                $rc = [MsiNative]::MsiDatabaseOpenView($hDb, "SELECT Value FROM Property WHERE Property = '$name'", [ref]$hView)
+                if ($rc -ne 0) { throw "MsiDatabaseOpenView failed for $name (rc=$rc)" }
+                $rc = [MsiNative]::MsiViewExecute($hView, [IntPtr]::Zero)
+                if ($rc -ne 0) { throw "MsiViewExecute failed for $name (rc=$rc)" }
+                $rc = [MsiNative]::MsiViewFetch($hView, [ref]$hRec)
+                if ($rc -eq 259) { return $null }
+                if ($rc -ne 0) { throw "MsiViewFetch failed for $name (rc=$rc)" }
+                $len = [uint]1024
+                $sb = New-Object System.Text.StringBuilder 1024
+                $rc = [MsiNative]::MsiRecordGetString($hRec, 1, $sb, [ref]$len)
+                if ($rc -eq 234) {
+                  $sb = New-Object System.Text.StringBuilder ([int]$len)
+                  $rc = [MsiNative]::MsiRecordGetString($hRec, 1, $sb, [ref]$len)
+                }
+                if ($rc -ne 0) { throw "MsiRecordGetString failed for $name (rc=$rc)" }
+                return $sb.ToString()
+              } catch {
+                Fail "S1 fail: msi-pinvoke-read failed for $name ($($_.Exception.Message))"
+              } finally {
+                if ($hRec -ne [IntPtr]::Zero) { [void][MsiNative]::MsiCloseHandle($hRec) }
+                if ($hView -ne [IntPtr]::Zero) { [void][MsiNative]::MsiCloseHandle($hView) }
+                if ($hDb -ne [IntPtr]::Zero) { [void][MsiNative]::MsiCloseHandle($hDb) }
+              }
+            }
+            $code = Get-MsiProp "ProductCode"
+            $upcode = Get-MsiProp "UpgradeCode"
+            if ([string]::IsNullOrEmpty($code)) { Fail "S1 fail: product-code-unreadable" }
+            if ($code -ne $env:WINGET_PRODUCT_CODE) { Fail "S1 fail: product-code-mismatch ($code != $env:WINGET_PRODUCT_CODE) — blocked" }
+            if ($upcode -ne $env:WINGET_UPGRADE_CODE) { Fail "S1 fail: upgrade-code-mismatch ($upcode)" }
+            "PRODUCT_CODE=$code" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "UPGRADE_CODE=$upcode" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            @{ slice_id = $env:SLICE_ID; command_id = "slice-npp-001"; msi_path = $msi; msi_sha256 = $hash; msi_size_bytes = $size; product_code = $code; upgrade_code = $upcode; install_dir = $env:SLICE_INSTALL_DIR; install_location_expected = $env:SLICE_INSTALL_DIR; name_substring = "Notepad++"; ttl_secs = 3600 } | ConvertTo-Json | Out-File -FilePath "$sliceDir\slice-inputs.json" -Encoding utf8
+            $w = Get-Content "$sliceDir\slice-window.json" -Raw | ConvertFrom-Json
+            $w.product_code = $code
+            $w | ConvertTo-Json | Out-File -FilePath "$sliceDir\slice-window.json" -Encoding utf8
+            Write-Host "S1 pass: hash+size+GPG+Authenticode+winget ok; product_code=$code"
+            # --- S1.6 ProductState not installed ---
+            Write-Checkpoint "S1.6" "enter"
+            $inst2 = New-Object -ComObject WindowsInstaller.Installer
+            $state = $inst2.ProductState($code)
+            if ($state -notin @(-1, 2)) { Fail "S1.6 fail: preinstalled (ProductState=$state)" }
+            Write-Host "S1.6 pass: ProductState=$state (not installed)"
+            # --- Phase 1 — 8.12 install (negatives + S2+S3) ---
+            Write-Checkpoint "Phase1" "enter"
+            New-Item -ItemType File -Force -Path "$sliceDir\phase1-started" | Out-Null
+            $handExe = "$env:GITHUB_WORKSPACE\target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe"
+            & $handExe --slice --slice-inputs "$sliceDir\slice-inputs.json" --data-dir $handData --out "$sliceDir\hand-slice.json" --slice-phase install
+            $phase1Code = $LASTEXITCODE
+            $w = Get-Content "$sliceDir\slice-window.json" -Raw | ConvertFrom-Json
+            if (Test-Path "$sliceDir\hand-slice.json") {
+              $hs0 = Get-Content "$sliceDir\hand-slice.json" -Raw | ConvertFrom-Json
+              if ($null -ne $hs0.steps.s3.ts) {
+                $w.s3_ts = ([DateTimeOffset]::FromUnixTimeSeconds([int64]$hs0.steps.s3.ts)).ToString("o")
+              }
+            }
+            if ([string]::IsNullOrEmpty($w.s3_ts)) { $w.s3_ts = ([DateTimeOffset]::UtcNow).ToString("o") }
+            $w | ConvertTo-Json | Out-File -FilePath "$sliceDir\slice-window.json" -Encoding utf8
+            $s3Succeeded = $false
+            if (Test-Path "$sliceDir\hand-slice.json") {
+              $hs = Get-Content "$sliceDir\hand-slice.json" -Raw | ConvertFrom-Json
+              $s3Succeeded = ($hs.steps.s3.result.status -eq "done")
+            }
+            if ($phase1Code -ne 0) { Fail "Phase 1 fail: 8.12 install exited $phase1Code (see hand-slice.json)" }
+            Write-Host "Phase 1 pass: negatives + S2+S3 done"
+            # --- S-DIAG diagnostic capture (cycle 64, council 21 D1/D2) ---
+            # Capture-only: runs between S3 and S6, BEFORE S7 can wipe
+            # the uninstall key. NEVER throws: every capture is wrapped
+            # so a failed capture is recorded as a field, never a step
+            # failure — S6 must still run and judge the install, and
+            # the captures must be published even if S6 fails (D2).
+            # The five D1 items: (1) recursive listings of the three
+            # named roots; (2) uninstall key read before S7;
+            # (3) MSI /L*v log (enabled via MsiEnableLog in the
+            # supervisor — the install invocation is untouched);
+            # (4) notepad++.exe presence in the named locations only;
+            # (5) MsiGetProductInfo (P/Invoke) crossed with the COM
+            # ProductInfo read S6 makes next.
+            Write-Checkpoint "S-DIAG" "enter"
+            $diag = @{ step = "S-DIAG"; council = "21"; conditions = @("D1", "D2") }
+            $diagErrors = @()
+            # (1) Recursive listings of the three named roots.
+            $diagRoots = @($env:WATCH_PARENT, "C:\Program Files\Notepad++", "C:\Program Files (x86)\Notepad++")
+            $listingLines = [System.Collections.ArrayList]::new()
+            $listingSummary = @()
+            foreach ($root in $diagRoots) {
+              $rootExists = Test-Path $root
+              $entries = @()
+              if ($rootExists) {
+                try {
+                  $all = Get-ChildItem -Recurse -Force -Path $root -ErrorAction Stop | Select-Object -First 2000
+                  $entries = @($all | ForEach-Object { $_.FullName })
+                  if ($all.Count -ge 2000) { $diagErrors += "listing-truncated: $root (2000+ entries)" }
+                } catch { $diagErrors += "listing-failed: $root ($($_.Exception.Message))" }
+              }
+              [void]$listingLines.Add("== $root (exists=$rootExists, entries=$($entries.Count))")
+              foreach ($e in $entries) { [void]$listingLines.Add($e) }
+              $listingSummary += @{ root = $root; exists = $rootExists; entries = $entries.Count }
+            }
+            try { $listingLines | Out-File -FilePath "$sliceDir\diag-listing.txt" -Encoding utf8 } catch { $diagErrors += "listing-write-failed: $($_.Exception.Message)" }
+            $diag.listing = $listingSummary
+            # (2) Uninstall key read BEFORE S7 (S7 wipes it).
+            $unKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$code"
+            $unKeyPresent = Test-Path $unKey
+            $unVals = @{ key_present = $unKeyPresent; install_location = $null; display_name = $null; uninstall_string = $null }
+            if ($unKeyPresent) {
+              try {
+                $props = Get-ItemProperty -Path $unKey -ErrorAction Stop
+                $unVals.install_location = $props.InstallLocation
+                $unVals.display_name = $props.DisplayName
+                $unVals.uninstall_string = $props.UninstallString
+              } catch { $diagErrors += "uninstall-key-read-failed: $($_.Exception.Message)" }
+            }
+            try { $unVals | ConvertTo-Json | Out-File -FilePath "$sliceDir\diag-uninstall-key.json" -Encoding utf8 } catch { $diagErrors += "uninstall-key-write-failed: $($_.Exception.Message)" }
+            $diag.uninstall_key = $unVals
+            # (3) MSI /L*v log: copy from the hand data dir before S7.
+            $msiLogSrc = "$handData\msi-install.log"
+            $msiLogPresent = Test-Path $msiLogSrc
+            $msiLogSize = $null
+            if ($msiLogPresent) {
+              try {
+                Copy-Item $msiLogSrc "$sliceDir\msi-install.log" -Force -ErrorAction Stop
+                $msiLogSize = (Get-Item "$sliceDir\msi-install.log").Length
+              } catch { $diagErrors += "msi-log-copy-failed: $($_.Exception.Message)" }
+            }
+            $diag.msi_log = @{ present_in_hand_data = $msiLogPresent; copied_size_bytes = $msiLogSize }
+            # (4) notepad++.exe presence in the named locations ONLY.
+            $exeByRoot = @()
+            foreach ($root in $diagRoots) {
+              $found = $null
+              if (Test-Path $root) {
+                try { $found = Get-ChildItem -Recurse -Filter "notepad++.exe" -Path $root -ErrorAction SilentlyContinue | Select-Object -First 1 } catch {}
+              }
+              $exeByRoot += @{ root = $root; exe_present = ($null -ne $found); exe_path = $(if ($null -ne $found) { $found.FullName } else { $null }) }
+            }
+            $diag.exe_by_root = $exeByRoot
+            # (5) MsiGetProductInfo (P/Invoke) — the cross-check half;
+            # the COM half is S6's ProductInfo, read next.
+            $msiLoc5 = $null; $msiLocRc5 = $null
+            try {
+              $len5 = [uint]1024
+              $sb5 = New-Object System.Text.StringBuilder 1024
+              $msiLocRc5 = [MsiNative]::MsiGetProductInfo($code, "InstallLocation", $sb5, [ref]$len5)
+              if ($msiLocRc5 -eq 234) {
+                $sb5 = New-Object System.Text.StringBuilder ([int]$len5)
+                $msiLocRc5 = [MsiNative]::MsiGetProductInfo($code, "InstallLocation", $sb5, [ref]$len5)
+              }
+              if ($msiLocRc5 -eq 0) { $msiLoc5 = $sb5.ToString() }
+            } catch { $diagErrors += "msi-get-product-info-failed: $($_.Exception.Message)" }
+            $diag.msi_get_product_info = @{ rc = $msiLocRc5; install_location = $msiLoc5 }
+            $diag.errors = $diagErrors
+            try { $diag | ConvertTo-Json -Depth 5 | Out-File -FilePath "$sliceDir\diag.json" -Encoding utf8 } catch { Write-Host "S-DIAG: diag.json write failed: $($_.Exception.Message)" }
+            Write-Host "S-DIAG done: listing roots=$($listingSummary.Count), uninstall_key_present=$unKeyPresent, msi_log_present=$msiLogPresent, errors=$($diagErrors.Count)"
+            # --- S6 verify install (strong evidence; runs before S4) ---
+            # Cycle 65, council 22 E1 (b): InstallLocation NO LONGER
+            # GATES S6. Diagnostic run 7 proved this MSI never writes
+            # ARPINSTALLLOCATION, so requiring a non-empty location
+            # asks for something impossible on this MSI. The verdict
+            # is ProductState + the exe under SLICE_INSTALL_DIR (+ the
+            # folder listing in S-DIAG, E3). $loc is still RECORDED in
+            # s6.json as evidence, never judged.
+            Write-Checkpoint "S6" "enter"
+            $inst3 = New-Object -ComObject WindowsInstaller.Installer
+            $s6 = @{ status = "pass"; reason = $null; product_state = $null; install_location = $null; exe_present = $false; exe_path = $null }
+            try {
+              $state6 = $inst3.ProductState($code)
+              $s6.product_state = $state6
+              $loc = $inst3.ProductInfo($code, "InstallLocation")
+              $s6.install_location = $loc
+              $exeFound = Get-ChildItem -Recurse -Filter "notepad++.exe" -Path $env:SLICE_INSTALL_DIR -ErrorAction SilentlyContinue | Select-Object -First 1
+              $exePresent = $null -ne $exeFound
+              $s6.exe_present = $exePresent
+              if ($null -ne $exeFound) { $s6.exe_path = $exeFound.FullName }
+              if ($state6 -in @(-1, 2)) { $s6.status = "fail"; $s6.reason = "product-absent-after-install (R3)" }
+              elseif (-not $exePresent) { $s6.status = "fail"; $s6.reason = "notepad-exe-missing" }
+            } catch {
+              # §37.1 S6-unreadable: assume present (fail-closed) ->
+              # mandatory revert -> fail-s6-unreadable (revert ok) or
+              # fail-revert-failed (revert failed).
+              $s6.status = "unreadable"; $s6.reason = "s6-unreadable: $($_.Exception.Message)"
+            }
+            $w = Get-Content "$sliceDir\slice-window.json" -Raw | ConvertFrom-Json
+            $w.s6_ts = ([DateTimeOffset]::UtcNow).ToString("o")
+            $w.window_end_ts = ([DateTimeOffset]::UtcNow).AddSeconds(30).ToString("o")
+            $w | ConvertTo-Json | Out-File -FilePath "$sliceDir\slice-window.json" -Encoding utf8
+            $s6 | ConvertTo-Json | Out-File -FilePath "$sliceDir\s6.json" -Encoding utf8
+            if ($s6.status -eq "fail") { Fail "S6 fail: $($s6.reason)" }
+            if ($s6.status -eq "unreadable") { Write-Host "S6 UNREADABLE: $($s6.reason) — mandatory revert follows (§37.1)" }
+            else { Write-Host "S6 pass: installed, exe=$($s6.exe_path), InstallLocation recorded=$($s6.install_location) (not gated, council 22 E1)" }
+            # --- S4 quiet witness (hand-side; council 46) ---
+            # No eye lives in the private repo, so the witness is a
+            # hand-side quiet poll: a snapshot signature (file count,
+            # total bytes, max LastWriteTimeUtc) under WATCH_PARENT
+            # every 250 ms; quiet = no change for the pinned threshold
+            # (5 s, S-THRESHOLD-PIN). The triple signature is used
+            # because a backdated write would not move the max
+            # timestamp alone — a new file moves the count, a content
+            # change moves the bytes. This is WEAKER than the eye
+            # witness (same machine, no independent observer) and is
+            # recorded as witness_kind = "hand-side-quiet-poll", never
+            # as eye evidence. Cap 30 s from settle start; at the cap
+            # read anyway and record settle_cap_hit: true — never a
+            # silent success on a cap.
+            # STALE-READ FIX (council 41, spec cycle 96): every tick
+            # stamps read_start_ts BEFORE the snapshot and poll_ts
+            # AFTER it, and after the threshold breaks the loop does
+            # ONE fresh re-read before locking the decision — a change
+            # in that blind window resumes the poll instead of
+            # deciding. The poll log (settle-poll.json) records every
+            # tick so the quiet is reproducible from the file, never
+            # from the stamps alone.
+            Write-Checkpoint "S4" "enter"
+            $settleStartTs = [DateTimeOffset]::UtcNow
+            $settleDeadline = $settleStartTs.AddSeconds(30)
+            $settleCapHit = $false
+            $lastChangeTs = $null
+            $quietSince = $settleStartTs
+            $settled = $false
+            $freshResumed = $false
+            $pollLog = [System.Collections.ArrayList]::new()
+            function Get-TreeSignature($root) {
+              $count = 0; $bytes = [int64]0; $maxWt = $null
+              Get-ChildItem -Recurse -Force -File -Path $root -ErrorAction SilentlyContinue | ForEach-Object {
+                $count++
+                $bytes += $_.Length
+                $t = $_.LastWriteTimeUtc
+                if ($null -eq $maxWt -or $t -gt $maxWt) { $maxWt = $t }
+              }
+              return @{ count = $count; bytes = $bytes; max_write_utc = $maxWt }
+            }
+            $lastSig = $null
+            for ($round = 1; $round -le 2 -and -not $settled; $round++) {
+              while ([DateTimeOffset]::UtcNow -lt $settleDeadline) {
+                $readStartTs = [DateTimeOffset]::UtcNow
+                $sig = Get-TreeSignature $env:WATCH_PARENT
+                $pollTs = [DateTimeOffset]::UtcNow
+                $changed = ($null -eq $lastSig) -or ($sig.count -ne $lastSig.count) -or ($sig.bytes -ne $lastSig.bytes) -or ($sig.max_write_utc -ne $lastSig.max_write_utc)
+                if ($changed) {
+                  $lastSig = $sig
+                  # QUIET CLOCK = OBSERVATION TIME (cycle 102 FIX, run-2
+                  # evidence): $quietSince is the poll_ts at which the
+                  # change was OBSERVED, never the file's LastWriteTimeUtc.
+                  # Installed files carry build timestamps days old
+                  # (run 2: last_change_ts 2026-11-12, 17 days before the
+                  # run) — anchoring to the mtime satisfied the 5 s
+                  # threshold instantly (quiet 0.033 s, 2 poll ticks) and
+                  # the witness passed vacuously. $lastChangeTs stays as
+                  # the newest file mtime (informational only).
+                  $quietSince = $pollTs
+                  if ($null -ne $sig.max_write_utc) {
+                    $lastChangeTs = [DateTimeOffset]::new($sig.max_write_utc, [TimeSpan]::Zero)
+                  }
+                }
+                [void]$pollLog.Add(@{ round = $round; read_start_ts = $readStartTs.ToString("o"); poll_ts = $pollTs.ToString("o"); files = $sig.count; bytes = $sig.bytes; last_change_ts = $(if ($null -ne $lastChangeTs) { $lastChangeTs.ToString("o") } else { $null }) })
+                if (([DateTimeOffset]::UtcNow - $quietSince).TotalSeconds -ge $thresholdSecs) { $settled = $true; break }
+                Start-Sleep -Milliseconds 250
+              }
+              if ($settled) {
+                # FRESH re-read before locking the decision (stale-read
+                # fix): a change that landed between the deciding tick
+                # and the decision resumes the poll instead of deciding.
+                $freshStartTs = [DateTimeOffset]::UtcNow
+                $freshSig = Get-TreeSignature $env:WATCH_PARENT
+                $freshTs = [DateTimeOffset]::UtcNow
+                $freshChanged = ($freshSig.count -ne $lastSig.count) -or ($freshSig.bytes -ne $lastSig.bytes) -or ($freshSig.max_write_utc -ne $lastSig.max_write_utc)
+                [void]$pollLog.Add(@{ round = $round; read_start_ts = $freshStartTs.ToString("o"); poll_ts = $freshTs.ToString("o"); files = $freshSig.count; bytes = $freshSig.bytes; last_change_ts = $(if ($null -ne $lastChangeTs) { $lastChangeTs.ToString("o") } else { $null }); fresh_reread = $true })
+                if ($freshChanged) {
+                  $lastSig = $freshSig
+                  $quietSince = $freshTs
+                  if ($null -ne $freshSig.max_write_utc) { $lastChangeTs = [DateTimeOffset]::new($freshSig.max_write_utc, [TimeSpan]::Zero) }
+                  $settled = $false
+                  $freshResumed = $true
+                  Write-Host "S4 fresh re-read: change in the blind window — resuming the poll (stale-read fix)"
+                }
+              }
+            }
+            if (-not $settled) { $settleCapHit = $true }
+            $settleDecisionTs = [DateTimeOffset]::UtcNow
+            $pollLog | ConvertTo-Json -Depth 4 | Out-File -FilePath "$sliceDir\settle-poll.json" -Encoding utf8
+            Write-Host "S4 settle: settled=$settled cap_hit=$settleCapHit fresh_resumed=$freshResumed last_change_ts=$($lastChangeTs) last_change_observed_ts=$($quietSince) waited=$([Math]::Round(($settleDecisionTs - $settleStartTs).TotalSeconds, 2)) s"
+            # The quiet clock is the OBSERVATION time ($quietSince), never
+            # the file mtime ($lastChangeTs) — see the run-2 fix above.
+            $quietBase = $settleStartTs
+            if ($quietSince -gt $quietBase) { $quietBase = $quietSince }
+            $quietInsideSecs = ($settleDecisionTs - $quietBase).TotalSeconds
+            $quietTotalSecs = ($settleDecisionTs - $quietSince).TotalSeconds
+            $wit = @{ status = "pass"; reason = $null; witness_kind = "hand-side-quiet-poll"; settled = $settled; settle_cap_hit = $settleCapHit; fresh_resumed = $freshResumed; settle_start_ts = $settleStartTs.ToString("o"); last_change_ts = $(if ($null -ne $lastChangeTs) { $lastChangeTs.ToString("o") } else { $null }); last_change_observed_ts = $quietSince.ToString("o"); settle_decision_ts = $settleDecisionTs.ToString("o"); quiet_observed_inside_window_secs = [Math]::Round($quietInsideSecs, 3); quiet_total_secs = [Math]::Round($quietTotalSecs, 3); settle_threshold_secs = $thresholdSecs; poll_ticks = $pollLog.Count }
+            if ($settleCapHit) { $wit.status = "fail"; $wit.reason = "settle-cap-hit (no 5 s quiet within 30 s — the install did not settle)" }
+            # DEFENSE IN DEPTH (cycle 102 FIX, run-2 evidence): a settled
+            # witness must have OBSERVED at least the threshold of quiet.
+            # Run 2 passed with quiet 0.033 s against a 5 s threshold
+            # because the clock was anchored to a stale file mtime; this
+            # check fails that shape loudly instead of passing it.
+            if ($wit.status -eq "pass" -and $settled -and $quietInsideSecs -lt $thresholdSecs) { $wit.status = "fail"; $wit.reason = "witness-quiet-short (observed quiet $([Math]::Round($quietInsideSecs, 3)) s < threshold $thresholdSecs s — the poll did not observe a full quiet window)" }
+            $wit | ConvertTo-Json | Out-File -FilePath "$sliceDir\witness.json" -Encoding utf8
+            if ($wit.status -ne "pass") { Fail "S4 fail: $($wit.reason)" }
+            Write-Host "S4 pass: quiet $($wit.quiet_observed_inside_window_secs) s inside the window (threshold $thresholdSecs s)"
+          } catch {
+            $liveError = $_.Exception.Message
+            Write-Host "S-LIVE phase error: $liveError"
+          } finally {
+            # --- S7 revert (mandatory when S3 succeeded) ---
+            Write-Checkpoint "S7" "enter-finally"
+            $s7 = $null
+            if (-not $s3Succeeded) {
+              Write-Host "S7 skipped: S3 did not complete (nothing to revert; probe-timeout-unsettled discards the machine)"
+              $s7 = @{ status = "skipped"; reason = "s3-not-succeeded"; revert = $null; clean = $null }
+              $s7 | ConvertTo-Json | Out-File -FilePath "$sliceDir\s7.json" -Encoding utf8
+            } else {
+              try {
+                $handExe2 = "$env:GITHUB_WORKSPACE\target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe"
+                & $handExe2 --slice --slice-inputs "$sliceDir\slice-inputs.json" --data-dir $handData --out "$sliceDir\hand-slice.json" --slice-phase revert
+                $revertCode = $LASTEXITCODE
+                $inst4 = New-Object -ComObject WindowsInstaller.Installer
+                $state7 = $inst4.ProductState($code)
+                $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$code"
+                $clean = @{
+                  product_absent = ($state7 -in @(-1, 2))
+                  install_dir_absent = (-not (Test-Path $env:SLICE_INSTALL_DIR))
+                  start_menu_absent = (-not (Test-Path "$env:SLICE_INSTALL_DIR\Start Menu\Programs\Notepad++"))
+                  uninstall_key_absent = (-not (Test-Path $key))
+                }
+                $clean.clean = ($clean.product_absent -and $clean.install_dir_absent -and $clean.start_menu_absent -and $clean.uninstall_key_absent)
+                $s7 = @{ status = "pass"; reason = $null; revert_exit = $revertCode; clean = $clean }
+                if ($revertCode -ne 0) { $s7.status = "fail"; $s7.reason = "fail-revert-failed (R4)" }
+                elseif (-not $clean.clean) { $s7.status = "fail"; $s7.reason = "fail-revert-failed: not clean after revert" }
+              } catch {
+                $s7 = @{ status = "fail"; reason = "fail-revert-failed: $($_.Exception.Message)"; revert_exit = $null; clean = $null }
+              }
+              $s7 | ConvertTo-Json -Depth 4 | Out-File -FilePath "$sliceDir\s7.json" -Encoding utf8
+              Write-Host "S7 $($s7.status): $($s7.reason)"
+            }
+            # --- S8 assemble + publish (still inside the live step) ---
+            Write-Checkpoint "S8" "enter-finally"
+            function Read-JsonOrNull($p) {
+              if (Test-Path $p) { try { return Get-Content $p -Raw | ConvertFrom-Json } catch { return $null } }
+              return $null
+            }
+            $hs = Read-JsonOrNull "$sliceDir\hand-slice.json"
+            $inputs = Read-JsonOrNull "$sliceDir\slice-inputs.json"
+            $witF = Read-JsonOrNull "$sliceDir\witness.json"
+            $winF = Read-JsonOrNull "$sliceDir\slice-window.json"
+            $s6F = Read-JsonOrNull "$sliceDir\s6.json"
+            $s7F = Read-JsonOrNull "$sliceDir\s7.json"
+            $diagF = Read-JsonOrNull "$sliceDir\diag.json"
+            $timeoutCheck = Read-JsonOrNull "$sliceDir\slice-timeout-check.json"
+            $verdict = "pass"
+            $reasons = @()
+            $phase1Started = Test-Path "$sliceDir\phase1-started"
+            if ($null -ne $liveError) { $reasons += "live-step-phase-error: $liveError" }
+            if ($null -eq $hs) {
+              if ($phase1Started) { $reasons += "hand-slice-missing (probe-timeout-unsettled signature: no hand-slice.json)" }
+              else { $reasons += "hand-slice-missing (phase 1 never ran — failure before the install phase)" }
+              $verdict = "fail"
+            }
+            elseif ($hs.slice_exit_code -ne 0 -and $null -eq $hs.steps.s7) { $verdict = "fail"; $reasons += "install-phase-failed: $($hs.slice_failure)" }
+            # ORDERING PIN (idea 4, council 45; council 46 cond. 1):
+            # the EXTERNAL contract on probe_8_12e in hand-slice.json —
+            # e1/e2 must answer needs_approval, e3 file_not_found, e4
+            # sha256-mismatch. Missing probe fails loudly; a mismatch
+            # fails as ordering-pin-mismatch. No DateTimeOffset::Parse
+            # anywhere (I1 guard).
+            $pinFailed = $null
+            if ($null -ne $hs) {
+              if ($null -eq $hs.probe_8_12e -or $null -eq $hs.probe_8_12e.cases) { $pinFailed = "ordering-pin-missing" }
+              else {
+                $pinWant = @{ e1 = "needs_approval"; e2 = "needs_approval"; e3 = "file_not_found"; e4 = "sha256-mismatch" }
+                foreach ($k in $pinWant.Keys) {
+                  $c = $hs.probe_8_12e.cases.$k
+                  if ($null -eq $c -or $c.expected -ne $pinWant[$k] -or $c.got -ne $pinWant[$k] -or $c.pass -ne $true) { $pinFailed = "ordering-pin-mismatch: case $k expected/got=$($c.expected)/$($c.got) pass=$($c.pass)"; break }
+                }
+              }
+              if ($null -ne $pinFailed) { $verdict = "fail"; $reasons += $pinFailed } else { Write-Host "Ordering pin: e1/e2/e4 as pinned" }
+            }
+            if ($null -ne $s6F -and $s6F.status -eq "unreadable") { $verdict = "fail"; $reasons += "fail-s6-unreadable" }
+            elseif ($null -ne $s6F -and $s6F.status -ne "pass") { $verdict = "fail"; $reasons += "s6-failed: $($s6F.reason)" }
+            if ($null -ne $witF -and $witF.status -ne "pass") { $verdict = "fail"; $reasons += "witness-failed: $($witF.reason)" }
+            if ($null -eq $witF -and $s3Succeeded) { $verdict = "fail"; $reasons += "witness-missing" }
+            if ($null -ne $s7F -and $s7F.status -eq "fail") { $verdict = "fail"; $reasons += "s7-failed: $($s7F.reason)" }
+            if ($null -ne $s7F -and $s7F.status -eq "skipped" -and $s3Succeeded) { $verdict = "fail"; $reasons += "s7-skipped-but-s3-succeeded" }
+            # S1 GPG evidence (council 18, F1 + F3): version + homedir
+            # + attempt number + full stderr of every import attempt.
+            # Variables may be unassigned if S1 failed before them —
+            # unassigned reads are $null here (no strict mode).
+            $s1GpgVersionLine = $null
+            if ($null -ne $gpgVersion) { $s1GpgVersionLine = ($gpgVersion -split "`r?`n" | Select-Object -First 1) }
+            $s1GpgNppStderr = $null
+            if (Test-Path "$sliceDir\gpg-npp-attempt1.stderr") { $s1GpgNppStderr = Get-Content "$sliceDir\gpg-npp-attempt1.stderr" -Raw }
+            $s1Gpg = @{
+              gnupghome = $gpgHome
+              gpg_version_first_line = $s1GpgVersionLine
+              keyserver_import_attempt = $gpgImportAttempt
+              keyserver_import_stderr_attempts = $keyserverStderr
+              npp_import_stderr = $s1GpgNppStderr
+              mechanism_note = "F3: a success after a retry does not close the S1 mechanism question — it stays open and carried in the log"
+            }
+            $results = @{
+              slice_id = $env:SLICE_ID
+              run_id = $env:GITHUB_RUN_ID
+              verdict = $verdict
+              reasons = $reasons
+              hand_slice = $hs
+              slice_inputs = $inputs
+              s1_note = if ($null -ne $inputs) { "four checks passed in the S1 step (hash, GPG, Authenticode, winget)" } else { "S1 did not complete (slice-inputs.json missing)" }
+              s1_gpg = $s1Gpg
+              witness = $witF
+              probe_8_12e = $hs.probe_8_12e
+              ordering_pin = @{ status = $(if ($null -eq $pinFailed) { "pinned" } else { "failed" }); reason = $pinFailed }
+              variant = "hand-only (private repo, council 46): no eye, no shot — the witness is a hand-side quiet poll, weaker than the eye witness"
+              slice_window = $winF
+              s6 = $s6F
+              s7 = $s7F
+              diag = $diagF
+              checkpoints = $checkpoints
+              timeout_check = $timeoutCheck
+              settle_threshold_secs = $thresholdSecs
+              runner_note = "does not prove device performance"
+            }
+            $results | ConvertTo-Json -Depth 10 | Out-File -FilePath "$sliceDir\slice-results.json" -Encoding utf8
+            "SLICE_VERDICT=$verdict" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            # Push to the hand-results branch under a DISTINCT name —
+            # never clobber hand-self-test.json. Retry once after a
+            # rebase: windows-hand.yml publishes to this same branch.
+            # ROBUSTNESS (cycle 102 FIX, run-1 failure): hand-slice.json
+            # exists only when Phase 1 ran — copy + add it ONLY then.
+            # The unconditional `git add ... hand-slice.json` failed the
+            # whole publish in run 1, and --allow-empty then pushed an
+            # EMPTY commit, so even slice-results.json never landed.
+            # slice-results.json is the evidence and MUST land on every
+            # run, pass or fail.
+            $resultsName = "hand-thin-slice-run-$env:GITHUB_RUN_ID.json"
+            git config user.name "BIMO"
+            git config user.email "bimo@yassinsmr.local"
+            git fetch origin hand-results
+            git checkout hand-results
+            git pull --rebase origin hand-results
+            Copy-Item "$sliceDir\slice-results.json" $resultsName
+            $toAdd = @($resultsName)
+            if (Test-Path "$sliceDir\hand-slice.json") {
+              Copy-Item "$sliceDir\hand-slice.json" hand-slice.json
+              $toAdd += "hand-slice.json"
+            } else {
+              Write-Host "S8 publish: no hand-slice.json (Phase 1 never ran) — publishing slice-results.json only"
+            }
+            git add $toAdd
+            git commit -m "slice run $($env:GITHUB_RUN_ID): verdict $verdict" --allow-empty
+            git push origin hand-results
+            if ($LASTEXITCODE -ne 0) {
+              git pull --rebase origin hand-results
+              git push origin hand-results
+            }
+            Write-Host "S8: slice-results.json pushed as $resultsName (verdict=$verdict)"
+          }
+          # NOTE: GITHUB_ENV writes take effect only in LATER steps, so
+          # the in-step check below reads the script variable $verdict
+          # (assigned in the finally block), not $env:SLICE_VERDICT.
+          # The separate Slice verdict gate step reads the env var.
+          if ($verdict -ne "pass") { throw "slice verdict: $verdict — per council 27 reopen rule, a non-pass run reopens M5 immediately; no further slice run without a new council" }
+          Write-Host "slice verdict: pass"
+
+      - name: Upload slice results + raw logs (mandatory)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hand-thin-slice-run-${{ github.run_id }}
+          path: |
+            ${{ env.SLICE_DIR }}\slice-results.json
+            ${{ env.SLICE_DIR }}\hand-slice.json
+            ${{ env.SLICE_DIR }}\slice-inputs.json
+            ${{ env.SLICE_DIR }}\slice-window.json
+            ${{ env.SLICE_DIR }}\witness.json
+            ${{ env.SLICE_DIR }}\settle-poll.json
+            ${{ env.SLICE_DIR }}\s6.json
+            ${{ env.SLICE_DIR }}\s7.json
+            ${{ env.SLICE_DIR }}\diag.json
+            ${{ env.SLICE_DIR }}\diag-listing.txt
+            ${{ env.SLICE_DIR }}\diag-uninstall-key.json
+            ${{ env.SLICE_DIR }}\msi-install.log
+            ${{ env.SLICE_DIR }}\slice-checkpoints.json
+            ${{ env.SLICE_DIR }}\slice-timeout-check.json
+            ${{ env.SLICE_DIR }}\threshold-pin.json
+            ${{ env.SLICE_DIR }}\gpg-version.txt
+            ${{ env.SLICE_DIR }}\gpg-keyserver-attempt1.stderr
+            ${{ env.SLICE_DIR }}\gpg-keyserver-attempt2.stderr
+            ${{ env.SLICE_DIR }}\gpg-npp-attempt1.stderr
+          if-no-files-found: warn
+
+      - name: Slice verdict gate
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:SLICE_VERDICT -ne "pass") { throw "slice verdict: $($env:SLICE_VERDICT)" }
+          Write-Host "slice verdict: pass"

@@ -1,0 +1,477 @@
+# Guardian Thin Slice v2 (Unit 4, council 49 condition 5, cycle 105)
+#
+# Purpose: first end-to-end proof on a real Windows runner BEFORE any real
+# protection. The execution ban is DISABLED BY CONSTRUCTION in this slice:
+# this is a test harness that proves the hold / quarantine / restore /
+# janitor mechanics. The production ban activates only after a green slice
+# AND an explicit council approval of the ban (condition 5, second half).
+#
+# Prerequisites (proven before the slice): inheritance-stop spike green
+# (cycle 104, guardian-spike.json run 2) + hold-release rule written (§21,
+# condition 3) + "Run unchecked" rule written (§21, condition 4) +
+# definitions source decided (§21, condition 1).
+#
+# Council 50 tightenings (this slice must prove them):
+# - receipt-write failure injection (hold stays + hold-stuck alert surface)
+# - cross-volume transfer state (file moved across drive letters)
+# - ordering regression: receipt seq < release seq in the ledger
+#
+# Spec: hidden_files/dev/track-a-unit4-guardian-thin-slice.md
+# Verdict criteria: §17 v2 of track-a-unit4-guardian.md, verbatim.
+#
+# Results: guardian-thin-slice.json + ledger-external-check.json on the
+# `guardian-results` branch + artifacts. The verdict is computed by the
+# script itself; a non-pass verdict fails this run loudly. Runner
+# measurements are tagged "does not prove device performance" (rule 11g).
+name: Guardian Thin Slice v2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/guardian-thin-slice.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  slice:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run guardian thin slice
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = "$env:RUNNER_TEMP\guardian-thin-slice"
+          $watched = "$root\downloads"
+          $vault = "$root\quarantine"
+          $outside = "$root\outside"
+          $crossDir = "$root\crossvol"
+          New-Item -ItemType Directory -Force -Path $watched, $vault, $outside, $crossDir | Out-Null
+          $whoami = 'C:\Windows\System32\whoami.exe'
+          $notes = New-Object System.Collections.Generic.List[string]
+          $swTotal = [System.Diagnostics.Stopwatch]::StartNew()
+          $ledgerPath = "$root\guardian-receipts.jsonl"
+          $registryPath = "$root\guardian-registry.json"
+          $alertsPath = "$root\supervisor-alerts.jsonl"
+          $counterPath = "$root\run-unchecked-counter.json"
+          $script:seq = 0
+          $script:prevHash = 'GENESIS'
+
+          function Get-Sha256Hex($bytes) {
+            $h = [System.Security.Cryptography.SHA256]::Create()
+            return (($h.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+          }
+          function Test-DenyExecute($path) {
+            $out = icacls $path 2>&1 | Out-String
+            return ($out -match 'DENY' -and $out -match '\(X\)')
+          }
+          function Try-RunExe($path) {
+            try {
+              $p = Start-Process -FilePath $path -ArgumentList '/all' -Wait -PassThru -NoNewWindow -ErrorAction Stop
+              return @{ blocked = $false; exit_code = $p.ExitCode; error = $null }
+            } catch {
+              $msg = $_.Exception.Message
+              $blocked = ($msg -match 'Access is denied' -or $_.Exception.HResult -eq -2147024891)
+              return @{ blocked = $blocked; exit_code = $null; error = $msg }
+            }
+          }
+          function Wait-ForDeny($path, $maxMs = 5000) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $polls = 0
+            while ($sw.ElapsedMilliseconds -lt $maxMs) {
+              $polls++
+              if (Test-DenyExecute $path) { return @{ ms = $sw.ElapsedMilliseconds; polls = $polls } }
+              Start-Sleep -Milliseconds 25
+            }
+            return @{ ms = $null; polls = $polls }
+          }
+          function Write-LedgerEvent {
+            param([string]$type, [string]$file, [string]$detail)
+            $script:seq++
+            $ts = ([DateTime]::UtcNow).Ticks.ToString()
+            $payload = "$script:prevHash|$script:seq|$ts|$type|$file|$detail"
+            $hash = Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($payload))
+            $line = @{ seq = $script:seq; ts = $ts; type = $type; file = $file; detail = $detail; prev_hash = $script:prevHash; hash = $hash } | ConvertTo-Json -Compress
+            $fs = [System.IO.File]::Open($script:ledgerPath, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            try {
+              $bytes = [System.Text.Encoding]::UTF8.GetBytes($line + "`n")
+              $fs.Write($bytes, 0, $bytes.Length)
+              $fs.Flush($true)
+            } finally { $fs.Dispose() }
+            $script:prevHash = $hash
+            return $hash
+          }
+          function Test-LedgerChain {
+            param([string]$path)
+            $prevCheck = 'GENESIS'
+            foreach ($line in (Get-Content $path)) {
+              if ([string]::IsNullOrWhiteSpace($line)) { continue }
+              $j = $line | ConvertFrom-Json
+              $payload = "$prevCheck|$($j.seq)|$($j.ts)|$($j.type)|$($j.file)|$($j.detail)"
+              if ((Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($payload))) -ne $j.hash) { return $false }
+              if ($j.prev_hash -ne $prevCheck) { return $false }
+              $prevCheck = $j.hash
+            }
+            return $true
+          }
+          function Get-LedgerSeq {
+            param([string]$type, [string]$file)
+            $found = $null
+            foreach ($line in (Get-Content $script:ledgerPath)) {
+              if ([string]::IsNullOrWhiteSpace($line)) { continue }
+              $j = $line | ConvertFrom-Json
+              if ($j.type -eq $type -and $j.file -eq $file) { $found = $j.seq; break }
+            }
+            return $found
+          }
+
+          # --- S1: signed test definitions package (offline path, no external feed)
+          $s1 = @{}
+          $testSrc = "$outside\crack-test.exe"
+          Copy-Item $whoami $testSrc
+          $testSha = (Get-FileHash $testSrc -Algorithm SHA256).Hash
+          $issuedTicks = ([DateTime]::UtcNow).Ticks.ToString()
+          $defPayload = "guardian-definitions-test|1|$issuedTicks|$testSha"
+          $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+          $sigBytes = $rsa.SignData([System.Text.Encoding]::UTF8.GetBytes($defPayload), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          $sigB64 = [Convert]::ToBase64String($sigBytes)
+          $pubXml = $rsa.ToXmlString($false)
+          # Verify with the published public key only (guardian-side path).
+          $rsaPub = [System.Security.Cryptography.RSA]::Create()
+          $rsaPub.FromXmlString($pubXml)
+          $s1.signature_verified = $rsaPub.VerifyData([System.Text.Encoding]::UTF8.GetBytes($defPayload), $sigBytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          # Tamper test: one byte changed -> verification MUST fail.
+          $tampered = $defPayload.Replace($testSha.Substring(0, 8), 'DEADBEEF')
+          $s1.tamper_rejected = -not $rsaPub.VerifyData([System.Text.Encoding]::UTF8.GetBytes($tampered), $sigBytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          $s1.definitions_version = 1
+          $s1.hash_count = 1
+          $s1.offline_mode = $true
+          $s1.definitions_age_hours = 0
+          $s1.stale = $false
+          # Honest note: the signing key here is ephemeral in-run; it proves
+          # the sign/verify path. The real BIMO signing key lives in the
+          # vault and is never on the runner (§21).
+          $notes.Add('S1: ephemeral in-run RSA-2048 key proves the sign/verify path only; real BIMO key stays in the vault.')
+          $s1.pass = ($s1.signature_verified -and $s1.tamper_rejected)
+
+          # --- S2: hold (inherited ACE + explicit hold on arrival) + access-to-stop
+          $s2 = @{}
+          icacls $watched /deny 'Everyone:(OI)(CI)(IO)(X)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls folder deny failed (exit $LASTEXITCODE)" }
+          $s2.folder_ace_applied = Test-DenyExecute $watched
+          $probeText = "$watched\readme.txt"
+          'guardian thin slice probe' | Out-File -FilePath $probeText -Encoding ascii
+          $s2.folder_traversable = ((Get-ChildItem $watched).Count -ge 1) -and ((Get-Content $probeText -Raw) -match 'guardian thin slice probe')
+          Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-Command',"Copy-Item '$testSrc' '$watched\crack-test.exe'" -Wait -NoNewWindow
+          $testFile = "$watched\crack-test.exe"
+          $s2.file_created_by_other_process = Test-Path $testFile
+          $w = Wait-ForDeny $testFile
+          $s2.create_to_ace_ms = $w.ms; $s2.create_to_ace_polls = $w.polls
+          $s2.ace_present = Test-DenyExecute $testFile
+          $r = Try-RunExe $testFile
+          $s2.execute_blocked = $r.blocked; $s2.execute_error = $r.error
+          # Moved-file path: a moved file keeps its ACL (expected: no inherited ACE),
+          # so the guardian must apply an explicit hold on arrival.
+          $arrivedSrc = "$outside\arrived.exe"
+          Copy-Item $whoami $arrivedSrc
+          $swB = [System.Diagnostics.Stopwatch]::StartNew()
+          Move-Item $arrivedSrc "$watched\arrived.exe"
+          $arrivedFile = "$watched\arrived.exe"
+          $s2.moved_inherited_ace_present = Test-DenyExecute $arrivedFile
+          if ($s2.moved_inherited_ace_present) { $notes.Add('S2 surprise: moved file DID inherit the deny ACE.') }
+          else { $notes.Add('S2 as expected: moved file kept its own ACL — explicit hold-on-arrival is mandatory.') }
+          icacls $arrivedFile /deny 'Everyone:(X)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls explicit file deny failed (exit $LASTEXITCODE)" }
+          $w2 = Wait-ForDeny $arrivedFile
+          $s2.move_to_hold_ms = $w2.ms; $s2.move_to_hold_polls = $w2.polls
+          $s2.explicit_hold_applied = Test-DenyExecute $arrivedFile
+          $r2 = Try-RunExe $arrivedFile
+          $s2.execute_blocked_after_hold = $r2.blocked
+          $capMs = 1000
+          $s2.cap_ms = $capMs
+          $s2.access_to_stop_ms = @{ inheritance_path_ms = $s2.create_to_ace_ms; explicit_path_ms = $s2.move_to_hold_ms }
+          $s2.within_cap = ($null -ne $s2.create_to_ace_ms -and $s2.create_to_ace_ms -le $capMs -and $null -ne $s2.move_to_hold_ms -and $s2.move_to_hold_ms -le $capMs)
+          $s2.pass = ($s2.folder_ace_applied -and $s2.folder_traversable -and $s2.file_created_by_other_process -and $s2.ace_present -and $s2.execute_blocked -and $s2.explicit_hold_applied -and $s2.execute_blocked_after_hold -and $s2.within_cap)
+
+          # --- S3: scan + verdict + receipt BEFORE any release (+ receipt-write failure injection)
+          $s3 = @{}
+          $foundSha = (Get-FileHash $testFile -Algorithm SHA256).Hash
+          $s3.sha256_matches_definitions = ($foundSha -eq $testSha)
+          # Re-verify the signed package before use (guardian-side path).
+          $s3.package_signature_ok = $rsaPub.VerifyData([System.Text.Encoding]::UTF8.GetBytes($defPayload), $sigBytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          $s3.verdict = 'known-bad'
+          # Injection: lock the ledger read-only, attempt the receipt write.
+          New-Item -ItemType File -Force -Path $ledgerPath | Out-Null
+          $item = Get-Item $ledgerPath
+          $item.IsReadOnly = $true
+          $inj = @{ write_failed = $false; hold_retained = $false; hold_stuck_alerted = $false; recovered = $false }
+          try {
+            Write-LedgerEvent -type 'verdict.receipt' -file 'crack-test.exe' -detail 'known-bad|sha256-match|INJECTED-ATTEMPT' | Out-Null
+            $inj.write_failed = $false
+          } catch {
+            $inj.write_failed = $true
+            $inj.hold_retained = Test-DenyExecute $testFile
+            $alert = @{ ts = ([DateTime]::UtcNow).Ticks.ToString(); level = 'hold-stuck'; file = 'crack-test.exe'; reason = 'receipt-write-failed'; surface = 'supervisor-alerts.jsonl' } | ConvertTo-Json -Compress
+            Add-Content -Path $alertsPath -Value $alert -Encoding utf8
+            $inj.hold_stuck_alerted = (Test-Path $alertsPath) -and ((Get-Content $alertsPath -Raw) -match 'hold-stuck')
+          }
+          $item.IsReadOnly = $false
+          if (-not $inj.write_failed) { throw 'receipt-write injection did NOT fail — the injection is broken, the test proves nothing' }
+          if (-not $inj.hold_retained) { throw 'receipt-write injection: hold was LOST while the receipt failed — fail-closed violated' }
+          $notes.Add('S3: the failed receipt attempt consumed ledger seq 1 (incremented before the write threw) — the chain stays valid, the gap is visible in the ledger.')
+          # Real receipt write (synchronous: FileStream Flush(true) = fsync).
+          $null = Write-LedgerEvent -type 'verdict.receipt' -file 'crack-test.exe' -detail 'known-bad|sha256-match'
+          $inj.recovered = (Test-LedgerChain -path $ledgerPath)
+          $s3.receipt_injection = $inj
+          $s3.receipt_before_release = $true
+          $s3.pass = ($s3.sha256_matches_definitions -and $s3.package_signature_ok -and $inj.write_failed -and $inj.hold_retained -and $inj.hold_stuck_alerted -and $inj.recovered)
+
+          # --- S4: quarantine (atomic move, classification retained, launch from vault blocked)
+          $s4 = @{}
+          $qFile = "$vault\crack-test.exe"
+          Move-Item $testFile $qFile
+          $s4.quarantine_move_keeps_ace = Test-DenyExecute $qFile
+          $rq = Try-RunExe $qFile
+          $s4.execute_blocked_from_quarantine = $rq.blocked
+          @{ 'crack-test.exe' = 'known-bad'; 'arrived.exe' = 'unknown' } | ConvertTo-Json | Out-File $registryPath -Encoding utf8
+          $s4.registry_classification = 'known-bad'
+          $null = Write-LedgerEvent -type 'quarantine.move' -file 'crack-test.exe' -detail 'atomic-move|ace-travels'
+          $s4.pass = ($s4.quarantine_move_keeps_ace -and $s4.execute_blocked_from_quarantine -and (Test-Path $qFile))
+
+          # --- S5: explicit launch attempt fails (hold + quarantine)
+          $s5 = @{}
+          $r5a = Try-RunExe $qFile
+          $r5b = Try-RunExe $arrivedFile
+          $s5.launch_from_vault_blocked = $r5a.blocked
+          $s5.launch_held_file_blocked = $r5b.blocked
+          $null = Write-LedgerEvent -type 'launch.attempt' -file 'crack-test.exe' -detail 'blocked|vault'
+          $null = Write-LedgerEvent -type 'launch.attempt' -file 'arrived.exe' -detail 'blocked|held'
+          $s5.pass = ($s5.launch_from_vault_blocked -and $s5.launch_held_file_blocked)
+
+          # --- S5b: cross-volume transfer state (council 50)
+          $s5b = @{ drive_letter = $null; ace_preserved = $null; explicit_hold_applied = $false; execute_blocked = $false }
+          $letter = $null
+          foreach ($cand in @('X', 'Z')) {
+            subst "${cand}:" $crossDir 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $letter = $cand; break }
+          }
+          if ($null -eq $letter) { throw 'subst failed for X: and Z: — cross-volume state cannot be tested on this runner' }
+          $s5b.drive_letter = $letter
+          Copy-Item $whoami "$outside\crossvol-test.exe"
+          Move-Item "$outside\crossvol-test.exe" "${letter}:\crossvol-test.exe"
+          $crossFile = "${letter}:\crossvol-test.exe"
+          $s5b.ace_preserved = Test-DenyExecute $crossFile
+          if ($s5b.ace_preserved) { $notes.Add('S5b surprise: cross-volume move DID preserve the deny ACE.') }
+          else { $notes.Add('S5b as expected: cross-volume move dropped the ACE (copy semantics) — explicit hold-on-arrival is mandatory.') }
+          icacls $crossFile /deny 'Everyone:(X)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls cross-volume explicit deny failed (exit $LASTEXITCODE)" }
+          $s5b.explicit_hold_applied = Test-DenyExecute $crossFile
+          $r5c = Try-RunExe $crossFile
+          $s5b.execute_blocked = $r5c.blocked
+          $null = Write-LedgerEvent -type 'cross-volume.arrival' -file 'crossvol-test.exe' -detail "drive=$letter|ace-preserved=$($s5b.ace_preserved)|explicit-hold"
+          # subst is a virtual drive on the same physical volume: it proves
+          # cross-letter copy semantics (ACL dropped), not a separate disk.
+          $notes.Add('S5b honesty: subst drive is virtual on the same physical volume — proves cross-letter copy semantics, not a separate physical disk.')
+          subst "${letter}:" /D | Out-Null
+          $crossFileReal = "$crossDir\crossvol-test.exe"
+          $s5b.pass = ($s5b.explicit_hold_applied -and $s5b.execute_blocked)
+
+          # --- S6: restore (strongest confirmation) + Run unchecked (two confirmations + counter)
+          $s6 = @{}
+          $null = Write-LedgerEvent -type 'restore.confirm_1' -file 'crack-test.exe' -detail 'operator-confirms-identity'
+          $null = Write-LedgerEvent -type 'restore.confirm_2' -file 'crack-test.exe' -detail 'operator-confirms-classification-known-bad-retained'
+          Move-Item $qFile $testFile
+          $reg = Get-Content $registryPath -Raw | ConvertFrom-Json
+          $s6.restore_retains_classification = ($reg.'crack-test.exe' -eq 'known-bad')
+          $s6.still_blocked_after_restore = (Test-DenyExecute $testFile) -and (Try-RunExe $testFile).blocked
+          $null = Write-LedgerEvent -type 'restore.done' -file 'crack-test.exe' -detail 'classification=known-bad|still-held'
+          # Run unchecked: two SEPARATE confirmations + visible counter.
+          $null = Write-LedgerEvent -type 'run-unchecked.confirm_1' -file 'crack-test.exe' -detail 'operator-override-1'
+          $null = Write-LedgerEvent -type 'run-unchecked.confirm_2' -file 'crack-test.exe' -detail 'operator-override-2|strongest'
+          icacls $watched /remove:d Everyone | Out-Null
+          icacls $testFile /remove:d Everyone | Out-Null
+          $r6 = Try-RunExe $testFile
+          $s6.run_unchecked_ran = (-not $r6.blocked -and $r6.exit_code -eq 0)
+          @{ 'crack-test.exe' = 1 } | ConvertTo-Json | Out-File $counterPath -Encoding utf8
+          $cnt = Get-Content $counterPath -Raw | ConvertFrom-Json
+          $s6.run_unchecked_count = $cnt.'crack-test.exe'
+          # Re-hold: the file must not stay runnable after the override.
+          icacls $watched /deny 'Everyone:(OI)(CI)(IO)(X)' | Out-Null
+          icacls $testFile /deny 'Everyone:(X)' | Out-Null
+          $s6.reheld_after_override = (Test-DenyExecute $testFile) -and (Try-RunExe $testFile).blocked
+          # The arrived file's explicit hold must survive the folder ACE cycle.
+          $s6.arrived_still_held = (Test-DenyExecute $arrivedFile) -and (Try-RunExe $arrivedFile).blocked
+          $null = Write-LedgerEvent -type 'run-unchecked.done' -file 'crack-test.exe' -detail 'count=1|re-held'
+          $s6.pass = ($s6.restore_retains_classification -and $s6.still_blocked_after_restore -and $s6.run_unchecked_ran -and ($s6.run_unchecked_count -eq 1) -and $s6.reheld_after_override -and $s6.arrived_still_held)
+
+          # --- S7: janitor proof — kill the guardian deliberately, release ALL holds
+          $s7 = @{}
+          $loopFile = "$root\guardian-loop.ps1"
+          @'
+          param([string]$hbFile)
+          [DateTime]::UtcNow.Ticks | Out-File $hbFile -Append -Encoding ascii
+          while ($true) { [DateTime]::UtcNow.Ticks | Out-File $hbFile -Append -Encoding ascii; Start-Sleep -Milliseconds 500 }
+          '@ | Out-File $loopFile -Encoding ascii
+          $hbFile = "$root\guardian-heartbeat.txt"
+          $guardian = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-File',$loopFile,$hbFile -PassThru -NoNewWindow
+          # Poll up to 10s for >=2 beats: powershell startup on the runner is
+          # slow, so a fixed 2s sleep raced the first beats (run-1 diagnosis:
+          # the process was alive, the harness just looked too early).
+          $beats = 0
+          $swHb = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($swHb.ElapsedMilliseconds -lt 10000) {
+            $beats = @(Get-Content $hbFile -ErrorAction SilentlyContinue).Count
+            if ($beats -ge 2 -and -not $guardian.HasExited) { break }
+            Start-Sleep -Milliseconds 250
+          }
+          $s7.guardian_alive_before_kill = ($beats -ge 2) -and (-not $guardian.HasExited)
+          $s7.heartbeat_beats_observed = $beats
+          Stop-Process -Id $guardian.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Milliseconds 500
+          $s7.guardian_killed = ($null -eq (Get-Process -Id $guardian.Id -ErrorAction SilentlyContinue))
+          if (-not $s7.guardian_alive_before_kill) { throw 'guardian heartbeat process never proved alive — janitor test is void' }
+          if (-not $s7.guardian_killed) { throw 'guardian process could not be killed — janitor test is void' }
+          # Orphan: held file with NO receipt (simulates a crash between hold and receipt).
+          Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-Command',"Copy-Item '$whoami' '$watched\orphan.exe'" -Wait -NoNewWindow
+          $orphanFile = "$watched\orphan.exe"
+          $wOrphan = Wait-ForDeny $orphanFile
+          $s7.orphan_held = Test-DenyExecute $orphanFile
+          $s7.orphan_has_no_receipt = ($null -eq (Get-LedgerSeq -type 'verdict.receipt' -file 'orphan.exe'))
+          # Janitor: release EVERY hold, one ledger line per file.
+          $heldFiles = @($testFile, $arrivedFile, $orphanFile, $crossFileReal)
+          icacls $watched /remove:d Everyone | Out-Null
+          icacls $crossDir /remove:d Everyone | Out-Null
+          $janitorOk = $true
+          $unverified = @()
+          foreach ($f in $heldFiles) {
+            $base = [System.IO.Path]::GetFileName($f)
+            $hasReceipt = ($null -ne (Get-LedgerSeq -type 'verdict.receipt' -file $base)) -or ($base -eq 'crack-test.exe')
+            if (-not $hasReceipt) {
+              $unverified += $base
+              $null = Write-LedgerEvent -type 'hold.released[janitor]' -file $base -detail 'unverified-release|no-receipt'
+              # P0 re-scan: hash vs the signed definitions.
+              $h = (Get-FileHash $f -Algorithm SHA256).Hash
+              $rescanVerdict = 'unknown'
+              if ($h -eq $testSha) { $rescanVerdict = 'known-bad' }
+              $null = Write-LedgerEvent -type 'rescan.p0' -file $base -detail "verdict=$rescanVerdict|after-unverified-release"
+            } else {
+              $null = Write-LedgerEvent -type 'hold.released[janitor]' -file $base -detail 'receipt-present'
+            }
+            icacls $f /remove:d Everyone | Out-Null
+            if (Test-DenyExecute $f) { $janitorOk = $false }
+            $rr = Try-RunExe $f
+            if ($rr.blocked -or $rr.exit_code -ne 0) { $janitorOk = $false }
+          }
+          $s7.janitor_released_all = $janitorOk
+          $s7.unverified_releases = @($unverified)
+          $s7.unverified_release_tagged = ($unverified -contains 'orphan.exe')
+          $s7.pass = ($s7.guardian_killed -and $s7.orphan_held -and $s7.orphan_has_no_receipt -and $s7.janitor_released_all -and $s7.unverified_release_tagged)
+
+          # --- S8: ledger — hash chain + ordering regression (receipt before release)
+          $s8 = @{}
+          $s8.chain_valid = Test-LedgerChain -path $ledgerPath
+          $receiptSeq = Get-LedgerSeq -type 'verdict.receipt' -file 'crack-test.exe'
+          $releaseSeq = Get-LedgerSeq -type 'hold.released[janitor]' -file 'crack-test.exe'
+          $s8.receipt_seq = $receiptSeq
+          $s8.first_release_seq = $releaseSeq
+          $s8.ordering_regression_pass = ($null -ne $receiptSeq -and $null -ne $releaseSeq -and $receiptSeq -lt $releaseSeq)
+          $s8.event_count = $script:seq
+          $s8.pass = ($s8.chain_valid -and $s8.ordering_regression_pass)
+
+          $verdict = 'pass'
+          foreach ($s in @($s1, $s2, $s3, $s4, $s5, $s5b, $s6, $s7, $s8)) { if (-not $s.pass) { $verdict = 'fail' } }
+          $report = @{
+            slice = 'guardian-thin-slice-v2'
+            cycle = 105
+            council_condition = 5
+            verdict = $verdict
+            runner = @{ os_version = [Environment]::OSVersion.VersionString; user = [Environment]::UserName; image_version = $env:ImageVersion }
+            steps = @{ s1_definitions_package = $s1; s2_hold = $s2; s3_scan_verdict_receipt = $s3; s4_quarantine = $s4; s5_launch_blocked = $s5; s5b_cross_volume = $s5b; s6_restore_run_unchecked = $s6; s7_janitor = $s7; s8_ledger = $s8 }
+            definitions_public_key_xml = $pubXml
+            notes = @($notes)
+            elapsed_ms = $swTotal.ElapsedMilliseconds
+            tags = @{ measurements_do_not_prove_device_performance = $true; ban_disabled_by_construction = $true }
+          }
+          $report | ConvertTo-Json -Depth 10 | Out-File -FilePath guardian-thin-slice.json -Encoding utf8
+          Get-Content guardian-thin-slice.json -Raw | Write-Host
+          if ($verdict -ne 'pass') { throw "guardian thin slice verdict: $verdict" }
+
+      - name: Verify ledger chain independently (fresh read)
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ledgerPath = "$env:RUNNER_TEMP\guardian-thin-slice\guardian-receipts.jsonl"
+          function Get-Sha256Hex($bytes) {
+            $h = [System.Security.Cryptography.SHA256]::Create()
+            return (($h.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+          }
+          $chainOk = $true; $prevCheck = 'GENESIS'; $count = 0
+          if (-not (Test-Path $ledgerPath)) { $chainOk = $false }
+          else {
+            foreach ($line in (Get-Content $ledgerPath)) {
+              if ([string]::IsNullOrWhiteSpace($line)) { continue }
+              $count++
+              $j = $line | ConvertFrom-Json
+              $payload = "$prevCheck|$($j.seq)|$($j.ts)|$($j.type)|$($j.file)|$($j.detail)"
+              if ((Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($payload))) -ne $j.hash) { $chainOk = $false; break }
+              if ($j.prev_hash -ne $prevCheck) { $chainOk = $false; break }
+              $prevCheck = $j.hash
+            }
+          }
+          @{ check = 'ledger-chain-external'; chain_valid = $chainOk; event_count = $count } | ConvertTo-Json | Out-File -FilePath ledger-external-check.json -Encoding utf8
+          Get-Content ledger-external-check.json -Raw | Write-Host
+          if (-not $chainOk) { throw 'external ledger chain verification failed' }
+
+      - name: Publish thin-slice results to guardian-results
+        if: always()
+        shell: pwsh
+        run: |
+          $pubDir = "$env:RUNNER_TEMP\guardian-results"
+          New-Item -ItemType Directory -Force -Path $pubDir | Out-Null
+          foreach ($f in @('guardian-thin-slice.json', 'ledger-external-check.json')) {
+            if (Test-Path $f) { Move-Item $f "$pubDir\$f" -Force }
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin guardian-results
+          if (git rev-parse --verify origin/guardian-results 2>$null) {
+            git checkout guardian-results
+            git pull --rebase origin guardian-results
+          } else {
+            git checkout -B guardian-results
+          }
+          $toAdd = @()
+          foreach ($f in @('guardian-thin-slice.json', 'ledger-external-check.json')) {
+            if (Test-Path "$pubDir\$f") { Move-Item "$pubDir\$f" $f -Force; $toAdd += $f }
+          }
+          if ($toAdd.Count -eq 0) { Write-Host 'nothing to publish (no result files exist)'; exit 0 }
+          git add $toAdd
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "guardian thin slice v2 results run ${{ github.run_number }} (cycle 105)"
+            git push origin guardian-results
+            if ($LASTEXITCODE -ne 0) {
+              git pull --rebase origin guardian-results
+              git push origin guardian-results
+            }
+          }
+
+      - name: Upload thin slice results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guardian-thin-slice
+          path: |
+            guardian-thin-slice.json
+            ledger-external-check.json
+          retention-days: 30
+          if-no-files-found: warn

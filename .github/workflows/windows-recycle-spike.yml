@@ -1,0 +1,130 @@
+# Recycle-bin spike workflow — Track A Unit 3 (the Hand), council 62
+# condition 1 (kill/stay gate), cycle 123.
+# Purpose: prove on REAL Windows, before any `organize` execution code
+# exists, that the Recycle Bin mechanism the design names works in the
+# agent's own privilege context:
+#   S1 — delete one file to the real Recycle Bin via IFileOperation
+#        (FOF_ALLOWUNDO, no dialog, no UAC), verified gone from its
+#        path AND enumerable in the bin.
+#   S2 — restore the same file via the `undelete` verb, verified
+#        byte-identical (SHA-256).
+#   S3 — a 2 MB file vs a bin quota shrunk to 1 MB in HKCU (restored
+#        afterwards): the required outcome is a NAMED rejection — the
+#        file survives at its original path, nothing permanently
+#        deleted. If the quota shrink does not take effect, S3 records
+#        `inconclusive` (named cause `quota-change-not-effective`) and
+#        the merged verdict is `pass-caveat`; the design carries the
+#        agent-side size-vs-quota pre-check for that case.
+# Failure of S1 or S2, or a permanent delete in S3, = spike fails =
+# the recycle-bin design returns for rework (agent-owned trash
+# folder), no new council.
+#
+# Also carried here (cycle 123, council 62 condition 5): the
+# `organize.propose` unit tests run on real Windows — the second gate
+# for the propose build. A headless-runner failure is recorded as
+# such in the JSON, not silently treated as a design failure.
+#
+# Lessons reused (cycles 2-7, 119-121): permissions: contents: write
+# (else the push fails 403), actions/checkout present in the publish
+# step, if: always() on publish, each check continue-on-error so one
+# failure cannot hide the others.
+
+name: recycle-spike
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "crates/bimo-hand/**"
+      - ".github/workflows/windows-recycle-spike.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: write
+
+jobs:
+  spike:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable + MSVC target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build bimo-recycle-spike for Windows
+        run: cargo build --release --target x86_64-pc-windows-msvc -p bimo-hand --bin bimo-recycle-spike --locked
+
+      - name: Propose unit tests on Windows (council 62 cond. 5)
+        run: cargo test --target x86_64-pc-windows-msvc -p bimo-hand --locked --lib organize
+
+      - name: Check S1 — delete to the real Recycle Bin
+        continue-on-error: true
+        timeout-minutes: 3
+        run: .\target\x86_64-pc-windows-msvc\release\bimo-recycle-spike.exe --check delete
+
+      - name: Check S2 — restore from the Recycle Bin
+        continue-on-error: true
+        timeout-minutes: 3
+        run: .\target\x86_64-pc-windows-msvc\release\bimo-recycle-spike.exe --check restore
+
+      - name: Check S3 — oversized file vs shrunk bin quota
+        continue-on-error: true
+        timeout-minutes: 3
+        run: .\target\x86_64-pc-windows-msvc\release\bimo-recycle-spike.exe --check oversize
+
+      - name: Merge spike results
+        continue-on-error: true
+        run: .\target\x86_64-pc-windows-msvc\release\bimo-recycle-spike.exe --merge
+
+      - name: Verdict — fail the run unless pass or pass-caveat
+        shell: pwsh
+        run: |
+          $r = Get-Content recycle-spike-results.json -Raw | ConvertFrom-Json
+          Write-Host "recycle spike verdict: $($r.verdict)"
+          if ($r.verdict -notin @('pass', 'pass-caveat')) { throw "recycle spike FAILED: $($r.verdict)" }
+
+      - name: Publish spike results to spike-results branch
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "bimo-gate"
+          git config user.email "bimo-gate@local"
+          # The result files are untracked in the working tree, and the
+          # spike-results branch already tracks files of the same names:
+          # checking the branch out would abort ("would be overwritten").
+          # Move results aside first, check out, move them back.
+          mkdir -p /tmp/spike-publish
+          for f in recycle-delete.json recycle-restore.json recycle-oversize.json recycle-spike-results.json; do
+            [ -f "$f" ] && mv -f "$f" /tmp/spike-publish/
+          done
+          git fetch origin spike-results || true
+          if git rev-parse --verify origin/spike-results >/dev/null 2>&1; then
+            git checkout spike-results
+          else
+            git checkout -B spike-results
+          fi
+          mv -f /tmp/spike-publish/* . 2>/dev/null || true
+          git add -f recycle-delete.json recycle-restore.json recycle-oversize.json recycle-spike-results.json || true
+          if git diff --cached --quiet; then
+            echo "no spike results to commit"
+          else
+            git commit -m "recycle spike results $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push origin spike-results
+          fi
+
+      - name: Upload spike results + binary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recycle-spike
+          path: |
+            recycle-delete.json
+            recycle-restore.json
+            recycle-oversize.json
+            recycle-spike-results.json
+            target/x86_64-pc-windows-msvc/release/bimo-recycle-spike.exe
+          retention-days: 30

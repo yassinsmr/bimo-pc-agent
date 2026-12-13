@@ -1,0 +1,170 @@
+# Organize execute/revert self-test workflow — Track A Unit 3 (the
+# Hand), council 62 conditions 4 and 5 (executive evidence), cycle 124;
+# cycle 125: council 63 conditions 1–5 (real kill, orphan scan, VHD).
+# Purpose: prove on REAL Windows that `organize.execute` + `confirm` +
+# `cancel`/`revert` work end to end, from the frozen proposal to the
+# original paths, with the hash verified at every step:
+#   S1 — full round trip: propose (3 files, mixed volumes via a VHD
+#        drive) -> execute -> staged + hashes -> confirm -> finals +
+#        hashes -> revert -> originals + hashes.
+#   S2 — rejection: a `from` outside the allowlist is refused.
+#   S3 — stop mid-batch: execute stops after 1 of 3, the log says
+#        where it stopped, cancel reverts the one staged file.
+#   S4 — REAL kill mid cross-disk copy (council 63 cond 4): a child
+#        process runs `execute` on a 256 MB cross-disk file; the
+#        parent kills it the moment a partial staged file appears
+#        (or the moment the copy completes before the `done` line),
+#        then restart cleanup + revert must restore the source.
+#   S5 — collision at execution: a `to` appears after approval ->
+#        the whole command is refused before the first move.
+#   S6 — orphan staging scan (council 63 idea (a)): a staged file
+#        with no log line is reported; a logged staged file is not.
+# Cross-disk on the runner uses a VHD attached as drive V: by the
+# `Prepare cross-disk VHD` step (diskpart, best effort). `subst` is
+# DEAD as a mechanism — `fs::canonicalize` resolves the subst letter
+# back to the real C: path, so the copy path was never exercised
+# (cycle 124, run 2: cross_disk_bytes 0). If the VHD cannot be
+# attached, the cross-disk parts record `inconclusive` and the
+# verdict is `pass-caveat`, with the record stating plainly that
+# cross-disk proof is Linux-only. Unit tests for `organize` +
+# `revert` also run on Windows here (the cross-disk unit tests are
+# unix-gated; Windows cross-disk is proven by this self-test, not
+# by them).
+#
+# Results publish to the `hand-results` branch (same branch as the
+# hand self-test) + an artifact. Lessons reused (cycles 2-7, 119-123):
+# permissions: contents: write, actions/checkout in the publish step,
+# if: always() on publish, each check continue-on-error so one failure
+# cannot hide the others.
+
+name: organize-selftest
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "crates/bimo-hand/**"
+      - ".github/workflows/windows-organize.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: write
+
+jobs:
+  organize:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable + MSVC target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Prepare cross-disk VHD (best effort)
+        # Cycle 125: a real second volume for the cross-disk paths.
+        # diskpart creates a 1 GB expandable VHDX, attaches it and
+        # assigns drive V:. If this fails (policy, no admin, diskpart
+        # unavailable) the step MUST NOT fail the job — the self-test
+        # records cross-disk as inconclusive and the verdict drops to
+        # pass-caveat with an explicit Linux-only note.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          try {
+            $vhdx = Join-Path $env:RUNNER_TEMP "xdisk.vhdx"
+            $script = Join-Path $env:RUNNER_TEMP "xdisk-diskpart.txt"
+            @(
+              "create vdisk file=`"$vhdx`" maximum=1024 type=expandable",
+              "attach vdisk",
+              "create partition primary",
+              "format fs=ntfs quick label=xdisk",
+              "assign letter=V"
+            ) | Out-File -FilePath $script -Encoding ascii
+            diskpart /s $script | Out-String | Write-Host
+            if (Test-Path V:\) {
+              "BIMO_XDISK_DRIVE=V:" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              Write-Host "VHD attached as V:"
+            } else {
+              Write-Host "VHD attach did not produce V: — cross-disk will be inconclusive"
+            }
+          } catch {
+            Write-Host "VHD preparation failed (best effort, continuing): $($_.Exception.Message)"
+          }
+
+      - name: Build bimo-organize-selftest for Windows
+        run: cargo build --release --target x86_64-pc-windows-msvc -p bimo-hand --bin bimo-organize-selftest --locked
+
+      - name: Organize unit tests on Windows
+        run: cargo test --target x86_64-pc-windows-msvc -p bimo-hand --locked --lib organize
+
+      - name: Revert unit tests on Windows
+        run: cargo test --target x86_64-pc-windows-msvc -p bimo-hand --locked --lib revert
+
+      - name: Run organize self-test (S1-S6)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: .\target\x86_64-pc-windows-msvc\release\bimo-organize-selftest.exe --out organize-selftest.json
+
+      - name: Verdict — fail the run unless pass or pass-caveat
+        shell: pwsh
+        run: |
+          $r = Get-Content organize-selftest.json -Raw | ConvertFrom-Json
+          Write-Host "organize self-test verdict: $($r.verdict)"
+          if ($r.verdict -notin @('pass', 'pass-caveat')) { throw "organize self-test FAILED: $($r.verdict)" }
+
+      - name: Publish organize-selftest.json to hand-results
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path organize-selftest.json) {
+            New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\organize-results" | Out-Null
+            Move-Item organize-selftest.json "$env:RUNNER_TEMP\organize-results\organize-selftest.json" -Force
+            $jsonPath = "$env:RUNNER_TEMP\organize-results\organize-selftest.json"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin hand-results
+            git checkout hand-results
+            git pull --rebase origin hand-results
+            Move-Item $jsonPath organize-selftest.json -Force
+            git add organize-selftest.json
+            if (git diff --cached --quiet) {
+              Write-Host "no organize results to commit"
+            } else {
+              git commit -m "organize self-test results $(Get-Date -Format o)"
+              git push origin hand-results
+            }
+          } else {
+            Write-Host "no organize-selftest.json to publish"
+          }
+
+      - name: Upload organize self-test + binary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: organize-selftest
+          path: |
+            organize-selftest.json
+            target/x86_64-pc-windows-msvc/release/bimo-organize-selftest.exe
+          retention-days: 30
+
+      - name: Detach cross-disk VHD (best effort)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          try {
+            $vhdx = Join-Path $env:RUNNER_TEMP "xdisk.vhdx"
+            if (Test-Path $vhdx) {
+              $script = Join-Path $env:RUNNER_TEMP "xdisk-detach.txt"
+              @(
+                "select vdisk file=`"$vhdx`"",
+                "detach vdisk"
+              ) | Out-File -FilePath $script -Encoding ascii
+              diskpart /s $script | Out-String | Write-Host
+            }
+          } catch {
+            Write-Host "VHD detach failed (best effort, ignoring): $($_.Exception.Message)"
+          }

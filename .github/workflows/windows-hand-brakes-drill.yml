@@ -1,0 +1,120 @@
+# Windows Hand Brakes Drill (council 156 conditions 2-4, cycle 358).
+#
+# Third workflow, separate brakes_drill binary with execution disabled
+# structurally. Adoption gate PASSED cycle 359: 3 consecutive full
+# green T1-T8 runs on commit 1185879 (runs 48941246294,
+# 48941745750, 48942351200). Push trigger armed as a permanent
+# regression gate (council 156 condition 4, flaw-hunt rule 11w);
+# inconclusive (documented platform fault only) breaks the streak;
+# the negative control is included.
+#
+# Evidence rule: brakes-drill.json (raw measured values per T) is
+# uploaded with if: always(); the verdict gate below is EXTERNAL to
+# the binary — it re-reads the JSON and fails the run unless T1-T6
+# and T9 pass (T9: council 162 condition 3, pass required, not merely
+# not-failed), the negative-control case passes, and T7/T8 did not fail.
+# Council 162 condition 4: the grep guard below is SECONDARY — the
+# build-time guarantee is the const assertion in brakes_drill.rs
+# (EXEC_ENABLED=true fails compilation) plus the private exec flag.
+name: Windows Hand Brakes Drill
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/bimo-hand/**"
+      - ".github/workflows/windows-hand-brakes-drill.yml"
+
+permissions:
+  contents: read
+
+env:
+  MSI_SHA256: e3b0607a092ce2604fbdac027db2c94915995e8e568ebd226f8c5493c2f61a80
+  MSI_URL: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.msi
+
+jobs:
+  brakes-drill:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Structural-disable guard: the drill binary must contain no
+      # code path that enables execution (council 156 condition 2).
+      - name: Guard — drill binary cannot enable execution
+        shell: pwsh
+        run: |
+          $lines = Get-Content crates/bimo-hand/src/bin/brakes_drill.rs | Where-Object { $_ -notmatch '^\s*//' }
+          $src = $lines -join "`n"
+          if ($src -match '(?m)(^|\.)\s*exec_enabled\s*=\s*true') { throw "structural-disable FAIL: drill sets exec_enabled = true" }
+          if ($src -match 'EXEC_ENABLED\s*:\s*bool\s*=\s*true') { throw "structural-disable FAIL: EXEC_ENABLED is true" }
+          if ($src -notmatch 'const EXEC_ENABLED: bool = false') { throw "structural-disable FAIL: EXEC_ENABLED const missing" }
+          Write-Host "structural-disable guard: clean"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build bimo-hand (locked)
+        shell: pwsh
+        run: cargo build --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
+
+      - name: Test bimo-hand (locked)
+        shell: pwsh
+        run: cargo test --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
+
+      # T8 fixture: the same pinned MSI the thin slice uses, verified
+      # by sha256 before the drill touches it.
+      - name: Fetch pinned MSI fixture for T8
+        shell: pwsh
+        run: |
+          $msi = "$env:RUNNER_TEMP\brakes-fixture.msi"
+          curl.exe --fail --location --max-time 120 -o $msi $env:MSI_URL
+          if ($LASTEXITCODE -ne 0) { throw "MSI fixture download failed (curl exit $LASTEXITCODE)" }
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:MSI_SHA256.ToLower()) { throw "MSI fixture sha256 mismatch ($hash)" }
+          Write-Host "MSI fixture verified: $hash"
+
+      - name: Run brakes drill (full T1-T10)
+        shell: pwsh
+        run: |
+          .\target\x86_64-pc-windows-msvc\release\bimo-hand-brakes-drill.exe --full --msi "$env:RUNNER_TEMP\brakes-fixture.msi" --out brakes-drill.json
+          Write-Host "drill exit code: $LASTEXITCODE"
+
+      - name: Upload drill evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brakes-drill-evidence
+          path: brakes-drill.json
+          retention-days: 30
+          if-no-files-found: error
+
+      # External verdict gate: the binary cannot weaken this contract.
+      - name: Verdict gate — T1-T6+T9+T10 pass, negative control passes, T7/T8 not failed
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path brakes-drill.json)) { throw "verdict-gate: brakes-drill.json missing" }
+          $rep = Get-Content brakes-drill.json -Raw | ConvertFrom-Json
+          if ($rep.exec_enabled_structural -ne $false) { throw "verdict-gate: exec_enabled_structural is not false" }
+          foreach ($id in @("T1","T2","T3","T4","T5","T6","T9","T10")) {
+            $t = $rep.tests | Where-Object { $_.id -eq $id }
+            if ($null -eq $t) { throw "verdict-gate: $id missing" }
+            if ($t.status -ne "pass") { throw "verdict-gate: $id status is $($t.status), not pass" }
+          }
+          foreach ($id in @("T7","T8")) {
+            $t = $rep.tests | Where-Object { $_.id -eq $id }
+            if ($null -eq $t) { throw "verdict-gate: $id missing" }
+            if ($t.status -eq "fail") { throw "verdict-gate: $id failed (record-only must not fail)" }
+            Write-Host "$id status: $($t.status) (record-only; inconclusive breaks the adoption streak)"
+          }
+          $t2 = $rep.tests | Where-Object { $_.id -eq "T2" }
+          $neg = $t2.detail.adversarial_cases | Where-Object { $_.case -eq "negative_control_injected_survivor" }
+          if ($null -eq $neg -or $neg.status -ne "pass") { throw "verdict-gate: negative control missing or not pass" }
+          if ($rep.gate_t1_t6_pass -ne $true) { throw "verdict-gate: gate_t1_t6_pass is not true" }
+          if ($rep.gate_t1_t6_t9_pass -ne $true) { throw "verdict-gate: gate_t1_t6_t9_pass is not true" }
+          Write-Host "verdict gate: T1-T6+T9+T10 pass, negative control pass"

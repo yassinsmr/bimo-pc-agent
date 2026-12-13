@@ -1,0 +1,40 @@
+name: repair-coverage-cloud-run
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  repair-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout spike branch
+        uses: actions/checkout@v4
+      - name: Run repair-coverage controls (full, no resume)
+        run: |
+          LOG="$GITHUB_WORKSPACE/c275-repair-coverage-cloud.log"
+          CKPT="$GITHUB_WORKSPACE/c275-repair-coverage-cloud.checkpoint.json"
+          touch "$LOG"
+          set -o pipefail
+          set +e
+          REPAIR_LOG="$LOG" REPAIR_CHECKPOINT="$CKPT" \
+            bash scripts/repair-coverage-tests.sh 2>&1 | tee "$LOG"
+          SCRIPT_RC=${PIPESTATUS[0]}
+          set -e
+          echo "script exit: $SCRIPT_RC" | tee -a "$LOG"
+          exit "$SCRIPT_RC"
+      - name: Show verdict (always)
+        if: always()
+        run: |
+          LOG="$GITHUB_WORKSPACE/c275-repair-coverage-cloud.log"
+          grep -E '^repair-coverage controls:' "$LOG" || echo "VERDICT-LINE-MISSING"
+          echo "--- last 30 lines ---"
+          tail -n 30 "$LOG"
+      - name: Upload log + checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair-coverage-cloud-run
+          path: |
+            c275-repair-coverage-cloud.log
+            c275-repair-coverage-cloud.checkpoint.json
