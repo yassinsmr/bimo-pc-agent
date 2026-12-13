@@ -17,3 +17,9 @@ Backfilled from the dev log (cycle 100; values read from evidence/split-c100/*.j
 | 64 | fail | fail | handler-never-fired | 0 |  | GitHub Actions 1000000963 |
 | 65 | pass | pass |  | 1234 | 1602 | GitHub Actions 1000000964 |
 | 66 | pass | pass |  | 1076 | 1602 | GitHub Actions 1000000965 |
+
+FLAKE/RUN RULE 216-v1 (council 216, predeclared cycle 399; computable form council 218): every run counts; clean = verdict pass + 8.1 pass + precondition not msiserver-unknown; closure needs two consecutive clean runs on the exact same SHA (sha= column, checked by scripts/check-flake-rule.py); any fail/inconclusive/not-clean resets the count; ambient/msiserver precondition classifies, never converts a fail to a pass; a dispatch rerun needs its purpose recorded before launch; a pass after a fail starts the count at one; same failure signature (verdict|8.1|cancel_failure_kind) twice in one week requires investigation before any new hand change.
+
+| run | verdict | 8.1 | cancel_failure_kind | cancel_ms | return_code | runner | msiserver_pre | msiserver_after | rule | sha | date |
+|-----|---------|-----|----------------------|-----------|-------------|--------|---------------|-----------------|------|-----|------|
+| 67 | fail | fail | handler-never-fired | 0 |  | GitHub Actions 1000000967 | pre=msiserver-stopped | after=msiexec-present | rule=216-v1 | sha=aded6ed096ab262585fd9aeb65e539fc6086a291 | date=2026-12-13T23:33:58Z |
