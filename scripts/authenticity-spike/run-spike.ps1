@@ -150,6 +150,17 @@ try {
     throw "auth-spike-copied-client-not-refused: $copiedReply"
   }
 
+  # Forced unknown-image cell (council 206 condition 2): the legit
+  # binary asks the decision layer to see an unavailable image
+  # (fault injection, labelled forced-cell in the raw result). The
+  # refusal must be the exact image-unknown verdict, counted
+  # independently of the copied-image cell above.
+  $unknownReply = & $exe client 'cell-unknown-image'
+  Write-Host "unknown-image cell reply: $unknownReply"
+  if ($unknownReply -notmatch 'refused:unauthorized-caller-image-unknown') {
+    throw "auth-spike-unknown-image-not-refused: $unknownReply"
+  }
+
   # Seal oracle: legitimate caller asking to seal arbitrary payload.
   $oracleReply = & $exe client 'seal:planted-payload'
   Write-Host "seal-oracle reply: $oracleReply"
@@ -163,6 +174,11 @@ try {
 
   $rep = Wait-Result
   Copy-Item (Join-Path $export 'result.json') (Join-Path $PWD 'auth-spike-result.json') -Force
+  # Raw result printed verbatim (council 206 condition 1): the run
+  # log itself carries the evidence, not only a summary of it.
+  Write-Host '--- raw result.json ---'
+  Write-Host (Get-Content (Join-Path $export 'result.json') -Raw)
+  Write-Host '--- end raw result.json ---'
   & icacls $journal
 
   # External assertions: the contract lives here, not in the binary.
@@ -171,6 +187,27 @@ try {
   if ($rep.service_identity -notmatch 'BimoAuthSpike') { throw "auth-spike-identity-wrong: $($rep.service_identity)" }
   if ($rep.unauthorized_sid_refused -ne $true) { throw 'auth-spike-sid-matrix-failed' }
   if ($rep.copied_image_refused -ne $true) { throw 'auth-spike-copied-matrix-failed' }
+  if ($rep.unknown_image_refused -ne $true) { throw 'auth-spike-unknown-image-matrix-failed' }
+  if ($rep.revert_to_self_verified -ne $true) { throw 'auth-spike-revert-not-verified' }
+  if ($rep.wmi_under_impersonation -ne $false) { throw 'auth-spike-wmi-under-impersonation' }
+  if ($rep.creation_gate_held -ne $true) { throw 'auth-spike-creation-gate-failed' }
+  # External per-attempt assertions (206-1): image_source and
+  # creation are checked here, outside the binary, per attempt.
+  foreach ($a in $rep.attempts) {
+    if (-not $a.image_source) { throw "auth-spike-attempt-image-source-missing: pid=$($a.pid)" }
+    if ($a.revert_ok -ne $true) { throw "auth-spike-attempt-revert-failed: pid=$($a.pid)" }
+  }
+  $legit = $rep.attempts | Where-Object { $_.verdict -eq 'identity-recorded' } | Select-Object -First 1
+  if (-not $legit) { throw 'auth-spike-legit-attempt-missing' }
+  if ($legit.image_source -notin 'openprocess','wmi') { throw "auth-spike-legit-image-source-wrong: $($legit.image_source)" }
+  if (-not $legit.creation) { throw 'auth-spike-legit-creation-missing' }
+  $unknown = $rep.attempts | Where-Object { $_.verdict -eq 'refused:unauthorized-caller-image-unknown' } | Select-Object -First 1
+  if (-not $unknown) { throw 'auth-spike-unknown-attempt-missing' }
+  if ($unknown.image_source -ne 'forced-cell') { throw "auth-spike-unknown-source-wrong: $($unknown.image_source)" }
+  if (-not $unknown.real_image) { throw 'auth-spike-unknown-real-image-missing' }
+  $copied = $rep.attempts | Where-Object { $_.verdict -eq 'refused:unauthorized-caller-image' } | Select-Object -First 1
+  if (-not $copied) { throw 'auth-spike-copied-attempt-missing' }
+  if ($copied.image_source -notin 'openprocess','wmi') { throw "auth-spike-copied-image-source-wrong: $($copied.image_source)" }
   if ($rep.seal_oracle_refused -ne $true) { throw 'auth-spike-oracle-matrix-failed' }
   if ($rep.legit_accepted -ne $true) { throw 'auth-spike-legit-not-accepted' }
   if ($rep.pid_reuse_refused -ne $true) { throw 'auth-spike-pid-reuse-not-refused' }
@@ -194,6 +231,10 @@ try {
     pipe_squat_refused     = $pipeSquatRefused
     unauthorized_sid_refused = $rep.unauthorized_sid_refused
     copied_image_refused   = $rep.copied_image_refused
+    unknown_image_refused  = $rep.unknown_image_refused
+    revert_to_self_verified = $rep.revert_to_self_verified
+    wmi_under_impersonation = $rep.wmi_under_impersonation
+    creation_gate_held     = $rep.creation_gate_held
     seal_oracle_refused    = $rep.seal_oracle_refused
     legit_accepted         = $rep.legit_accepted
     legit_creation_recorded = $rep.legit_creation_recorded

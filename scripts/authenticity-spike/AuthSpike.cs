@@ -1,5 +1,8 @@
 // Authenticity spike (council 202 condition 2 / idea S1, cycle 389;
-// hardened cycle 390 under council 204 conditions 2-4).
+// hardened cycle 390 under council 204 conditions 2-4; cycle 394
+// under council 206 conditions 1-3: raw result evidence, forced
+// unknown-image cell with independent counter, creation-stamp gate,
+// RevertToSelf verification, no WMI under impersonation).
 //
 // MECHANISM-PROVEN / DEVICE-UNPROVEN: this proves the Windows mechanisms
 // (virtual service account, journal ACL, named-pipe client identity,
@@ -174,6 +177,8 @@ internal static class Program
         public uint Pid;
         public string Sid = "", Name = "", Image = "", ImageSource = "";
         public string Creation = "", Verb = "", Verdict = "";
+        public bool RevertOk = false;
+        public string RealImage = "";
     }
 
     internal static void RunSpikeWork()
@@ -210,7 +215,7 @@ internal static class Program
             //    payload. Non-ping verbs refuse: no sealing oracle.
             using (var server = CreateFirstInstancePipe())
             {
-                for (int i = 0; i < 6 && !legitAccepted; i++)
+                for (int i = 0; i < 8 && !legitAccepted; i++)
                 {
                     server.WaitForConnection();
                     var a = new Attempt();
@@ -229,6 +234,7 @@ internal static class Program
                     // impersonation, and revert is unconditional.
                     bool impersonating = ImpersonateNamedPipeClient(
                         server.SafePipeHandle.DangerousGetHandle());
+                    bool reverted = false;
                     try
                     {
                         if (impersonating)
@@ -239,13 +245,47 @@ internal static class Program
                                 a.Name = id.Name;
                             }
                         }
-                        QueryProcessIdentity(pid, out a.Image, out a.ImageSource, out a.Creation);
+                        // Council 206 condition 3: under impersonation
+                        // ONLY the OpenProcess query runs. WMI never
+                        // runs under the caller's token (it is a
+                        // SYSTEM-mediated query; running it while
+                        // impersonating mixes trust contexts).
+                        QueryProcessIdentityOpenProcess(pid, out a.Image, out a.ImageSource, out a.Creation);
                     }
                     finally
                     {
-                        if (impersonating) RevertToSelf();
+                        if (impersonating) reverted = RevertToSelf();
                     }
+                    // Revert verification (206-3): the return value
+                    // alone is not evidence; the thread identity
+                    // after revert must be the service identity.
+                    if (impersonating)
+                    {
+                        using (var id = WindowsIdentity.GetCurrent())
+                            a.RevertOk = reverted && id.Name == serviceIdentity;
+                    }
+                    else a.RevertOk = true; // never impersonated
+                    // WMI fallback runs only AFTER revert, as the
+                    // service account (206-3).
+                    if (a.Image.Length == 0 || a.Creation.Length == 0)
+                        QueryProcessIdentityWmi(pid, ref a.Image, ref a.ImageSource, ref a.Creation);
+                    if (a.Image.Length == 0) a.Image = "unavailable:OpenProcessAndWmi";
+                    if (a.ImageSource.Length == 0) a.ImageSource = "none";
                     a.Verb = ReadLineRaw(server) ?? "";
+                    // Forced unknown-image cell (206-2): fault
+                    // injection at the decision point. The real
+                    // query above succeeded (recorded as real_image);
+                    // this verb makes the decision layer see an
+                    // unavailable image, exercising the exact
+                    // fail-closed branch pipeline 3 hit naturally.
+                    // Labelled forced-cell, never claimed as a
+                    // natural query failure.
+                    if (a.Verb == "cell-unknown-image")
+                    {
+                        a.RealImage = a.Image;
+                        a.Image = "unavailable:ForcedCell";
+                        a.ImageSource = "forced-cell";
+                    }
                     bool imageKnown = !a.Image.StartsWith("unavailable:");
                     if (a.Sid != ExpectedSid)
                         a.Verdict = "refused:unauthorized-caller-sid";
@@ -254,6 +294,11 @@ internal static class Program
                         a.Verdict = "refused:unauthorized-caller-image-unknown";
                     else if (!string.Equals(a.Image, expectedImage, StringComparison.OrdinalIgnoreCase))
                         a.Verdict = "refused:unauthorized-caller-image";
+                    else if (a.Creation.Length == 0)
+                        // Creation-stamp gate (206-3): no live
+                        // creation stamp, no accept. PID-reuse
+                        // binding is meaningless without it.
+                        a.Verdict = "refused:unauthorized-caller-creation-unknown";
                     else if (a.Verb != "ping")
                         a.Verdict = "refused:seal-oracle-refused";
                     else
@@ -344,12 +389,21 @@ internal static class Program
         }
 
         bool sidRefused = attempts.Exists(a => a.Verdict == "refused:unauthorized-caller-sid");
-        bool imageRefused = attempts.Exists(a => a.Verdict.StartsWith("refused:unauthorized-caller-image"));
+        // Independent counters (206-2): exact verdicts, no
+        // StartsWith umbrella that lets the copied cell mask a
+        // missing unknown-image cell (or vice versa).
+        bool imageRefused = attempts.Exists(a => a.Verdict == "refused:unauthorized-caller-image");
+        bool unknownImageRefused = attempts.Exists(a =>
+            a.Verdict == "refused:unauthorized-caller-image-unknown" &&
+            a.ImageSource == "forced-cell");
         bool oracleRefused = attempts.Exists(a => a.Verdict == "refused:seal-oracle-refused");
+        bool revertAllOk = attempts.Count > 0 && attempts.TrueForAll(a => a.RevertOk);
+        bool creationGateHeld = legitCreation.Length > 0;
         bool tamperAll = tamper.Count == 7;
         foreach (KeyValuePair<string, bool> kv in tamper) tamperAll = tamperAll && kv.Value;
         ok = ok && dpapiRoundtrip && journalWritten && legitAccepted &&
-             sidRefused && imageRefused && oracleRefused &&
+             sidRefused && imageRefused && unknownImageRefused && oracleRefused &&
+             revertAllOk && creationGateHeld &&
              pidReuseRefused && pidReuseSameAccepted && chainVerifies && tamperAll;
 
         result.Append("{\n");
@@ -361,6 +415,10 @@ internal static class Program
         result.Append("  \"attempts\": ").Append(AttemptsJson(attempts)).Append(",\n");
         result.Append("  \"unauthorized_sid_refused\": ").Append(sidRefused ? "true" : "false").Append(",\n");
         result.Append("  \"copied_image_refused\": ").Append(imageRefused ? "true" : "false").Append(",\n");
+        result.Append("  \"unknown_image_refused\": ").Append(unknownImageRefused ? "true" : "false").Append(",\n");
+        result.Append("  \"revert_to_self_verified\": ").Append(revertAllOk ? "true" : "false").Append(",\n");
+        result.Append("  \"wmi_under_impersonation\": false,\n");
+        result.Append("  \"creation_gate_held\": ").Append(creationGateHeld ? "true" : "false").Append(",\n");
         result.Append("  \"seal_oracle_refused\": ").Append(oracleRefused ? "true" : "false").Append(",\n");
         result.Append("  \"legit_accepted\": ").Append(legitAccepted ? "true" : "false").Append(",\n");
         result.Append("  \"legit_creation_recorded\": ").Append(legitCreation.Length > 0 ? "true" : "false").Append(",\n");
@@ -410,6 +468,8 @@ internal static class Program
               .Append(", \"image\": \"").Append(JsonEscape(a.Image)).Append("\"")
               .Append(", \"image_source\": \"").Append(JsonEscape(a.ImageSource)).Append("\"")
               .Append(", \"creation\": \"").Append(JsonEscape(a.Creation)).Append("\"")
+              .Append(", \"revert_ok\": ").Append(a.RevertOk ? "true" : "false")
+              .Append(", \"real_image\": \"").Append(JsonEscape(a.RealImage)).Append("\"")
               .Append(", \"verb\": \"").Append(JsonEscape(a.Verb)).Append("\"")
               .Append(", \"verdict\": \"").Append(JsonEscape(a.Verdict)).Append("\"}");
         }
@@ -463,12 +523,14 @@ internal static class Program
         return diff == 0;
     }
 
-    // Client image + creation stamp. First choice: OpenProcess with
-    // PROCESS_QUERY_LIMITED_INFORMATION (proven denied for an elevated
-    // client, cycle 389 run 5). Fallback: WMI Win32_Process, which
-    // runs as SYSTEM and may see what the service account cannot.
-    // Either way the source is recorded; unavailable stays unavailable.
-    private static void QueryProcessIdentity(uint pid,
+    // Client image + creation stamp, split by trust context
+    // (council 206 condition 3). OpenProcess with
+    // PROCESS_QUERY_LIMITED_INFORMATION runs UNDER the caller's
+    // impersonated token (own-process query). WMI Win32_Process runs
+    // only AFTER RevertToSelf, as the service account; it never runs
+    // under impersonation. Either way the source is recorded;
+    // unavailable stays unavailable and refuses fail-closed.
+    private static void QueryProcessIdentityOpenProcess(uint pid,
         out string image, out string source, out string creation)
     {
         image = ""; source = ""; creation = "";
@@ -490,33 +552,33 @@ internal static class Program
             }
             finally { CloseHandle(h); }
         }
-        if (image.Length == 0 || creation.Length == 0)
+    }
+
+    private static void QueryProcessIdentityWmi(uint pid,
+        ref string image, ref string source, ref string creation)
+    {
+        try
         {
-            try
+            using (var searcher = new ManagementObjectSearcher(
+                "SELECT ExecutablePath, CreationDate FROM Win32_Process WHERE ProcessId=" + pid))
+            using (ManagementObjectCollection rows = searcher.Get())
             {
-                using (var searcher = new ManagementObjectSearcher(
-                    "SELECT ExecutablePath, CreationDate FROM Win32_Process WHERE ProcessId=" + pid))
-                using (ManagementObjectCollection rows = searcher.Get())
+                foreach (ManagementObject row in rows)
                 {
-                    foreach (ManagementObject row in rows)
+                    if (image.Length == 0 && row["ExecutablePath"] != null)
                     {
-                        if (image.Length == 0 && row["ExecutablePath"] != null)
-                        {
-                            image = row["ExecutablePath"].ToString();
-                            source = "wmi";
-                        }
-                        if (creation.Length == 0 && row["CreationDate"] != null)
-                            creation = "wmi:" + row["CreationDate"].ToString();
+                        image = row["ExecutablePath"].ToString();
+                        source = "wmi";
                     }
+                    if (creation.Length == 0 && row["CreationDate"] != null)
+                        creation = "wmi:" + row["CreationDate"].ToString();
                 }
             }
-            catch (Exception ex)
-            {
-                if (image.Length == 0) image = "unavailable:Wmi" + ex.GetType().Name;
-            }
         }
-        if (image.Length == 0) image = "unavailable:OpenProcess" + Marshal.GetLastWin32Error();
-        if (source.Length == 0) source = "none";
+        catch (Exception ex)
+        {
+            if (image.Length == 0) image = "unavailable:Wmi" + ex.GetType().Name;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

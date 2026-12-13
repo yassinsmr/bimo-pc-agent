@@ -15,9 +15,19 @@ the Legion remain the arrival gate (council 204 condition 5).
   refuses a copied binary elsewhere (matrix, cycle 390). The image is
   queried under the caller's own impersonated token (the virtual
   service account cannot OpenProcess an elevated client — CircleCI
-  pipeline 3, 2026-12-13), WMI fallback, source recorded per attempt;
-  an image the OS will not expose is refused fail-closed
-  (`unauthorized-caller-image-unknown`), never accepted. It does **not** distinguish
+  pipeline 3, 2026-12-13); the WMI fallback runs only after
+  `RevertToSelf`, as the service account, never under impersonation
+  (council 206 condition 3), and the revert itself is verified by
+  thread identity, not by return value alone. Source and creation
+  stamp are recorded per attempt and asserted externally from the
+  raw `result.json` (206 condition 1); an accept requires a live
+  non-empty creation stamp (206-3). An image the OS will not expose
+  is refused fail-closed (`unauthorized-caller-image-unknown`),
+  never accepted; that branch is exercised live by a forced
+  fault-injection cell (`cell-unknown-image`, source `forced-cell`,
+  real image recorded alongside), counted independently of the
+  copied-image cell (206 condition 2). The forced cell proves the
+  decision branch, not a natural query failure. It does **not** distinguish
   code injected into the legitimate process, a replaced binary at
   the same path, or a debugger-attached caller. Signer/hash binding
   and session binding are unproven and belong to the arrival design.
