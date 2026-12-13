@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "data_dir": "__DATA_DIR__",
+  "requested_by": "supervisor",
+  "ts": 1795953600,
+  "current_version": "2026-11-29.1",
+  "current_package_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "preview": {
+    "available": true,
+    "target_version": "2026-11-28.1",
+    "target_package_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "target_age_secs": 64800,
+    "target_stale": false,
+    "target_is_current": false,
+    "target_not_previous": false,
+    "target_signature": "unknown",
+    "files_to_rescan": 2,
+    "held_count": 1,
+    "isolated_count": 1,
+    "verdicts_would_change": 0,
+    "changed_paths": []
+  },
+  "shown": {
+    "target_version": "2026-11-28.1",
+    "target_package_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "target_age_secs": 64800,
+    "files_to_rescan": 2,
+    "verdicts_would_change": 0,
+    "target_stale": false,
+    "target_is_current": false,
+    "target_signature": "unknown"
+  },
+  "held_files": [
+    {
+      "path": "a.exe",
+      "sha256": "aa",
+      "known_bad_now": true
+    }
+  ],
+  "isolated_files": [
+    {
+      "path": "iso.dll",
+      "sha256": "cc",
+      "known_bad_now": false
+    }
+  ]
+}

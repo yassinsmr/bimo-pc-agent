@@ -9,6 +9,9 @@ members = [
     "apps/bimo-agent",
     "apps/eye-spike",
     "apps/eye-shot-spike",
+    "crates/bimo-hand",
+    "crates/bimo-dashboard",
+    "crates/bimo-watchdog",
 ]
 
 [workspace.package]

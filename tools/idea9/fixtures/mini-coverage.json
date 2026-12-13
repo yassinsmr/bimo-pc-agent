@@ -1,0 +1,66 @@
+{
+ "commit": "cccccccccccccccccccccccccccccccccccccccc",
+ "full": {
+  "modes": {
+   "corrupt": {
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "dirty": false,
+    "dirty_paths": [],
+    "dirty_paths_total": 0,
+    "keys_fp": "0123456789ab",
+    "passed": 23,
+    "total": 23,
+    "ts": "2026-01-01T00:00:00Z"
+   },
+   "delete": {
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "dirty": false,
+    "dirty_paths": [],
+    "dirty_paths_total": 0,
+    "keys_fp": "0123456789ab",
+    "passed": 23,
+    "total": 23,
+    "ts": "2026-01-01T00:00:00Z"
+   }
+  },
+  "passed": 46,
+  "total": 46
+ },
+ "matrix_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "matrix_version": 4,
+ "rotations": {
+  "0": {
+   "passed": 46,
+   "total": 46
+  },
+  "1": {
+   "passed": 46,
+   "total": 46
+  },
+  "2": {
+   "passed": 46,
+   "total": 46
+  },
+  "3": {
+   "passed": 46,
+   "total": 46
+  },
+  "4": {
+   "passed": 46,
+   "total": 46
+  },
+  "5": {
+   "passed": 46,
+   "total": 46
+  },
+  "6": {
+   "passed": 46,
+   "total": 46
+  },
+  "7": {
+   "passed": 46,
+   "total": 46
+  }
+ },
+ "updated_ts": "2026-01-01T00:00:00Z"
+}

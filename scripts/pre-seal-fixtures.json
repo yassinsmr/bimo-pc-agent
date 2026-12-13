@@ -1,0 +1,116 @@
+{
+  "fixtures": [
+    {
+      "build": {
+        "log": "absent",
+        "orphan": null
+      },
+      "expect": {
+        "evidence": "full",
+        "plain_exit": 0,
+        "reasons": [],
+        "strict_exit": 0,
+        "verdict": "pass"
+      },
+      "name": "clean",
+      "warnings": {
+        "must_contain": [],
+        "must_not_contain": [
+          "malformed fingerprint",
+          "non-string fingerprint"
+        ]
+      }
+    },
+    {
+      "build": {
+        "log": "directory",
+        "orphan": {
+          "decision": "keep",
+          "fingerprint": "matching",
+          "reason": "decided"
+        }
+      },
+      "expect": {
+        "evidence": "sidecar_only",
+        "plain_exit": 3,
+        "reasons": [
+          "sidecar_only"
+        ],
+        "strict_exit": 3,
+        "verdict": "fail"
+      },
+      "name": "sidecar-only",
+      "warnings": {
+        "must_contain": [
+          "sidecar-only evidence"
+        ],
+        "must_not_contain": [
+          "malformed fingerprint",
+          "non-string fingerprint"
+        ]
+      }
+    },
+    {
+      "build": {
+        "log": "absent",
+        "orphan": {
+          "decision": "keep",
+          "fingerprint": "zero",
+          "reason": "decided on other bytes"
+        }
+      },
+      "expect": {
+        "evidence": "full",
+        "plain_exit": 0,
+        "reasons": [
+          "mismatch"
+        ],
+        "strict_exit": 3,
+        "verdict": "fail"
+      },
+      "name": "mismatch",
+      "warnings": {
+        "must_contain": [
+          "was taken on fingerprint"
+        ],
+        "must_not_contain": [
+          "malformed fingerprint",
+          "non-string fingerprint"
+        ]
+      }
+    },
+    {
+      "build": {
+        "log": "absent",
+        "orphan": {
+          "decision": "keep",
+          "fingerprint": "malformed",
+          "reason": "decided on a corrupt fingerprint"
+        }
+      },
+      "expect": {
+        "evidence": "full",
+        "plain_exit": 0,
+        "reasons": [
+          "mismatch"
+        ],
+        "strict_exit": 3,
+        "verdict": "fail"
+      },
+      "name": "corrupt",
+      "warnings": {
+        "must_contain": [
+          "malformed fingerprint"
+        ],
+        "must_not_contain": [
+          "non-string fingerprint"
+        ]
+      }
+    }
+  ],
+  "orphan_bytes": "{\"version\":\"2026-11-28.1\",\"package_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+  "orphan_file": "manifest.target.json",
+  "orphan_ts": 1795953600,
+  "source": "Section 37 truth table (8 cells: guide x undecided x mismatch) + section 38 blind cells + council 88 condition 1 (a corrupt fingerprint is a mismatch, not blind). The expected values below are hand-written from that table; this file makes them machine-readable and single-source for pre-seal checks 3 and 5. It does NOT re-derive the section 30 rule itself: if the rule were wrong, this manifest and the Rust code would agree on the wrong answer together (council 89 blind spot, recorded here, not removed). The boot16e mirror remains the one independent derivation, and it covers the evidence half only. Cross-reference (council 90, Executor): boot16d in .github/workflows/windows-watchdog.yml hand-writes the same expectations in PowerShell (second copy, different fixture family); the corrupt cell has no cloud counterpart -- a corrupt-warning regression is caught by pre-seal only.",
+  "version": 1
+}

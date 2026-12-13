@@ -1,0 +1,9 @@
+{"ts": "2026-12-02T22:58:28+00:00", "target": "N18", "reason": "added as 20th target (council 103 condition 2): SEAL_FILES read-forge poison; exclusion was false", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "N25", "reason": "added as 21st target (council 103 condition 2): append-noop poison; exclusion was false", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "N77", "reason": "bite_proof added (council 103 condition 1): poisoned detail must show fallback>0; docstring premise corrected", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "case_span_exact", "reason": "span poison anchor by content search (council 103 idea A)", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "case_span_absent", "reason": "span poison anchor by content search (council 103 idea A)", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "case_span_broken", "reason": "span poison anchor by content search (council 103 idea A)", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "case_span_broken_mid", "reason": "span poison anchor by content search (council 103 idea A)", "cycle": 166}
+{"ts": "2026-12-02T22:58:28+00:00", "target": "case_span_corrupt", "reason": "span poison anchor by content search (council 103 idea A)", "cycle": 166}
+{"ts": "2026-12-03T11:28:37+00:00", "target": "N10b", "reason": "left the target set: matrix now covers it (expected delete set [10b, 49, 54, 68]); poison retained, stays a cross-check victim (council 104 condition 2)", "cycle": "cycle 168"}

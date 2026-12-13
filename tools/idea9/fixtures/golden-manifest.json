@@ -1,0 +1,36 @@
+{
+ "generated": "2026-12-12 cycle354",
+ "repo_commit": "b5e466553e77e973eec0a2e9162971175af03fea",
+ "mini": {
+  "history_lines": 3,
+  "history_chain_head": "470a099d9c35dcf7473b1d7260ab4e126701ef51dbac9e6d6a60997e1bd7bf9f",
+  "matrix_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ "real": {
+  "files": {
+   ".seal-matrix-history.jsonl": {
+    "sha256": "71675a69fcbf0122d0196a0e30b7d0398f674acda0af654c66e60c52f20881d1",
+    "bytes": 75207
+   },
+   ".seal-matrix-coverage.json": {
+    "sha256": "cb110159dbd8f15c89bf57c30a42f012b569ff0eba640dd27992995cb0e222fc",
+    "bytes": 12167
+   },
+   "seal-definition.json": {
+    "sha256": "3d749a5caa8daa44bd4c4f77bbbddd9d16ed0921052f4c7445fd37c5362a7eee",
+    "bytes": 7036
+   },
+   "no-delete-path-registry.json": {
+    "sha256": "d4fc93088559581f7b2877ec6fbd078e6d8d76345aebae7a002a4052e23d44f2",
+    "bytes": 160426
+   }
+  },
+  "history_lines": 217,
+  "history_chain_head": "2e6c4546928c90e24254127a4d3cf80367ee98477b71c6b5e6873c38560db7db",
+  "anchor": {
+   "lines": 217,
+   "chain_head": "2e6c4546928c90e24254127a4d3cf80367ee98477b71c6b5e6873c38560db7db",
+   "repo_commit": "b5e466553e77e973eec0a2e9162971175af03fea"
+  }
+ }
+}

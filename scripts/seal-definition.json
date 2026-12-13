@@ -1,0 +1,107 @@
+{
+ "seal": {
+  "local_only": {
+   "note": "Run locally only. No seal workflow references them; their verification is the local pre-seal run plus the negative/flipped tests. If a workflow ever references one of them, check 7 fails until this definition is updated by hand - and the update must name the new cloud evidence. A push touching only these files matches no trigger path below, so it fires neither seal workflow: the seal on such a push is two manual workflow_dispatch runs, recorded in the dev log.",
+   "scripts": [
+    "scripts/capture-test-output.sh",
+    "scripts/check-seal-definition.py",
+    "scripts/classify-registry.py",
+    "scripts/pre-seal-check.sh",
+    "scripts/pre-seal-fixtures.py",
+    "scripts/rehearsal/build-rehearsal.sh",
+    "scripts/rehearsal/run-rehearsal.sh",
+    "scripts/seal-deletion-matrix.py",
+    "scripts/test-seal-doctor.py",
+    "scripts/mutant-probe.py",
+    "scripts/no-delete-path-probe.py",
+    "scripts/assertion-fuzz.py",
+    "scripts/trace-suite.py",
+    "scripts/reverse-fuzz.py",
+    "scripts/probe-cross-tool-agreement.py",
+    "scripts/hollow-sample.py",
+    "scripts/complement-probe.py",
+    "scripts/check30-strict-tests.sh",
+    "scripts/repair-coverage-tests.sh",
+    "scripts/chain-order-regression.sh"
+   ]
+  },
+  "meaning": "Both seal workflows green on the final commit. A manual workflow_dispatch run counts; its run id is recorded in the dev log. The seal is a regression gate for the tree: it proves the tree still builds and the boot-scan contracts still pass on real Windows - it is not evidence about the local-only scripts above.",
+  "non_seal_workflows": [
+   {
+    "file": ".github/workflows/guardian-inheritance-spike.yml",
+    "reason": "Spike for the guardian inheritance experiment, not a seal workflow"
+   },
+   {
+    "file": ".github/workflows/guardian-thin-slice.yml",
+    "reason": "Thin-slice spike for the guardian unit, not a seal workflow"
+   },
+   {
+    "file": ".github/workflows/windows-hand-thin-slice-run.yml",
+    "reason": "Thin-slice run for the hand unit, not a seal workflow"
+   },
+   {
+    "file": ".github/workflows/windows-hand.yml",
+    "reason": "Hand unit workflow, not a seal workflow"
+   },
+   {
+    "file": ".github/workflows/windows-organize.yml",
+    "reason": "Organize self-test, not a seal workflow"
+   },
+   {
+    "file": ".github/workflows/windows-recycle-spike.yml",
+    "reason": "Recycle spike, not a seal workflow"
+   },
+   {
+    "file": ".github/workflows/repair-coverage-cloud-run.yml",
+    "reason": "Spike transport for the §70 cloud repair-coverage run, not a seal workflow"
+   }
+  ],
+  "workflows": [
+   {
+    "file": ".github/workflows/arrival-dry-run.yml",
+    "scripts_referenced": [
+     "scripts/arrival-checklist.ps1",
+     "scripts/run-arrival-checklist.ps1",
+     "scripts/seed-guardian-data.ps1",
+     "scripts/test-arrival-transcript.ps1"
+    ],
+    "trigger_branches": [
+     "main"
+    ],
+    "trigger_paths": [
+     ".github/workflows/arrival-dry-run.yml",
+     "crates/bimo-dashboard/**",
+     "crates/bimo-watchdog/**",
+     "scripts/arrival-checklist.ps1",
+     "scripts/run-arrival-checklist.ps1",
+     "scripts/seed-guardian-data.ps1",
+     "scripts/test-arrival-transcript.ps1"
+    ]
+   },
+   {
+    "file": ".github/workflows/windows-watchdog.yml",
+    "scripts_referenced": [
+     "scripts/rehearsal/build-rehearsal.ps1",
+     "scripts/rehearsal/match-real.ps1",
+     "scripts/rehearsal/match-real.sh",
+     "scripts/rehearsal/run-rehearsal.ps1"
+    ],
+    "trigger_branches": [
+     "main"
+    ],
+    "trigger_paths": [
+     ".github/workflows/windows-watchdog.yml",
+     "Cargo.lock",
+     "Cargo.toml",
+     "crates/bimo-watchdog/**",
+     "scripts/rehearsal/build-rehearsal.ps1",
+     "scripts/rehearsal/match-real.ps1",
+     "scripts/rehearsal/match-real.sh",
+     "scripts/rehearsal/run-rehearsal.ps1"
+    ]
+   }
+  ]
+ },
+ "source": "Council 90 idea C (cycle 151 survivor, queued for cycle 152): a machine-readable seal definition, checked by pre-seal-check.sh, so no unit can again be adopted on a condition the seal never executes. It pins the council 90 finding: no workflow invokes pre-seal-check.sh, no cloud step asserts a corrupt-fingerprint warning, and a push touching only scripts/pre-seal-* matches no on.push.paths entry. 'Referenced' means executed or presence-checked (boot18 Test-Paths match-real.sh without executing it) - the check derives the same set by regex, so a script mentioned only in a comment would also be listed; that is a deliberate fail-loud property, not a precision claim. Known limit (recorded, not removed): check 7 pins the definition against the workflow files - it cannot judge whether the definition lists enough, except through the workflow inventory below (council 91, idea A): every .github/workflows/*.yml file must be a declared seal workflow or a listed non-seal workflow, so a third seal workflow added later fails pre-seal loudly instead of silently understating the seal. Council 91 rework (verdict: reject/rework on the unit as built): the trigger-coverage invariant - every referenced script must match at least one trigger path of its seal workflow; the watchdog's on.push.paths gained build-rehearsal.ps1 and run-rehearsal.ps1, which were executed but trigger-uncovered (a push touching only either fired no seal workflow while check 7 passed). Builder's correction during cycle 152: the first draft of the check derived only 6 scripts because its regex character class missed backslash-separated paths - the watchdog really references 4 scripts (build/run-rehearsal.ps1 were invisible to the first derivation). The fixed derivation is cross-checked against check 6, which counts 7 .ps1 files; check 7 adds match-real.sh for 8. Section 43 (cycle 153, council 91 condition 5): the referenced-script set is now derived twice - by regex and by a tokeniser with no regex at all - and the two derivations must agree; pre-seal check 6 consumes the tokenised derivation, so no second copy of the regex remains in the gate. The driver itself is now pinned as a local-only script: it is referenced by no seal workflow and matches no trigger path. Section 43 rework (cycle 153, council 92 verdict (ج) on the unit as built): both derivations canonicalise to the lowercase on-disk path (a capitalised reference agrees with the lowercase declaration); the tokeniser strips trailing sentence punctuation; the regex charset is expanded to the agreed filename set (+ $ % @ ~ ! # ^); unknown-extension mentions fail loudly (idea A); every script file under scripts/ must be declared referenced or local-only (the two rehearsal .sh mirrors are classified local-only here). Section 44 (cycle 154, council 92 idea B): seal-doctor --suggest-fix mode in the driver (suggests only, never applies) + scripts/test-seal-doctor.py pinning the negative shapes N0/N1/N3/N10b/N11/N15/N16/N17/N19/N20/N21/N22/N23/N24 and the check-6/check-8 fragments N18/N25 as permanent fixtures, run by pre-seal check 9; the test runner itself is local-only here.",
+ "version": 1
+}

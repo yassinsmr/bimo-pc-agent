@@ -1,0 +1,575 @@
+{"ts": "2026-12-02T22:28:24+00:00", "target": "N10b", "verdict": "BITES", "poison": "set_wf_text neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:25+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:25+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:25+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:26+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:26+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:27+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:28+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:28+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_corrupt_text", "verdict": "", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": false, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_delete", "verdict": "", "poison": "alpha gains a continuation line", "secs": 0, "pass": false, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_exact", "verdict": "", "poison": "alpha gains a continuation line", "secs": 0, "pass": false, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:28:29+00:00", "target": "case_span_swap", "verdict": "", "poison": "alpha gains a continuation line", "secs": 0, "pass": false, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:45+00:00", "target": "N10b", "verdict": "BITES", "poison": "set_wf_text neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:46+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:46+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:46+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:47+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:47+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:48+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:49+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:49+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T22:29:50+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:27+00:00", "target": "N10b", "verdict": "BITES", "poison": "set_wf_text neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:28+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:28+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:28+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:29+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:29+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:30+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:30+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:30+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:31+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:02:32+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-02T23:17:15+00:00", "target": "N10b", "verdict": "BITES", "poison": "set_wf_text neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-02T23:17:16+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-02T23:17:16+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T00:04:00+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T00:04:01+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T00:04:02+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T01:26:21+00:00", "target": "N10b", "verdict": "BITES", "poison": "set_wf_text neutralised", "secs": 4, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:25+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 4, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:27+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 2, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:28+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:30+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 2, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:32+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 2, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:34+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 2, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:38+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 4, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:38+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:42+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 4, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:44+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 3, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 2, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:46+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:47+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T01:26:47+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T02:39:43+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-03T02:39:44+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-03T02:39:44+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-03T10:42:49+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-03T10:42:50+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-03T10:42:50+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-03T11:59:07+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:07+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:07+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:08+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:08+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:09+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:09+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:09+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:10+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T11:59:11+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T12:15:22+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-03T12:15:22+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-03T12:15:22+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-03T12:57:37+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-03T12:57:37+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-03T12:57:37+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-03T13:20:13+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:14+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:14+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:14+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:15+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:15+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:16+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:16+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:17+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:17+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T13:20:18+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:05+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:06+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:06+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:06+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:07+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:07+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:08+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:08+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:09+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:09+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T15:38:10+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:27+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:28+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:28+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:28+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:29+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:29+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:30+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:30+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:31+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:31+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T16:57:32+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T17:44:38+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-03T17:44:38+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-03T17:55:18+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T17:55:18+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T17:55:18+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T17:55:52+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T17:55:53+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T17:55:53+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T17:57:09+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-03T17:57:09+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-03T17:57:09+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-03T17:57:43+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-03T17:57:44+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-03T17:57:44+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-03T17:58:17+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-03T17:58:17+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-03T17:58:17+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-03T17:58:50+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-03T17:58:50+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-03T17:58:50+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-03T17:59:23+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-03T17:59:23+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-03T18:15:35+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T18:15:35+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T18:15:35+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-03T18:46:36+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:37+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:37+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:37+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:38+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:38+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:39+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:39+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:40+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:40+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T18:46:41+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:13+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 2, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:14+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:14+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:15+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:16+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:17+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:18+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:18+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:19+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:20+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T20:22:21+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:04:39+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T21:04:40+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T21:04:40+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-03T21:06:55+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:55+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:56+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:56+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:57+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:58+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:59+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:06:59+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:00+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-03T21:07:01+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:34+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:34+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:35+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:35+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:35+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:36+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:37+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:37+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:37+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:13:38+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T00:29:55+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-04T00:29:55+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-04T00:29:56+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-04T02:55:20+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:21+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:21+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:21+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:22+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:22+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:23+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:23+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:24+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:24+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T02:55:25+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T03:38:29+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-04T03:38:30+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-04T03:38:30+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-04T12:37:38+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:38+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:39+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:39+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:39+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:40+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:41+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:41+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:41+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:37:42+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T12:55:58+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-04T12:55:58+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-04T12:55:58+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-04T14:54:40+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-04T14:54:40+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-04T14:54:40+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-04T16:38:27+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-04T16:38:27+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-04T22:45:12+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:12+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:12+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:13+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:13+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:14+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:14+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:14+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:15+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T22:45:16+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-04T23:03:34+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-04T23:03:35+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-04T23:03:35+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-04T23:35:35+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-04T23:35:35+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-04T23:35:36+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-05T00:41:35+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-05T00:41:35+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-05T00:41:36+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-05T01:41:09+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-05T01:41:09+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-05T01:41:09+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-05T06:57:54+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:54+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:54+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:55+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:55+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:56+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:57+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:57+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:57+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T06:57:58+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T07:30:41+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-05T07:30:41+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-05T07:30:41+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-05T08:45:38+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-05T08:45:38+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-05T08:45:38+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-05T12:37:50+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:51+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:51+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:51+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:52+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:52+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:53+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:53+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:54+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:54+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:37:55+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T12:56:32+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-05T12:56:32+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-05T14:51:37+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-05T14:51:38+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-05T14:51:38+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-05T15:22:39+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-05T15:22:40+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-05T15:22:40+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-05T16:48:31+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-05T16:48:31+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-05T16:48:33+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-05T18:49:26+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:26+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:27+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:27+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:27+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:28+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:29+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:29+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:29+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:30+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:31+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T18:49:31+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T19:06:41+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-05T19:06:41+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-05T19:06:41+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-05T22:44:20+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:20+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:20+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:21+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:21+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:21+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:22+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:22+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:23+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T22:44:24+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-05T23:32:41+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-05T23:32:41+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-05T23:32:41+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-06T03:01:37+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:37+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:37+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:38+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:38+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:39+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:39+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:39+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:40+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T03:01:41+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T05:33:36+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-06T05:33:36+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-06T05:33:36+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 5}
+{"ts": "2026-12-06T14:42:58+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:42:58+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:42:58+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:42:59+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:42:59+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:42:59+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:00+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:00+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:01+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T14:43:02+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-06T17:37:56+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-06T17:37:56+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "auto", "rotation": 6}
+{"ts": "2026-12-06T18:03:43+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-06T18:03:44+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-06T18:03:44+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "auto", "rotation": 0}
+{"ts": "2026-12-07T02:38:12+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:12+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:12+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:13+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:13+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:13+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:14+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:14+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:15+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T02:38:16+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T04:47:27+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-07T04:47:28+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-07T04:47:28+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 1}
+{"ts": "2026-12-07T13:02:33+00:00", "target": "N16", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:34+00:00", "target": "N17", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:34+00:00", "target": "N18", "verdict": "BITES", "poison": "SEAL_FILES content read forged (match-real.sh removed) - dependency negation", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:34+00:00", "target": "N19", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:35+00:00", "target": "N20", "verdict": "BITES", "poison": "build-rehearsal.ps1 deleted from the fresh tree", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:35+00:00", "target": "N21", "verdict": "BITES", "poison": "declare_script neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:36+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:36+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:37+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:37+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_corrupt_text", "verdict": "BITES", "poison": "twin-a resolves to twin-b's span (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_delete", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_exact", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_registered", "verdict": "BITES", "poison": "phantom case defined in the file (dependency negation)", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T13:02:38+00:00", "target": "case_span_swap", "verdict": "BITES", "poison": "alpha gains a continuation line", "secs": 0, "pass": true, "mode": "full", "rotation": null}
+{"ts": "2026-12-07T16:34:27+00:00", "target": "N22", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-07T16:34:27+00:00", "target": "N25", "verdict": "BITES", "poison": "append_wf_line neutralised", "secs": 0, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-07T16:34:28+00:00", "target": "N26", "verdict": "BITES", "poison": "arrival workflow deletion neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 2}
+{"ts": "2026-12-10T11:34:16+00:00", "target": "N40", "verdict": "BITES", "poison": "\"{not json\" write neutralised", "secs": 1, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-10T11:34:16+00:00", "target": "N77", "verdict": "BITES", "poison": "fallback tree: N29 mutation + key-deleted driver (two-edit exception, see docstring)", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-10T11:34:16+00:00", "target": "case_span_absent", "verdict": "BITES", "poison": "delta added as a real key", "secs": 0, "pass": true, "mode": "auto", "rotation": 3}
+{"ts": "2026-12-10T15:37:37+00:00", "target": "case_span_broken", "verdict": "BITES", "poison": "beta collapsed to one line", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-10T15:37:37+00:00", "target": "case_span_broken_mid", "verdict": "BITES", "poison": "beta's middle line gains its close", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}
+{"ts": "2026-12-10T15:37:37+00:00", "target": "case_span_corrupt", "verdict": "BITES", "poison": "\"no such needle\" added to gamma", "secs": 0, "pass": true, "mode": "auto", "rotation": 4}

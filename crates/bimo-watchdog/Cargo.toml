@@ -1,0 +1,60 @@
+[package]
+name = "bimo-watchdog"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "BIMO watchdog: the independent supervisor that watches the main agent (heartbeat, restart with cap, canary, dead-man switch) — Unit 4 watchdog, cycle 119"
+
+[lib]
+name = "bimo_watchdog"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bimo-watchdog"
+path = "src/bin/bimo-watchdog.rs"
+
+[[bin]]
+name = "watchdog-dummy-agent"
+path = "src/bin/dummy-agent.rs"
+
+[[bin]]
+name = "watchdog-canary-check"
+path = "src/bin/canary-check.rs"
+
+[[bin]]
+name = "watchdog-session-spike"
+path = "src/bin/session-spike.rs"
+
+[[bin]]
+name = "watchdog-hb-lock-spike"
+path = "src/bin/hb-lock-spike.rs"
+
+[[bin]]
+name = "rollback-execute"
+path = "src/bin/rollback-execute.rs"
+
+[[bin]]
+name = "recheck-consume"
+path = "src/bin/recheck-consume.rs"
+
+[[bin]]
+name = "boot-scan"
+path = "src/bin/boot-scan.rs"
+
+[dependencies]
+bimo-dashboard = { path = "../bimo-dashboard" }
+fs2 = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_System_Threading",
+  "Win32_Security",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_SystemInformation",
+  "Win32_Storage_FileSystem",
+] }

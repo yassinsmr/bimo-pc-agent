@@ -1,0 +1,394 @@
+{
+  "matrix_version": 4,
+  "matrix_hash": "94043fc7dba8cd6f0b26e979cbabfa739e7de383dbdaa8c59c3e4e0d89c8a492",
+  "updated_ts": "2026-12-10T16:05:06Z",
+  "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+  "full": {
+    "passed": 46,
+    "total": 46,
+    "modes": {
+      "delete": {
+        "passed": 23,
+        "total": 23,
+        "ts": "2026-12-10T16:05:06Z",
+        "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+        "dirty": true,
+        "keys_fp": "4e031f276840",
+        "dirty_paths": [
+          ".gitignore",
+          "scripts/classify-registry.py",
+          "scripts/no-delete-path-probe.py",
+          "scripts/no-delete-path-registry.json",
+          "scripts/pre-seal-check.sh",
+          "scripts/seal-definition.json",
+          "scripts/seal-deletion-matrix.py"
+        ],
+        "dirty_paths_total": 7
+      },
+      "corrupt": {
+        "passed": 23,
+        "total": 23,
+        "ts": "2026-12-10T16:05:06Z",
+        "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+        "dirty": true,
+        "keys_fp": "4e031f276840",
+        "dirty_paths": [
+          ".gitignore",
+          "scripts/classify-registry.py",
+          "scripts/no-delete-path-probe.py",
+          "scripts/no-delete-path-registry.json",
+          "scripts/pre-seal-check.sh",
+          "scripts/seal-definition.json",
+          "scripts/seal-deletion-matrix.py"
+        ],
+        "dirty_paths_total": 7
+      }
+    }
+  },
+  "rotations": {
+    "0": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "1": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "2": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "3": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "4": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "5": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "6": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    },
+    "7": {
+      "mode": "full",
+      "passed": 46,
+      "total": 46,
+      "modes": {
+        "delete": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        },
+        "corrupt": {
+          "passed": 23,
+          "total": 23,
+          "ts": "2026-12-10T16:05:06Z",
+          "commit": "a98665e63a2a8e18a19dcf91ff309b2b0e05ee38",
+          "dirty": true,
+          "keys_fp": "4e031f276840",
+          "dirty_paths": [
+            ".gitignore",
+            "scripts/classify-registry.py",
+            "scripts/no-delete-path-probe.py",
+            "scripts/no-delete-path-registry.json",
+            "scripts/pre-seal-check.sh",
+            "scripts/seal-definition.json",
+            "scripts/seal-deletion-matrix.py"
+          ],
+          "dirty_paths_total": 7
+        }
+      }
+    }
+  }
+}

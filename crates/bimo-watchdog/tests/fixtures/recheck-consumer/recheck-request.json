@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "target_version": "2026-11-28.1",
+  "target_package_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "target_fingerprint": "26b29e98c43b4fde5976dff42c9c0277fd3dca66e25b917980b83355271f040d",
+  "ts": 1795953600,
+  "created_at": 1795953600,
+  "requested_by": "supervisor",
+  "files": [
+    {
+      "path": "files/a.bin",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "was_known_bad": true
+    },
+    {
+      "path": "files/b.bin",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "was_known_bad": false
+    },
+    {
+      "path": "files/gone.bin",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "was_known_bad": true
+    }
+  ]
+}

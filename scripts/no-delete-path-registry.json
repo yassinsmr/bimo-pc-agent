@@ -1,0 +1,3716 @@
+{
+ "probe": "no-delete-path-probe (council 133 idea 13)",
+ "root_note": "paths relative to the scanned tree root",
+ "sites": [
+  {
+   "key": ".github/workflows/windows-watchdog.yml|ps.Remove-Item|19fd2df25b2509a5|0",
+   "file": ".github/workflows/windows-watchdog.yml",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "19fd2df25b2509a5",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item $canaryPath -Force"
+  },
+  {
+   "key": ".github/workflows/windows-watchdog.yml|ps.Remove-Item|a5bd729d036fb6c3|0",
+   "file": ".github/workflows/windows-watchdog.yml",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "a5bd729d036fb6c3",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item -Recurse -Force $trapDir"
+  },
+  {
+   "key": ".github/workflows/windows-watchdog.yml|ps.Remove-Item|b57b60c75d3cde41|0",
+   "file": ".github/workflows/windows-watchdog.yml",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "b57b60c75d3cde41",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item -Recurse -Force \"$root\\boot17d\\recheck.log.jsonl\""
+  },
+  {
+   "key": ".github/workflows/windows-watchdog.yml|ps.Remove-Item|d8d17792a231700c|0",
+   "file": ".github/workflows/windows-watchdog.yml",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "d8d17792a231700c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item -Recurse -Force \"$root\\boot17\\recheck.log.jsonl\""
+  },
+  {
+   "key": ".github/workflows/windows-watchdog.yml|shell.rm|36f5d050ca0f153e|0",
+   "file": ".github/workflows/windows-watchdog.yml",
+   "pattern": "shell.rm",
+   "line_hash": "36f5d050ca0f153e",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "git rm -r --cached . -q 2>$null"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|0",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|1",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|2",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|3",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|4",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|5",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/counters.rs|rust.remove_dir_all|1e39e6f6388c0fd8|6",
+   "file": "crates/bimo-dashboard/src/counters.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/display.rs|rust.remove_dir_all|1e39e6f6388c0fd8|0",
+   "file": "crates/bimo-dashboard/src/display.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|0",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|1",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|10",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 10,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|11",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 11,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|12",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 12,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|13",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 13,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|2",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|3",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|4",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|5",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|6",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|7",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|8",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 8,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/manifest.rs|rust.remove_dir_all|1e39e6f6388c0fd8|9",
+   "file": "crates/bimo-dashboard/src/manifest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 9,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|0",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|1",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|10",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 10,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|2",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|3",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|4",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|5",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|6",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|7",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|8",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 8,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/show.rs|rust.remove_dir_all|1e39e6f6388c0fd8|9",
+   "file": "crates/bimo-dashboard/src/show.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 9,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/tamper.rs|rust.remove_dir_all|1e39e6f6388c0fd8|0",
+   "file": "crates/bimo-dashboard/src/tamper.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/watermark.rs|rust.remove_dir_all|1e39e6f6388c0fd8|0",
+   "file": "crates/bimo-dashboard/src/watermark.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-dashboard/src/watermark.rs|rust.remove_dir_all|1e39e6f6388c0fd8|1",
+   "file": "crates/bimo-dashboard/src/watermark.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1e39e6f6388c0fd8",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(&dir).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|12319d04c1b2149a|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "12319d04c1b2149a",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&data_dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|1f6b2bb2ae99ac6b|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1f6b2bb2ae99ac6b",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&pics_link);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|1f6b2bb2ae99ac6b|1",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1f6b2bb2ae99ac6b",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&pics_link);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|32b263465a7c3918|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "32b263465a7c3918",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&outside);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|32b263465a7c3918|1",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "32b263465a7c3918",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&outside);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|1",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|2",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|3",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|4",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|5",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9cba6a2f54046978|6",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|9f006f23baf54680|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9f006f23baf54680",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&shm);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_dir_all|ade9310508380fe3|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "ade9310508380fe3",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&canon);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_file|2373dfb7b59d729b|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "2373dfb7b59d729b",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&state_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/organize_selftest.rs|rust.remove_file|4032fd7d7ca4961b|0",
+   "file": "crates/bimo-hand/src/bin/organize_selftest.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "4032fd7d7ca4961b",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&spec_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/recycle_spike.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/bin/recycle_spike.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/recycle_spike.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/bin/recycle_spike.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/recycle_spike.rs|rust.remove_file|5ebbfa3243da7109|0",
+   "file": "crates/bimo-hand/src/bin/recycle_spike.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ebbfa3243da7109",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/recycle_spike.rs|rust.remove_file|5ebbfa3243da7109|1",
+   "file": "crates/bimo-hand/src/bin/recycle_spike.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ebbfa3243da7109",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/recycle_spike.rs|rust.remove_file|5ebbfa3243da7109|2",
+   "file": "crates/bimo-hand/src/bin/recycle_spike.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ebbfa3243da7109",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/recycle_spike.rs|rust.remove_file|5ebbfa3243da7109|3",
+   "file": "crates/bimo-hand/src/bin/recycle_spike.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ebbfa3243da7109",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_dir_all|d032546920bc9d6c|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "d032546920bc9d6c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_dir_all(&base);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_dir_all|d65f5c1ee149aca0|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "d65f5c1ee149aca0",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = std::fs::remove_dir_all(target_dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|079bb492be77d25f|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "079bb492be77d25f",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&stop_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|079bb492be77d25f|1",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "079bb492be77d25f",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&stop_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|079bb492be77d25f|2",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "079bb492be77d25f",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&stop_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|079bb492be77d25f|3",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "079bb492be77d25f",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&stop_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|3a6144fe9c4f452d|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "3a6144fe9c4f452d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(&uninstaller);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|4cb97353aac7cd77|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "4cb97353aac7cd77",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = std::fs::remove_file(&dst);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|1",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|2",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|3",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|4",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|5",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|5ce37f427b419b85|6",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5ce37f427b419b85",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.stopped\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|8521dd93ddbb0207|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "8521dd93ddbb0207",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(exec_result_path(data_dir, PROBE_ID));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|8521dd93ddbb0207|1",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "8521dd93ddbb0207",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(exec_result_path(data_dir, PROBE_ID));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|8d989e29a59041ea|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "8d989e29a59041ea",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = fs::remove_file(ctx.data_dir.join(\"hand.pause-heartbeat\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|9be40622d253aef0|0",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "9be40622d253aef0",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = std::fs::remove_file(&trigger_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/self_test.rs|rust.remove_file|9be40622d253aef0|1",
+   "file": "crates/bimo-hand/src/bin/self_test.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "9be40622d253aef0",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "self-test/spike binary removing only its own test files and dirs.",
+   "example_line": "let _ = std::fs::remove_file(&trigger_path);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_dir_all|1d1b6c905f12b245|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "1d1b6c905f12b245",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(dir.join(\"hand.stop\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_dir_all|8a59b7be76b7496d|3",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_dir_all|8a59b7be76b7496d|4",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_file|6d873199e10e9e78|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "6d873199e10e9e78",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the supervisor's own ping/trigger/command files in the data dir.",
+   "example_line": "let _ = fs::remove_file(data_dir.join(\"hand.ping\"));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_file|8d4b3b9419bd8fa6|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "8d4b3b9419bd8fa6",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the supervisor's own ping/trigger/command files in the data dir.",
+   "example_line": "let _ = fs::remove_file(data_dir.join(bimo_hand::control::CURRENT_COMMAND_FILE));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_file|a7e3caeec558468a|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "a7e3caeec558468a",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the supervisor's own ping/trigger/command files in the data dir.",
+   "example_line": "let _ = fs::remove_file(p);"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_file|cef4cf9066f60a1a|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "cef4cf9066f60a1a",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_file(dir.join(\"hand.stop\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_file|f80a2acf0fc5b25d|0",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f80a2acf0fc5b25d",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the supervisor's own ping/trigger/command files in the data dir.",
+   "example_line": "let _ = fs::remove_file(action_trigger_path(data_dir, &req.id));"
+  },
+  {
+   "key": "crates/bimo-hand/src/bin/supervisor.rs|rust.remove_file|f80a2acf0fc5b25d|1",
+   "file": "crates/bimo-hand/src/bin/supervisor.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f80a2acf0fc5b25d",
+   "occ": 1,
+   "class": "own-state-file",
+   "justification": "the supervisor's own ping/trigger/command files in the data dir.",
+   "example_line": "let _ = fs::remove_file(action_trigger_path(data_dir, &req.id));"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_dir_all|8a59b7be76b7496d|3",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_dir_all|8a59b7be76b7496d|4",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_dir_all|8a59b7be76b7496d|5",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|0687b449d317206b|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "0687b449d317206b",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "let _ = fs::remove_file(self.path(HEARTBEAT_FILE));"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|123f7371fc689a9f|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "123f7371fc689a9f",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "let _ = fs::remove_file(self.path(DEADMAN_FILE));"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|1f0b2d1ae3a390df|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "1f0b2d1ae3a390df",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_file(dir.join(\"hand.stopped\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|2b1aa6600fd33c3a|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "2b1aa6600fd33c3a",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "let _ = fs::remove_file(self.path(PONG_FILE));"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|4572b6dee53b9e6e|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "4572b6dee53b9e6e",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "fs::remove_file(p).map_err(|e| e.to_string())?;"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|4572b6dee53b9e6e|1",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "4572b6dee53b9e6e",
+   "occ": 1,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "fs::remove_file(p).map_err(|e| e.to_string())?;"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|580c073306a8b4c9|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "580c073306a8b4c9",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "let _ = fs::remove_file(self.path(PING_FILE));"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|bacee52c1129128b|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "bacee52c1129128b",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "the hand's own control files (heartbeat/ping/pong/deadman) in its data dir.",
+   "example_line": "let _ = fs::remove_file(self.path(HEARTBEAT_JSON));"
+  },
+  {
+   "key": "crates/bimo-hand/src/control.rs|rust.remove_file|cef4cf9066f60a1a|0",
+   "file": "crates/bimo-hand/src/control.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "cef4cf9066f60a1a",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_file(dir.join(\"hand.stop\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|3",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|4",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|5",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|6",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/executor.rs|rust.remove_dir_all|8a59b7be76b7496d|7",
+   "file": "crates/bimo-hand/src/executor.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/guardian.rs|rust.remove_dir_all|26ee2e45f24d4783|0",
+   "file": "crates/bimo-hand/src/guardian.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "26ee2e45f24d4783",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(clean_path.parent().unwrap());"
+  },
+  {
+   "key": "crates/bimo-hand/src/guardian.rs|rust.remove_dir_all|26ee2e45f24d4783|1",
+   "file": "crates/bimo-hand/src/guardian.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "26ee2e45f24d4783",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(clean_path.parent().unwrap());"
+  },
+  {
+   "key": "crates/bimo-hand/src/guardian.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/guardian.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/guardian.rs|rust.remove_dir_all|d90485a4e3ce1218|0",
+   "file": "crates/bimo-hand/src/guardian.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "d90485a4e3ce1218",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(eicar_path.parent().unwrap());"
+  },
+  {
+   "key": "crates/bimo-hand/src/lib.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/lib.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/lib.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/lib.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/lib.rs|rust.remove_file|555d189b15a5c188|0",
+   "file": "crates/bimo-hand/src/lib.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "555d189b15a5c188",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_file(&tmp);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|09add3c3c1965898|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "09add3c3c1965898",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&mnt);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|09add3c3c1965898|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "09add3c3c1965898",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&mnt);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|09add3c3c1965898|2",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "09add3c3c1965898",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&mnt);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|32b263465a7c3918|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "32b263465a7c3918",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&outside);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|32b263465a7c3918|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "32b263465a7c3918",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&outside);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|86f47617f22f1df5|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "86f47617f22f1df5",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&elsewhere);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|86f47617f22f1df5|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "86f47617f22f1df5",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&elsewhere);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|10",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 10,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|11",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 11,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|12",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 12,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|13",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 13,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|14",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 14,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|15",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 15,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|16",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 16,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|17",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 17,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|18",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 18,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|2",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|3",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|4",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|5",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|6",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|7",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|8",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 8,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9cba6a2f54046978|9",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9cba6a2f54046978",
+   "occ": 9,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&profile);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9f006f23baf54680|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9f006f23baf54680",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&shm);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|9f006f23baf54680|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "9f006f23baf54680",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&shm);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|10",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 10,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|11",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 11,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|12",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 12,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|2",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|3",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|4",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|5",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|6",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|7",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|8",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 8,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|e41385e635fde498|9",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e41385e635fde498",
+   "occ": 9,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&data);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|eba1f1f0aa026b02|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "eba1f1f0aa026b02",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(profile.join(\"Pictures\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir_all|eba1f1f0aa026b02|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "eba1f1f0aa026b02",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_dir_all(profile.join(\"Pictures\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_dir|5081e87e991f2242|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_dir",
+   "line_hash": "5081e87e991f2242",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_dir(&proposal.staging_dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|2d1de96329a77653|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "2d1de96329a77653",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "if fs::remove_file(&entry.to).is_err() {"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|522bdf31617cb271|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "522bdf31617cb271",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "if let Err(e) = fs::remove_file(&entry.staged) {"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|526b81b169d94eba|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "526b81b169d94eba",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_file(staged);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|526b81b169d94eba|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "526b81b169d94eba",
+   "occ": 1,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_file(staged);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|654b4fb62874ff41|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "654b4fb62874ff41",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_file(&entry.staged);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|8a66df60273388ce|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "8a66df60273388ce",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "fs::remove_file(&staged)"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|9267bffc101c6f2f|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "9267bffc101c6f2f",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "if fs::remove_file(&entry.staged).is_ok() {"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|a2c7adf228b4045e|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "a2c7adf228b4045e",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "fs::remove_file(from)"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|f366c2f2d592e5cc|0",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f366c2f2d592e5cc",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_file(&m.to);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|f366c2f2d592e5cc|1",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f366c2f2d592e5cc",
+   "occ": 1,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_file(&m.to);"
+  },
+  {
+   "key": "crates/bimo-hand/src/organize.rs|rust.remove_file|f366c2f2d592e5cc|2",
+   "file": "crates/bimo-hand/src/organize.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f366c2f2d592e5cc",
+   "occ": 2,
+   "class": "move-semantics",
+   "justification": "journaled move semantics: staged copies cleaned; source removed only as the second half of a verified move; undo removes the copies it made. Proposal-based and revertible by design.",
+   "example_line": "let _ = fs::remove_file(&m.to);"
+  },
+  {
+   "key": "crates/bimo-hand/src/queue.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/queue.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/queue.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/queue.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/queue.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-hand/src/queue.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|8a59b7be76b7496d|3",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|8a59b7be76b7496d|4",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|8a59b7be76b7496d|5",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|db8a76103111095d|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "db8a76103111095d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&a);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|db8a76103111095d|1",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "db8a76103111095d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&a);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|db8a76103111095d|2",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "db8a76103111095d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&a);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|db8a76103111095d|3",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "db8a76103111095d",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&a);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|e9777a3b4453d3ae|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e9777a3b4453d3ae",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&b);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|e9777a3b4453d3ae|1",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e9777a3b4453d3ae",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&b);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|e9777a3b4453d3ae|2",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e9777a3b4453d3ae",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&b);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_dir_all|e9777a3b4453d3ae|3",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "e9777a3b4453d3ae",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&b);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|01dc8fc5b59352d6|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "01dc8fc5b59352d6",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "match fs::remove_file(p) {"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|45df69502f766a8e|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "45df69502f766a8e",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "let _ = fs::remove_file(marker);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|67296976920a8e65|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "67296976920a8e65",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "fs::remove_file(&src).unwrap();"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|875ac5d9738a0e2b|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "875ac5d9738a0e2b",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "let _ = fs::remove_file(to);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|875ac5d9738a0e2b|1",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "875ac5d9738a0e2b",
+   "occ": 1,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "let _ = fs::remove_file(to);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|875ac5d9738a0e2b|2",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "875ac5d9738a0e2b",
+   "occ": 2,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "let _ = fs::remove_file(to);"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|a2c7adf228b4045e|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "a2c7adf228b4045e",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "fs::remove_file(from)"
+  },
+  {
+   "key": "crates/bimo-hand/src/revert.rs|rust.remove_file|b5ec10ba234f3a1b|0",
+   "file": "crates/bimo-hand/src/revert.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "b5ec10ba234f3a1b",
+   "occ": 0,
+   "class": "move-semantics",
+   "justification": "revert removes the destination copies it created and its own markers, per the revert journal.",
+   "example_line": "if fs::remove_file(destination).is_err() {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bin/dummy-agent.rs|rust.remove_file|f9a0ebb7aa59e977|0",
+   "file": "crates/bimo-watchdog/src/bin/dummy-agent.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f9a0ebb7aa59e977",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "test agent removes its own stop-request file.",
+   "example_line": "let _ = fs::remove_file(&stop_request_path);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|1a11c876e2c279b7|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "1a11c876e2c279b7",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir5.join(RECHECK_LOG)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|25f75238752216c3|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "25f75238752216c3",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(format!(\"{qpath}.decision.json\"))).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|25f75238752216c3|1",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "25f75238752216c3",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(format!(\"{qpath}.decision.json\"))).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|5a8d33a02a71daef|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5a8d33a02a71daef",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(TARGET_SNAPSHOT)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|5a8d33a02a71daef|1",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5a8d33a02a71daef",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(TARGET_SNAPSHOT)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|5a8d33a02a71daef|2",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5a8d33a02a71daef",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(TARGET_SNAPSHOT)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|5a8d33a02a71daef|3",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5a8d33a02a71daef",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(TARGET_SNAPSHOT)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|5a8d33a02a71daef|4",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5a8d33a02a71daef",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(TARGET_SNAPSHOT)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|7e250498856cbae2|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "7e250498856cbae2",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(&path).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|7e250498856cbae2|1",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "7e250498856cbae2",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(&path).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|b80c8d88cbc87e83|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "b80c8d88cbc87e83",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(RECHECK_LOG)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|b80c8d88cbc87e83|1",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "b80c8d88cbc87e83",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(RECHECK_LOG)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|c2204b0e1dca340d|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "c2204b0e1dca340d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(\"manifest.json\")).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|c681cb93dd0d9779|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "c681cb93dd0d9779",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "orphan + sidecar cleanup inside the watchdog's own ORPHANS_DIR bookkeeping area.",
+   "example_line": "if let Err(e) = fs::remove_file(&sidecar) {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|ddb847d932365d50|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "ddb847d932365d50",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(ORPHANS_DIR)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|ddb847d932365d50|1",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "ddb847d932365d50",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(ORPHANS_DIR)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|ddb847d932365d50|2",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "ddb847d932365d50",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(ORPHANS_DIR)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|ddb847d932365d50|3",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "ddb847d932365d50",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(ORPHANS_DIR)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/bootscan.rs|rust.remove_file|f010a34146af04d0|0",
+   "file": "crates/bimo-watchdog/src/bootscan.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f010a34146af04d0",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "orphan + sidecar cleanup inside the watchdog's own ORPHANS_DIR bookkeeping area.",
+   "example_line": "match fs::remove_file(&path) {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/canary.rs|rust.remove_dir_all|4b240d177ddb5f43|0",
+   "file": "crates/bimo-watchdog/src/canary.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "4b240d177ddb5f43",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&p);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/canary.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-watchdog/src/canary.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/config.rs|rust.remove_dir_all|4b240d177ddb5f43|0",
+   "file": "crates/bimo-watchdog/src/config.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "4b240d177ddb5f43",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&p);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/config.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-watchdog/src/config.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/diagnostics.rs|rust.remove_dir_all|4b240d177ddb5f43|0",
+   "file": "crates/bimo-watchdog/src/diagnostics.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "4b240d177ddb5f43",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&p);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/diagnostics.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-watchdog/src/diagnostics.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/diagnostics.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-watchdog/src/diagnostics.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/diagnostics.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-watchdog/src/diagnostics.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/diagnostics.rs|rust.remove_dir_all|8a59b7be76b7496d|3",
+   "file": "crates/bimo-watchdog/src/diagnostics.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/diagnostics.rs|rust.remove_file|d02126834887f606|0",
+   "file": "crates/bimo-watchdog/src/diagnostics.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "d02126834887f606",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "prunes its own old alert files beyond the keep count.",
+   "example_line": "if fs::remove_file(old).is_ok() {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/execute.rs|rust.remove_file|555d189b15a5c188|0",
+   "file": "crates/bimo-watchdog/src/execute.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "555d189b15a5c188",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "removes its own temp file.",
+   "example_line": "let _ = fs::remove_file(&tmp);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/execute.rs|rust.remove_file|a5aff1abc075d022|0",
+   "file": "crates/bimo-watchdog/src/execute.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "a5aff1abc075d022",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(PREVIOUS_MANIFEST)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/execute.rs|rust.remove_file|d03978fdf63209d6|0",
+   "file": "crates/bimo-watchdog/src/execute.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "d03978fdf63209d6",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(CURRENT_MANIFEST)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/execute.rs|rust.remove_file|d03978fdf63209d6|1",
+   "file": "crates/bimo-watchdog/src/execute.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "d03978fdf63209d6",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(CURRENT_MANIFEST)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/hb_lock.rs|rust.remove_dir_all|4b240d177ddb5f43|0",
+   "file": "crates/bimo-watchdog/src/hb_lock.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "4b240d177ddb5f43",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&p);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/hb_lock.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-watchdog/src/hb_lock.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/hb_lock.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-watchdog/src/hb_lock.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/hb_lock.rs|rust.remove_dir_all|8a59b7be76b7496d|2",
+   "file": "crates/bimo-watchdog/src/hb_lock.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/heartbeat.rs|rust.remove_dir_all|4b240d177ddb5f43|0",
+   "file": "crates/bimo-watchdog/src/heartbeat.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "4b240d177ddb5f43",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&p);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/heartbeat.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-watchdog/src/heartbeat.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/heartbeat.rs|rust.remove_dir_all|8a59b7be76b7496d|1",
+   "file": "crates/bimo-watchdog/src/heartbeat.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/recheck.rs|rust.remove_file|5a8d33a02a71daef|0",
+   "file": "crates/bimo-watchdog/src/recheck.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "5a8d33a02a71daef",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "stdfs::remove_file(dir.join(TARGET_SNAPSHOT)).unwrap();"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/recheck.rs|rust.remove_file|d269b735acfd1972|0",
+   "file": "crates/bimo-watchdog/src/recheck.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "d269b735acfd1972",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "section 25 named deletion paths: the recheck request file and the recovery snapshot files in the tool's own data dir, deleted on consume/clear after the verdict line is logged. Never a quarantined or user file.",
+   "example_line": "fs::remove_file(&path).map_err(|e| {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/recheck.rs|rust.remove_file|d269b735acfd1972|1",
+   "file": "crates/bimo-watchdog/src/recheck.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "d269b735acfd1972",
+   "occ": 1,
+   "class": "own-state-file",
+   "justification": "section 25 named deletion paths: the recheck request file and the recovery snapshot files in the tool's own data dir, deleted on consume/clear after the verdict line is logged. Never a quarantined or user file.",
+   "example_line": "fs::remove_file(&path).map_err(|e| {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/recheck.rs|rust.remove_file|f010a34146af04d0|0",
+   "file": "crates/bimo-watchdog/src/recheck.rs",
+   "pattern": "rust.remove_file",
+   "line_hash": "f010a34146af04d0",
+   "occ": 0,
+   "class": "own-state-file",
+   "justification": "section 25 named deletion paths: the recheck request file and the recovery snapshot files in the tool's own data dir, deleted on consume/clear after the verdict line is logged. Never a quarantined or user file.",
+   "example_line": "match fs::remove_file(&path) {"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/state.rs|rust.remove_dir_all|4b240d177ddb5f43|0",
+   "file": "crates/bimo-watchdog/src/state.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "4b240d177ddb5f43",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&p);"
+  },
+  {
+   "key": "crates/bimo-watchdog/src/state.rs|rust.remove_dir_all|8a59b7be76b7496d|0",
+   "file": "crates/bimo-watchdog/src/state.rs",
+   "pattern": "rust.remove_dir_all",
+   "line_hash": "8a59b7be76b7496d",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "test-module cleanup of self-created test dirs (site is inside #[cfg(test)] code).",
+   "example_line": "let _ = fs::remove_dir_all(&dir);"
+  },
+  {
+   "key": "scripts/arrival-checklist.ps1|ps.Remove-Item|8ea4f53e55df267b|0",
+   "file": "scripts/arrival-checklist.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "8ea4f53e55df267b",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item $gateOut -ErrorAction SilentlyContinue"
+  },
+  {
+   "key": "scripts/arrival-checklist.ps1|ps.Remove-Item|beb3a68c20050c86|0",
+   "file": "scripts/arrival-checklist.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "beb3a68c20050c86",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item $tmpOut -ErrorAction SilentlyContinue"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|path.unlink|d058d07a779722a5|0",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "path.unlink",
+   "line_hash": "d058d07a779722a5",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "out_json.unlink()"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|shutil.rmtree|dc2cd4be4637d224|2",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|shutil.rmtree|dc2cd4be4637d224|3",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|shutil.rmtree|dc2cd4be4637d224|4",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/assertion-fuzz.py|shutil.rmtree|dc2cd4be4637d224|5",
+   "file": "scripts/assertion-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/chain-order-regression.sh|shell.rm|ad83f5eb4a83a006|0",
+   "file": "scripts/chain-order-regression.sh",
+   "pattern": "shell.rm",
+   "line_hash": "ad83f5eb4a83a006",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "rm -f \"$STATE\""
+  },
+  {
+   "key": "scripts/complement-probe.py|shutil.rmtree|02d8ba5ff671114c|0",
+   "file": "scripts/complement-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "02d8ba5ff671114c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tmp, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/complement-probe.py|shutil.rmtree|02d8ba5ff671114c|1",
+   "file": "scripts/complement-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "02d8ba5ff671114c",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tmp, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/complement-probe.py|shutil.rmtree|3c452a398cf5e37c|0",
+   "file": "scripts/complement-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "3c452a398cf5e37c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(twin_repo, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/complement-probe.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/complement-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/complement-probe.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/complement-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/hollow-sample.py|shutil.rmtree|02d8ba5ff671114c|0",
+   "file": "scripts/hollow-sample.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "02d8ba5ff671114c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tmp, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/hollow-sample.py|shutil.rmtree|6ce128070ac4b8cf|0",
+   "file": "scripts/hollow-sample.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "6ce128070ac4b8cf",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's text inside a string literal the harness writes as a fixture, not a call in this file.",
+   "example_line": "'        shutil.rmtree(tree, ignore_errors=True)\\n')"
+  },
+  {
+   "key": "scripts/hollow-sample.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/hollow-sample.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/hollow-sample.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/hollow-sample.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/hollow-sample.py|shutil.rmtree|dc2cd4be4637d224|2",
+   "file": "scripts/hollow-sample.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/hollow-sample.py|shutil.rmtree|dc2cd4be4637d224|3",
+   "file": "scripts/hollow-sample.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/mutant-probe.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/mutant-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/mutant-probe.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/mutant-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|os.remove|7460bcfb8f737a2a|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "os.remove",
+   "line_hash": "7460bcfb8f737a2a",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "the probe's own self-test removes temp files it created in its mkdtemp dir - never a repo or user file.",
+   "example_line": "os.remove(bad)"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|os.remove|79ff4291fa4e63ae|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "os.remove",
+   "line_hash": "79ff4291fa4e63ae",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "fh.write(\"import os\\nos.remove(target)\\n\")"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|ps.Remove-Item|7c7c32354487efe8|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "7c7c32354487efe8",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(\"ps.Remove-Item\", re.compile(r\"Remove-Item\")),"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|ps.Remove-Item|7c7c32354487efe8|1",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "7c7c32354487efe8",
+   "occ": 1,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(\"ps.Remove-Item\", re.compile(r\"Remove-Item\")),"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|ps.Remove-Item|9f410acd576cb7cc|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "9f410acd576cb7cc",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(unlink / remove / rmtree / DeleteFile / rm -rf / Remove-Item / fs::remove*)"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|shell.rm|9f410acd576cb7cc|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "shell.rm",
+   "line_hash": "9f410acd576cb7cc",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(unlink / remove / rmtree / DeleteFile / rm -rf / Remove-Item / fs::remove*)"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|shutil.rmtree|70f4c05cbd476528|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "70f4c05cbd476528",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "fh.write(\"import shutil\\nshutil.rmtree(tree, ignore_errors=True)\\n\")"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|win.DeleteFile|4b4b9bee9eeb4f96|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "win.DeleteFile",
+   "line_hash": "4b4b9bee9eeb4f96",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(\"win.DeleteFile\", re.compile(r\"DeleteFile\")),"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|win.DeleteFile|4b4b9bee9eeb4f96|1",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "win.DeleteFile",
+   "line_hash": "4b4b9bee9eeb4f96",
+   "occ": 1,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(\"win.DeleteFile\", re.compile(r\"DeleteFile\")),"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|win.DeleteFile|9f410acd576cb7cc|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "win.DeleteFile",
+   "line_hash": "9f410acd576cb7cc",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(unlink / remove / rmtree / DeleteFile / rm -rf / Remove-Item / fs::remove*)"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|win.RemoveDirectory|c8981a5060ba11ed|0",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "win.RemoveDirectory",
+   "line_hash": "c8981a5060ba11ed",
+   "occ": 0,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(\"win.RemoveDirectory\", re.compile(r\"RemoveDirectory\")),"
+  },
+  {
+   "key": "scripts/no-delete-path-probe.py|win.RemoveDirectory|c8981a5060ba11ed|1",
+   "file": "scripts/no-delete-path-probe.py",
+   "pattern": "win.RemoveDirectory",
+   "line_hash": "c8981a5060ba11ed",
+   "occ": 1,
+   "class": "fixture-text",
+   "justification": "the primitive's name appears inside a string literal (module docstring, pattern table, or self-test fixture payload), not as a call in this file.",
+   "example_line": "(\"win.RemoveDirectory\", re.compile(r\"RemoveDirectory\")),"
+  },
+  {
+   "key": "scripts/pre-seal-check.sh|shell.rm|1a71cbed5759a837|0",
+   "file": "scripts/pre-seal-check.sh",
+   "pattern": "shell.rm",
+   "line_hash": "1a71cbed5759a837",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "[ -n \"$D27A\" ] && [ -n \"$D27B\" ] && rm -rf \"$D27A\" \"$D27B\""
+  },
+  {
+   "key": "scripts/pre-seal-check.sh|shell.rm|ea1b540b4b2f548e|0",
+   "file": "scripts/pre-seal-check.sh",
+   "pattern": "shell.rm",
+   "line_hash": "ea1b540b4b2f548e",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "[ -n \"$D28A\" ] && [ -n \"$D28B\" ] && rm -rf \"$D28A\" \"$D28B\""
+  },
+  {
+   "key": "scripts/pre-seal-fixtures.py|shutil.rmtree|02d8ba5ff671114c|0",
+   "file": "scripts/pre-seal-fixtures.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "02d8ba5ff671114c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tmp, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.ps1|ps.Remove-Item|338b78afc9332c16|0",
+   "file": "scripts/rehearsal/build-rehearsal.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "338b78afc9332c16",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item -Force $q3.FullName"
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.ps1|ps.Remove-Item|36bd04623837bf16|0",
+   "file": "scripts/rehearsal/build-rehearsal.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "36bd04623837bf16",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "if (Test-Path $errFile) { Remove-Item -Force $errFile }"
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.ps1|ps.Remove-Item|e9115512eab436ae|0",
+   "file": "scripts/rehearsal/build-rehearsal.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "e9115512eab436ae",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "if (Test-Path $Root) { Remove-Item -Recurse -Force $Root }"
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.ps1|ps.Remove-Item|f8047e2b4000bba6|0",
+   "file": "scripts/rehearsal/build-rehearsal.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "f8047e2b4000bba6",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Remove-Item -Force \"$Root\\t3\\manifest.target.json\""
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.sh|shell.rm|1f4530d81e52007c|0",
+   "file": "scripts/rehearsal/build-rehearsal.sh",
+   "pattern": "shell.rm",
+   "line_hash": "1f4530d81e52007c",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "rm -rf \"$ROOT\""
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.sh|shell.rm|8278ef6dfd47dd8f|0",
+   "file": "scripts/rehearsal/build-rehearsal.sh",
+   "pattern": "shell.rm",
+   "line_hash": "8278ef6dfd47dd8f",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "rm -f \"$ROOT\"/t3/orphans/*.orphan"
+  },
+  {
+   "key": "scripts/rehearsal/build-rehearsal.sh|shell.rm|cd77b8929a28cebf|0",
+   "file": "scripts/rehearsal/build-rehearsal.sh",
+   "pattern": "shell.rm",
+   "line_hash": "cd77b8929a28cebf",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "rm -f \"$ROOT/t3/manifest.target.json\""
+  },
+  {
+   "key": "scripts/rehearsal/match-real.ps1|ps.Remove-Item|05b4dc708677547a|0",
+   "file": "scripts/rehearsal/match-real.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "05b4dc708677547a",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "Write-Output \"  Remove-Item -Recurse -Force `\"$logPath`\"\""
+  },
+  {
+   "key": "scripts/rehearsal/match-real.ps1|ps.Remove-Item|36bd04623837bf16|0",
+   "file": "scripts/rehearsal/match-real.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "36bd04623837bf16",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "if (Test-Path $errFile) { Remove-Item -Force $errFile }"
+  },
+  {
+   "key": "scripts/rehearsal/match-real.sh|shell.rm|58e06a133b177116|0",
+   "file": "scripts/rehearsal/match-real.sh",
+   "pattern": "shell.rm",
+   "line_hash": "58e06a133b177116",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "echo \"  rm -rf \\\"$DIR/recheck.log.jsonl\\\"\""
+  },
+  {
+   "key": "scripts/rehearsal/run-rehearsal.ps1|ps.Remove-Item|36bd04623837bf16|0",
+   "file": "scripts/rehearsal/run-rehearsal.ps1",
+   "pattern": "ps.Remove-Item",
+   "line_hash": "36bd04623837bf16",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "if (Test-Path $errFile) { Remove-Item -Force $errFile }"
+  },
+  {
+   "key": "scripts/repair-coverage-tests.sh|os.remove|8c8e72283b0399b6|0",
+   "file": "scripts/repair-coverage-tests.sh",
+   "pattern": "os.remove",
+   "line_hash": "8c8e72283b0399b6",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "os.remove(os.path.join(tmp, \"untracked.txt\"))"
+  },
+  {
+   "key": "scripts/repair-coverage-tests.sh|os.remove|ef59c093862d3a98|0",
+   "file": "scripts/repair-coverage-tests.sh",
+   "pattern": "os.remove",
+   "line_hash": "ef59c093862d3a98",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "os.remove(os.path.join(tmp, \"scripts\","
+  },
+  {
+   "key": "scripts/repair-coverage-tests.sh|shell.rm|8232b12ab53b31c0|0",
+   "file": "scripts/repair-coverage-tests.sh",
+   "pattern": "shell.rm",
+   "line_hash": "8232b12ab53b31c0",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "if [ \"$RESUME_MODE\" = \"0\" ]; then rm -f \"$REPAIR_CHECKPOINT\"; fi"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|path.unlink|b2c46169c93386f4|0",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "path.unlink",
+   "line_hash": "b2c46169c93386f4",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "p.unlink()"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|path.unlink|fa96a93d43c58dfe|0",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "path.unlink",
+   "line_hash": "fa96a93d43c58dfe",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": ").unlink()"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|pathlib.unlink.assign|4bccdbb8be8a15ac|0",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "pathlib.unlink.assign",
+   "line_hash": "4bccdbb8be8a15ac",
+   "occ": 0,
+   "class": "test-double",
+   "justification": "assignment that neutralises Path.unlink with a skipping stub (reverse-fuzz N26) - the opposite of a deletion.",
+   "example_line": "pathlib.Path.unlink = skipping_unlink"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|2b06a955cf3c544e|0",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "2b06a955cf3c544e",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tmpdir, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|2",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|3",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|4",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|5",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|6",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|7",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/reverse-fuzz.py|shutil.rmtree|dc2cd4be4637d224|8",
+   "file": "scripts/reverse-fuzz.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 8,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/seal-deletion-matrix.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/seal-deletion-matrix.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/seal-deletion-matrix.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/seal-deletion-matrix.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|208ebe6a811a4e43|0",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "208ebe6a811a4e43",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "(tree / \"scripts\" / \"test-arrival-transcript.ps1\").unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|208ebe6a811a4e43|1",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "208ebe6a811a4e43",
+   "occ": 1,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "(tree / \"scripts\" / \"test-arrival-transcript.ps1\").unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b2c46169c93386f4|0",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b2c46169c93386f4",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "p.unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b2c46169c93386f4|1",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b2c46169c93386f4",
+   "occ": 1,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "p.unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b2c46169c93386f4|2",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b2c46169c93386f4",
+   "occ": 2,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "p.unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b2c46169c93386f4|3",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b2c46169c93386f4",
+   "occ": 3,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "p.unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b34639ad2b1a5f27|0",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b34639ad2b1a5f27",
+   "occ": 0,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "(tree / ARRIVAL).unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b34639ad2b1a5f27|1",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b34639ad2b1a5f27",
+   "occ": 1,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "(tree / ARRIVAL).unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|path.unlink|b34639ad2b1a5f27|2",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "path.unlink",
+   "line_hash": "b34639ad2b1a5f27",
+   "occ": 2,
+   "class": "test-case-call",
+   "justification": "test fixture call on a throwaway copy under a temp dir.",
+   "example_line": "(tree / ARRIVAL).unlink()"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|0",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 0,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|1",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 1,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|10",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 10,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|11",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 11,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|12",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 12,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|13",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 13,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|14",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 14,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|15",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 15,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|16",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 16,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|17",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 17,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|18",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 18,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|19",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 19,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|2",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 2,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|20",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 20,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|21",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 21,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|22",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 22,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|23",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 23,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|24",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 24,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|25",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 25,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|26",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 26,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|27",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 27,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|28",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 28,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|29",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 29,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|3",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 3,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|30",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 30,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|31",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 31,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|32",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 32,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|33",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 33,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|34",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 34,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|35",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 35,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|36",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 36,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|37",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 37,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|38",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 38,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|39",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 39,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|4",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 4,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|40",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 40,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|5",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 5,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|6",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 6,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|7",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 7,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|8",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 8,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  },
+  {
+   "key": "scripts/test-seal-doctor.py|shutil.rmtree|dc2cd4be4637d224|9",
+   "file": "scripts/test-seal-doctor.py",
+   "pattern": "shutil.rmtree",
+   "line_hash": "dc2cd4be4637d224",
+   "occ": 9,
+   "class": "harness-temp-cleanup",
+   "justification": "harness removes only self-created temp trees/files (failing trees are kept for inspection by design).",
+   "example_line": "shutil.rmtree(tree, ignore_errors=True)"
+  }
+ ]
+}

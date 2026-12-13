@@ -1,0 +1,24 @@
+[package]
+name = "bimo-dashboard"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "BIMO guardian dashboard: local counters file reader (fail-to-unknown) — Unit 4 dashboard, cycle 109"
+
+[lib]
+name = "bimo_dashboard"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# Real OS file lock (flock on Unix, LockFileEx on Windows) — council 53
+# condition 3: one writer at a time for the counters file.
+fs2 = "0.4"
+
+# NOTE (2026-11-30, cycle 126 fix): the windows crate was removed —
+# its only use was directory fsync via CreateFileW, which fails with
+# ACCESS_DENIED for unprivileged processes (CI run 46428523914); no
+# userspace directory-fsync exists on Windows without backup privilege,
+# so sync_dir is a documented no-op there; see counters.rs.

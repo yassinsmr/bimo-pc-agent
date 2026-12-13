@@ -1,0 +1,2 @@
+{"event":"definitions.rollback","requested_by":"supervisor","ts":3,"from_version":"2026-11-29.1","to_version":"2026-11-28.1","target_package_hash":"bb"}
+{"event":"definitions.rollback_approved","ts":4}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "pairs_needed": 2,
+  "pairs_completed": 2,
+  "selective_since_full": 0,
+  "disabled": false,
+  "disabled_reason": null,
+  "pending": null,
+  "pairs": [
+    {
+      "affected_ts": "2026-12-09T18:31:42Z",
+      "full_ts": "2026-12-09T18:51:05Z",
+      "outcome": "match",
+      "mismatched_keys": [],
+      "note": ""
+    },
+    {
+      "affected_ts": "2026-12-09T21:28:37Z",
+      "full_ts": "2026-12-09T23:38:57Z",
+      "outcome": "match",
+      "mismatched_keys": [],
+      "note": ""
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "target_version": "2026-11-27.1",
+  "target_package_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "ts": 1795953600,
+  "created_at": 1795953600,
+  "requested_by": "supervisor",
+  "files": [
+    {
+      "path": "files/a.bin",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "was_known_bad": true
+    }
+  ]
+}
