@@ -17,6 +17,16 @@ name = "bimo-core"
 version = "0.1.0"
 
 [[package]]
+name = "bimo-dashboard"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "bimo-eye"
 version = "0.1.0"
 dependencies = [
@@ -24,6 +34,16 @@ dependencies = [
  "bimo-wintrack",
  "notify",
  "notify-debouncer-full",
+ "serde_json",
+ "sha2",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "bimo-hand"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
  "sha2",
  "windows 0.62.2",
@@ -43,6 +63,18 @@ version = "0.1.0"
 dependencies = [
  "windows 0.62.2",
  "windows-capture",
+]
+
+[[package]]
+name = "bimo-watchdog"
+version = "0.1.0"
+dependencies = [
+ "bimo-dashboard",
+ "fs2",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -175,6 +207,16 @@ checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
 dependencies = [
  "cfg-if",
  "libc",
+]
+
+[[package]]
+name = "fs2"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9564fc758e15025b46aa6643b1b77d047d1a56a1aea6e01002ac0c7026876213"
+dependencies = [
+ "libc",
+ "winapi",
 ]
 
 [[package]]
@@ -423,6 +465,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
@@ -552,6 +595,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -559,6 +618,12 @@ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windows"
