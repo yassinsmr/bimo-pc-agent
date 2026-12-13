@@ -873,10 +873,17 @@ impl PersistenceSnapshot {
                 if Some(fp) == baseline_fp && baseline_fp.is_some() {
                     return false;
                 }
-                return match after_fp {
-                    Some(after) => fp == after,
-                    None => true,
-                };
+                // Council 210 condition (cycle 395): a live
+                // fingerprint matching NEITHER baseline NOR the
+                // recorded finding is a third, unexamined state —
+                // never "cleaned". This includes legacy incidents
+                // recorded in an older fingerprint format after a
+                // format upgrade (t2:): format mismatch must not
+                // ack away live debt. Cleanup is proven only by
+                // absence (below) or readable restore-to-baseline
+                // (above); anything else stays present.
+                let _ = after_fp;
+                return true;
             }
         }
         false
@@ -1214,6 +1221,13 @@ pub fn parse_reg_subkeys(lines: &[String], parent: &str) -> Vec<String> {
 /// a definition change on the same task still diffs. Non-XML or
 /// undecodable input fingerprints raw (fail-closed direction).
 pub fn normalize_task_xml(text: &str) -> String {
+    // Council 210 (cycle 395) ruled B: NO normalization widening on
+    // a guess. StartBoundary/EndBoundary are trigger definition
+    // (arm/resurrect/retime persistence) and stay fingerprinted;
+    // whitespace canonicalization is also deferred. Only the
+    // cycle-378 registration-metadata strip stands, until a
+    // recurrence names the changed section/element from raw
+    // evidence (sectioned fingerprint below).
     let mut out = text.to_string();
     for tag in ["RegistrationInfo", "Date", "LastRunTime", "NextRunTime"] {
         loop {
@@ -1226,6 +1240,52 @@ pub fn normalize_task_xml(text: &str) -> String {
         }
     }
     out
+}
+
+/// Cycle 395, council 210 B: sectioned task fingerprint, diagnostic
+/// only — no surface excluded. The incident record carries
+/// baseline/finding fingerprints; a single opaque hash cannot name
+/// WHAT changed in a pre-existing task, so run31 and run61 both
+/// stayed unclassified at the section level. The fingerprint names
+/// a 16-hex (64-bit, council 210 floor — no downgrade from the old
+/// whole-value fingerprint) hash per definition section
+/// (Actions/Principals/Triggers/Settings/other) plus a 16-hex
+/// whole-normalized-XML hash, so the next ambient recurrence is
+/// classified from the published raw alone. Equality semantics
+/// unchanged (still_present compares whole strings).
+pub fn task_xml_fingerprint(text: &str) -> String {
+    let norm = normalize_task_xml(text);
+    let whole = crate::sha256_hex(norm.as_bytes())[..16].to_string();
+    let mut rest = norm.clone();
+    let mut parts: Vec<String> = Vec::new();
+    for (label, tag) in [
+        ("a", "Actions"),
+        ("p", "Principals"),
+        ("t", "Triggers"),
+        ("s", "Settings"),
+    ] {
+        let open = format!("<{}", tag);
+        let close = format!("</{}>", tag);
+        let section = match (rest.find(&open), rest.find(&close)) {
+            (Some(start), Some(end_rel)) if end_rel >= start => {
+                let end = end_rel + close.len();
+                let sec = rest[start..end].to_string();
+                rest.replace_range(start..end, "");
+                sec
+            }
+            _ => String::new(),
+        };
+        parts.push(format!(
+            "{}={}",
+            label,
+            &crate::sha256_hex(section.as_bytes())[..16]
+        ));
+    }
+    parts.push(format!(
+        "o={}",
+        &crate::sha256_hex(rest.as_bytes())[..16]
+    ));
+    format!("t2:w={};{}", whole, parts.join(";"))
 }
 
 fn decode_task_bytes(buf: &[u8]) -> Option<String> {
@@ -1255,7 +1315,7 @@ fn fingerprint_file(path: &Path) -> String {
             // (registration metadata stripped), not raw bytes.
             match decode_task_bytes(&buf) {
                 Some(text) if text.contains("<Task") => {
-                    value_fingerprint(&crate::sha256_hex(normalize_task_xml(&text).as_bytes()))
+                    task_xml_fingerprint(&text)
                 }
                 _ => value_fingerprint(&format!("{}:{}", len, crate::sha256_hex(&buf))),
             }
@@ -2113,4 +2173,41 @@ mod tests {
         assert_ne!(normalize_task_xml(a), normalize_task_xml(evil));
     }
 
+    #[test]
+    fn task_xml_sectioned_fingerprint_names_section_without_widening() {
+        // Council 210 B (cycle 395): boundary/whitespace changes
+        // still diff (no normalization widening on a guess); the
+        // sectioned fingerprint names the changed section.
+        let a = "<Task><Triggers><CalendarTrigger><StartBoundary>2026-12-13T01:00:00</StartBoundary><Repetition><Interval>PT1H</Interval></Repetition><Enabled>true</Enabled></CalendarTrigger></Triggers><Actions><Exec><Command>print.exe</Command></Exec></Actions></Task>";
+        let boundary = a.replace("2026-12-13", "2026-12-14");
+        assert_ne!(task_xml_fingerprint(a), task_xml_fingerprint(&boundary));
+        let spaced = a.replace("><Actions>", ">\n  <Actions>");
+        assert_ne!(task_xml_fingerprint(a), task_xml_fingerprint(&spaced));
+        // Registration metadata still normalized (cycle 378).
+        let reg_a = a.replace("<Task>", "<Task><RegistrationInfo><Date>2026-01-01</Date></RegistrationInfo>");
+        let reg_b = a.replace("<Task>", "<Task><RegistrationInfo><Date>2026-12-13</Date></RegistrationInfo>");
+        assert_eq!(task_xml_fingerprint(&reg_a), task_xml_fingerprint(&reg_b));
+        // Section naming + 16-hex floor.
+        let evil = a.replace("print.exe", "evil.exe");
+        let fp_a = task_xml_fingerprint(a);
+        let fp_evil = task_xml_fingerprint(&evil);
+        let sec = |fp: &str, label: &str| {
+            fp.trim_start_matches("t2:")
+                .split(';')
+                .find(|p| p.starts_with(&format!("{}=", label)))
+                .unwrap_or("")
+                .to_string()
+        };
+        assert_ne!(sec(&fp_a, "a"), sec(&fp_evil, "a"));
+        assert_eq!(sec(&fp_a, "t"), sec(&fp_evil, "t"));
+        for label in ["w", "a", "p", "t", "s", "o"] {
+            assert_eq!(sec(&fp_a, label).len(), label.len() + 1 + 16, "section {}", label);
+        }
+        // Third-state / legacy-format still_present: never cleaned.
+        let mut snap = PersistenceSnapshot::default();
+        snap.tasks.insert(snapshot_entry("T", &fp_a));
+        assert!(snap.still_present("scheduled-task", "T", Some("legacy16hexfp000"), Some("legacybase000000")));
+        assert!(snap.still_present("scheduled-task", "T", Some("badfp"), Some("basefp")));
+        assert!(!snap.still_present("scheduled-task", "Gone", Some("badfp"), None));
+    }
 }
