@@ -1,0 +1,20 @@
+{
+  "label": "mechanism-proven/device-unproven",
+  "ok": true,
+  "error": "",
+  "service_identity": "NT SERVICE\\BimoAuthSpike",
+  "expected_image": "D:\\a\\_temp\\bimo-auth-spike\\AuthSpike.exe",
+  "attempts": [{"pid": 4308, "sid": "S-1-5-21-305700462-3032579219-2959144209-1003", "name": "runnervm97w80\\BimoSpikeOther", "image": "C:\\Users\\Public\\bimo-auth-spike\\AuthSpike.exe", "image_source": "openprocess", "creation": "filetime:134416586117630306", "verb": "ping", "verdict": "refused:unauthorized-caller-sid"}, {"pid": 800, "sid": "S-1-5-21-305700462-3032579219-2959144209-500", "name": "runnervm97w80\\runneradmin", "image": "D:\\a\\_temp\\bimo-auth-spike\\evil\\AuthSpike.exe", "image_source": "openprocess", "creation": "filetime:134416586120067272", "verb": "ping", "verdict": "refused:unauthorized-caller-image"}, {"pid": 1308, "sid": "S-1-5-21-305700462-3032579219-2959144209-500", "name": "runnervm97w80\\runneradmin", "image": "D:\\a\\_temp\\bimo-auth-spike\\AuthSpike.exe", "image_source": "openprocess", "creation": "filetime:134416586120426909", "verb": "seal:planted-payload", "verdict": "refused:seal-oracle-refused"}, {"pid": 6756, "sid": "S-1-5-21-305700462-3032579219-2959144209-500", "name": "runnervm97w80\\runneradmin", "image": "D:\\a\\_temp\\bimo-auth-spike\\AuthSpike.exe", "image_source": "openprocess", "creation": "filetime:134416586120948242", "verb": "ping", "verdict": "identity-recorded"}],
+  "unauthorized_sid_refused": true,
+  "copied_image_refused": true,
+  "seal_oracle_refused": true,
+  "legit_accepted": true,
+  "legit_creation_recorded": true,
+  "pid_reuse_refused": true,
+  "pid_reuse_same_accepted": true,
+  "dpapi_roundtrip": true,
+  "chain_verifies": true,
+  "nonce": "4f9726ca4291b450fd71ffeee794ad28",
+  "tamper_matrix": {"type": true, "provenance": true, "shadow": true, "consumable": true, "nonce": true, "seq": true, "prev": true},
+  "journal_written": true
+}
