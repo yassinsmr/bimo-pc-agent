@@ -1,3 +1,4 @@
+//! Public-repo era (2026-12-13): single public writer; execution stays DISABLED, shadow frozen.
 //! bimo-hand: the supervised hand of the BIMO PC agent (Unit 3 Part 4).
 //!
 //! The hand executes commands from the secure link only, through the local

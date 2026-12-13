@@ -1,3 +1,4 @@
+//! Public-repo era (2026-12-13): single public writer; arrival activation still pending.
 //! BIMO watchdog — the independent supervisor (Unit 4, cycle 119).
 //!
 //! Spec: `track-a-unit4-watchdog.md` §1–§17 (design v1 + council 59
