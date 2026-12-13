@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "sessions_found": [
+    0,
+    2,
+    65536,
+    65537
+  ],
+  "active_session": 2,
+  "token_acquired": false,
+  "launched": false,
+  "launch_error": "WTSQueryUserToken failed: A required privilege is not held by the client. (0x80070522) (code -2147023582)",
+  "child_exit_code": null,
+  "fallback_needed": true,
+  "note": "token acquisition failed in this session; autostart fallback applies"
+}

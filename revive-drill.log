@@ -1,0 +1,37 @@
+**********************
+PowerShell transcript start
+Start time: 20261213183232
+Username: runnervm97w80\runneradmin
+RunAs User: runnervm97w80\runneradmin
+Configuration Name: 
+Machine: runnervm97w80 (Microsoft Windows NT 10.0.26100.0)
+Host Application: C:\Program Files\PowerShell\7\pwsh.dll -command . 'D:\a\_temp\0d798d95-cfdc-4842-9df7-9f67922ab2df.ps1'
+Process ID: 2224
+PSVersion: 7.6.10
+PSEdition: Core
+GitCommitId: 7.6.10
+OS: Microsoft Windows 10.0.26100
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+== revive drill: dead ==
+revive (D:\a\_temp\revive-drill\dead) exit=0 out=revive decision: Start { reason: "heartbeat_missing" }
+dead case pass: watchdog pid 8356 beating
+clearing 1 watchdog process(es) after dead case : 8356
+== revive drill: hung ==
+revive (D:\a\_temp\revive-drill\hung) exit=0 out=revive decision: KillHungThenStart { pid: 1700, age_secs: 300 }
+hung case pass: killed 1700, fresh pid 4856 beating, revival_gap logged
+clearing 1 watchdog process(es) after hung case : 4856
+== revive drill: healthy-single ==
+watchdog before healthy revive : pid=1852 parent=2224 created=12/13/2026 18:32:34 cmd="D:\a\bimo-pc-agent\bimo-pc-agent\target\x86_64-pc-windows-msvc\release\bimo-watchdog.exe" --config D:\a\_temp\revive-drill\healthy\watchdog.json --poll-secs 1 --beat-secs 2 --run-secs 120
+revive (D:\a\_temp\revive-drill\healthy) exit=0 out=revive decision: Healthy { pid: 1852, age_secs: 2 }
+healthy-single case pass: pid 1852 untouched, still the only watchdog
+clearing 1 watchdog process(es) after healthy case : 1852
+revive drill: all three cases pass (dead, hung, healthy-single)
+**********************
+PowerShell transcript end
+End time: 20261213183238
+**********************

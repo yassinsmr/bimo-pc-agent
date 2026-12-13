@@ -1,0 +1,13 @@
+{
+  "alive_probe": "held",
+  "dead_probe": "free",
+  "reasons": [
+    "lock distinguishes a live agent (held) from a dead one (free, OS-released on kill) and from never-started (free)",
+    "recommendation stays complement, not replace: cross-account lock access is the same §18.7 unknown as the snapshot, and the lock file can be deleted by anyone with write access to the data dir"
+  ],
+  "recommendation": "complement",
+  "schema": 1,
+  "spike": "hb-lock",
+  "stale_probe": "free",
+  "verdict": "viable"
+}
