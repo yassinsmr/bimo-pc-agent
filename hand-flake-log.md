@@ -12,3 +12,4 @@ Backfilled from the dev log (cycle 100; values read from evidence/split-c100/*.j
 | run | verdict | 8.1 | cancel_failure_kind | cancel_ms | return_code | runner |
 |-----|---------|-----|----------------------|-----------|-------------|--------|
 | 61 | fail | fail | handler-never-fired | 0 |  | GitHub Actions 1000000950 |
+| 62 | fail | fail | handler-never-fired | 0 |  | GitHub Actions 1000000955 |
