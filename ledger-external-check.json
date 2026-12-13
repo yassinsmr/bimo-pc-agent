@@ -1,0 +1,5 @@
+{
+  "chain_valid": true,
+  "event_count": 18,
+  "check": "ledger-chain-external"
+}

@@ -1,0 +1,121 @@
+{
+  "tags": {
+    "ban_disabled_by_construction": true,
+    "measurements_do_not_prove_device_performance": true
+  },
+  "definitions_public_key_xml": "<RSAKeyValue><Modulus>3RZRJHU2TliUi5yVBbcMYXwusP2ktazrAA9DHkneuuZFglGuObza/PAaRB9OLtSSUWMTCsyZuBbF0BZalbUf+KLv0lvrWgI2v0lQi714wI1MGDPAlY85r5kb8jEs2ZJTNaArbK7DtOTyC0t6jto99Z8243pGGxaPiSEPo15BOxRwZHccu+rNgBUKiY39iR5oUZX4dZ5c+W1z5VRt3I6YF9b3OMWcZ9dDY9XLiCQYFHN9g7s056pVnwKhwHEvwpiNpRQxm/qH6pwTF5KuZjFp/idDGtPL/xkzrFZyOQqn+rQYqtBBgIdgaAIRLBwwwLzbJKprd5mO8WNJdN23fbwlnQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>",
+  "steps": {
+    "s5_launch_blocked": {
+      "launch_from_vault_blocked": true,
+      "pass": true,
+      "launch_held_file_blocked": true
+    },
+    "s2_hold": {
+      "folder_ace_applied": true,
+      "moved_inherited_ace_present": false,
+      "within_cap": true,
+      "pass": true,
+      "execute_blocked_after_hold": true,
+      "create_to_ace_polls": 1,
+      "access_to_stop_ms": {
+        "explicit_path_ms": 9,
+        "inheritance_path_ms": 14
+      },
+      "move_to_hold_ms": 9,
+      "cap_ms": 1000,
+      "folder_traversable": true,
+      "create_to_ace_ms": 14,
+      "explicit_hold_applied": true,
+      "file_created_by_other_process": true,
+      "ace_present": true,
+      "move_to_hold_polls": 1,
+      "execute_error": "This command cannot be run due to the error: Access is denied.",
+      "execute_blocked": true
+    },
+    "s3_scan_verdict_receipt": {
+      "package_signature_ok": true,
+      "pass": true,
+      "sha256_matches_definitions": true,
+      "verdict": "known-bad",
+      "receipt_before_release": true,
+      "receipt_injection": {
+        "hold_retained": true,
+        "hold_stuck_alerted": true,
+        "write_failed": true,
+        "recovered": true
+      }
+    },
+    "s1_definitions_package": {
+      "definitions_age_hours": 0,
+      "tamper_rejected": true,
+      "definitions_version": 1,
+      "offline_mode": true,
+      "pass": true,
+      "signature_verified": true,
+      "stale": false,
+      "hash_count": 1
+    },
+    "s7_janitor": {
+      "heartbeat_beats_observed": 2,
+      "orphan_has_no_receipt": true,
+      "guardian_alive_before_kill": true,
+      "janitor_released_all": true,
+      "unverified_releases": [
+        "arrived.exe",
+        "orphan.exe",
+        "crossvol-test.exe"
+      ],
+      "guardian_killed": true,
+      "unverified_release_tagged": true,
+      "orphan_held": true,
+      "pass": true
+    },
+    "s4_quarantine": {
+      "pass": true,
+      "quarantine_move_keeps_ace": true,
+      "registry_classification": "known-bad",
+      "execute_blocked_from_quarantine": true
+    },
+    "s6_restore_run_unchecked": {
+      "restore_retains_classification": true,
+      "arrived_still_held": true,
+      "run_unchecked_ran": true,
+      "still_blocked_after_restore": true,
+      "reheld_after_override": true,
+      "run_unchecked_count": 1,
+      "pass": true
+    },
+    "s8_ledger": {
+      "first_release_seq": 13,
+      "receipt_seq": 2,
+      "event_count": 19,
+      "chain_valid": true,
+      "ordering_regression_pass": true,
+      "pass": true
+    },
+    "s5b_cross_volume": {
+      "pass": true,
+      "execute_blocked": true,
+      "drive_letter": "X",
+      "explicit_hold_applied": true,
+      "ace_preserved": false
+    }
+  },
+  "runner": {
+    "os_version": "Microsoft Windows NT 10.0.26100.0",
+    "image_version": "20261207.335.1",
+    "user": "runneradmin"
+  },
+  "notes": [
+    "S1: ephemeral in-run RSA-2048 key proves the sign/verify path only; real BIMO key stays in the vault.",
+    "S2 as expected: moved file kept its own ACL — explicit hold-on-arrival is mandatory.",
+    "S3: the failed receipt attempt consumed ledger seq 1 (incremented before the write threw) — the chain stays valid, the gap is visible in the ledger.",
+    "S5b as expected: cross-volume move dropped the ACE (copy semantics) — explicit hold-on-arrival is mandatory.",
+    "S5b honesty: subst drive is virtual on the same physical volume — proves cross-letter copy semantics, not a separate physical disk."
+  ],
+  "cycle": 105,
+  "council_condition": 5,
+  "verdict": "pass",
+  "elapsed_ms": 5500,
+  "slice": "guardian-thin-slice-v2"
+}
