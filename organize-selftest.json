@@ -1,0 +1,66 @@
+{
+  "cross_disk": "vhd-drive-letter:V:",
+  "measurements": {
+    "confirm_ms": 36,
+    "cross_disk_bytes": 20,
+    "execute_ms": 44,
+    "free_space_known": true,
+    "moves_total": 3,
+    "revert_ms": 17
+  },
+  "runner_note": "does not prove device performance",
+  "scenarios": {
+    "s1_full_round_trip": {
+      "measured": {
+        "confirm_ms": 36,
+        "cross_disk": "vhd-drive-letter:V:",
+        "cross_disk_bytes": 20,
+        "execute_ms": 44,
+        "moves": 3,
+        "revert_ms": 17
+      },
+      "status": "pass"
+    },
+    "s2_rejection_outside_allowlist": {
+      "measured": {
+        "rejected_as": "outside-allowlist:C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\bimo-organize-selftest-outside-5060\\x.jpg"
+      },
+      "status": "pass"
+    },
+    "s3_stop_mid_batch_then_cancel": {
+      "measured": {
+        "moves_done_before_stop": 1,
+        "reverted": 1
+      },
+      "status": "pass"
+    },
+    "s4_real_kill_mid_copy": {
+      "measured": {
+        "cleaned": 1,
+        "kill_real": true,
+        "kill_timing": "after-copy-before-done",
+        "log_state": "cleaned",
+        "reverted": 0,
+        "source_hash_ok": true
+      },
+      "status": "pass"
+    },
+    "s5_collision_at_execute": {
+      "measured": {
+        "moved": 0,
+        "refused_as": "collision:\\\\?\\C:\\Users\\runneradmin\\AppData\\Local\\Temp\\bimo-organize-selftest-s5-5060\\Pictures\\a.jpg"
+      },
+      "status": "pass"
+    },
+    "s6_orphan_staging_scan": {
+      "measured": {
+        "orphan_size": 12,
+        "orphans": 1,
+        "scanned_files": 2
+      },
+      "status": "pass"
+    }
+  },
+  "ts": 1797193301,
+  "verdict": "pass"
+}
