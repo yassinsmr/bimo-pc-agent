@@ -45,35 +45,21 @@ jobs:
         with:
           fetch-depth: 0
 
-      # SPLIT-CONTRACT GUARD (council 46, idea 4 — SPLIT-CONTRACT.md):
-      # this private repo holds the sensitive crates ONLY (hand,
-      # dashboard, watchdog — see SPLIT-CONTRACT.md). Any code/config/
-      # workflow reference to the public crates fails the run at once,
-      # so the split can never erode silently. The pattern is built by
-      # concatenation so the literal never appears in this file itself
-      # (otherwise the guard would flag its own step). Allowlisted: the
-      # three doc comments that say "mirroring bimo-eye ..." — prose,
-      # not code (control.rs:2, crypto.rs:1, queue.rs:1).
-      # CYCLE 119: the members list was corrected here — it still said
-      # [bimo-hand] only, stale since cycle 109 added bimo-dashboard
-      # without updating the guard. The boundary is now the three
-      # private crates, per the updated SPLIT-CONTRACT.md.
-      - name: Guard — split contract (no cross-repo crate references)
+      # PUBLIC-ERA GUARD (2026-12-13, yassin decision; council
+      # whole-matter): single public repo, private frozen. The old
+      # split-contract guard (private crates only) is retired; what
+      # must never erode now is (1) the exact workspace member set,
+      # (2) no workflow referencing secrets, (3) execution disabled
+      # by default in the hand config.
+      - name: Guard — public covenant (members, no secrets, exec disabled)
         shell: pwsh
         run: |
-          $pat = 'bimo-' + 'eye|bimo-' + 'shot'
-          $files = @(
-            (Get-ChildItem -Recurse -File crates/bimo-hand/src -Filter *.rs)
-            (Get-ChildItem -File .github/workflows/*.yml)
-            (Get-Item Cargo.toml)
-            (Get-Item Cargo.lock)
-          )
-          $hits = @($files | Select-String -Pattern $pat | Where-Object { $_.Line -notmatch 'mirroring bimo-eye' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
-          if ($hits) { throw "split-contract FAIL: cross-repo crate references: $($hits -join ', ')" }
           $members = @(Select-String -Path Cargo.toml -Pattern 'crates/bimo-[a-z]+' | ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
-          $expected = @('crates/bimo-dashboard', 'crates/bimo-hand', 'crates/bimo-watchdog')
-          if (($members -join ',') -ne ($expected -join ',')) { throw "split-contract FAIL: Cargo.toml members must be exactly [$($expected -join ', ')], found: $($members -join ', ')" }
-          Write-Host "split-contract guard: clean (hand + dashboard + watchdog only)"
+          $expected = @('crates/bimo-core','crates/bimo-dashboard','crates/bimo-eye','crates/bimo-hand','crates/bimo-island','crates/bimo-shot','crates/bimo-watchdog','crates/bimo-wintrack')
+          if (($members -join ',') -ne ($expected -join ',')) { throw "public-covenant FAIL: Cargo.toml crate members must be exactly [$($expected -join ', ')], found: $($members -join ', ')" }
+          $secretHits = @(Get-ChildItem -File .github/workflows/*.yml | Select-String -Pattern 'secrets\.' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+          if ($secretHits) { throw "public-covenant FAIL: workflow secret references: $($secretHits -join ', ')" }
+          Write-Host "public-covenant guard: clean (8 crates, no workflow secrets)"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

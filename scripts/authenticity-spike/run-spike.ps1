@@ -161,6 +161,14 @@ try {
     throw "auth-spike-unknown-image-not-refused: $unknownReply"
   }
 
+  # Forced unknown-creation cell (council 208): empty creation
+  # stamp must refuse by exact verdict, counted independently.
+  $creationReply = & $exe client 'cell-unknown-creation'
+  Write-Host "unknown-creation cell reply: $creationReply"
+  if ($creationReply -notmatch 'refused:unauthorized-caller-creation-unknown') {
+    throw "auth-spike-unknown-creation-not-refused: $creationReply"
+  }
+
   # Seal oracle: legitimate caller asking to seal arbitrary payload.
   $oracleReply = & $exe client 'seal:planted-payload'
   Write-Host "seal-oracle reply: $oracleReply"
@@ -189,7 +197,8 @@ try {
   if ($rep.copied_image_refused -ne $true) { throw 'auth-spike-copied-matrix-failed' }
   if ($rep.unknown_image_refused -ne $true) { throw 'auth-spike-unknown-image-matrix-failed' }
   if ($rep.revert_to_self_verified -ne $true) { throw 'auth-spike-revert-not-verified' }
-  if ($rep.wmi_under_impersonation -ne $false) { throw 'auth-spike-wmi-under-impersonation' }
+  if ($rep.wmi_under_impersonation_by_construction -ne $false) { throw 'auth-spike-wmi-under-impersonation' }
+  if ($rep.unknown_creation_refused -ne $true) { throw 'auth-spike-unknown-creation-matrix-failed' }
   if ($rep.creation_gate_held -ne $true) { throw 'auth-spike-creation-gate-failed' }
   # External per-attempt assertions (206-1): image_source and
   # creation are checked here, outside the binary, per attempt.
@@ -233,7 +242,8 @@ try {
     copied_image_refused   = $rep.copied_image_refused
     unknown_image_refused  = $rep.unknown_image_refused
     revert_to_self_verified = $rep.revert_to_self_verified
-    wmi_under_impersonation = $rep.wmi_under_impersonation
+    wmi_under_impersonation_by_construction = $rep.wmi_under_impersonation_by_construction
+    unknown_creation_refused = $rep.unknown_creation_refused
     creation_gate_held     = $rep.creation_gate_held
     seal_oracle_refused    = $rep.seal_oracle_refused
     legit_accepted         = $rep.legit_accepted

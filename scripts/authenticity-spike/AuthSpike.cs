@@ -286,6 +286,12 @@ internal static class Program
                         a.Image = "unavailable:ForcedCell";
                         a.ImageSource = "forced-cell";
                     }
+                    // Forced unknown-creation cell (council 208
+                    // condition): same fault-injection honesty —
+                    // decision layer sees an empty creation stamp
+                    // and must refuse by exact verdict.
+                    if (a.Verb == "cell-unknown-creation")
+                        a.Creation = "";
                     bool imageKnown = !a.Image.StartsWith("unavailable:");
                     if (a.Sid != ExpectedSid)
                         a.Verdict = "refused:unauthorized-caller-sid";
@@ -399,11 +405,13 @@ internal static class Program
         bool oracleRefused = attempts.Exists(a => a.Verdict == "refused:seal-oracle-refused");
         bool revertAllOk = attempts.Count > 0 && attempts.TrueForAll(a => a.RevertOk);
         bool creationGateHeld = legitCreation.Length > 0;
+        bool unknownCreationRefused = attempts.Exists(a =>
+            a.Verdict == "refused:unauthorized-caller-creation-unknown");
         bool tamperAll = tamper.Count == 7;
         foreach (KeyValuePair<string, bool> kv in tamper) tamperAll = tamperAll && kv.Value;
         ok = ok && dpapiRoundtrip && journalWritten && legitAccepted &&
              sidRefused && imageRefused && unknownImageRefused && oracleRefused &&
-             revertAllOk && creationGateHeld &&
+             revertAllOk && creationGateHeld && unknownCreationRefused &&
              pidReuseRefused && pidReuseSameAccepted && chainVerifies && tamperAll;
 
         result.Append("{\n");
@@ -417,7 +425,8 @@ internal static class Program
         result.Append("  \"copied_image_refused\": ").Append(imageRefused ? "true" : "false").Append(",\n");
         result.Append("  \"unknown_image_refused\": ").Append(unknownImageRefused ? "true" : "false").Append(",\n");
         result.Append("  \"revert_to_self_verified\": ").Append(revertAllOk ? "true" : "false").Append(",\n");
-        result.Append("  \"wmi_under_impersonation\": false,\n");
+        result.Append("  \"wmi_under_impersonation_by_construction\": false,\n");
+        result.Append("  \"unknown_creation_refused\": ").Append(unknownCreationRefused ? "true" : "false").Append(",\n");
         result.Append("  \"creation_gate_held\": ").Append(creationGateHeld ? "true" : "false").Append(",\n");
         result.Append("  \"seal_oracle_refused\": ").Append(oracleRefused ? "true" : "false").Append(",\n");
         result.Append("  \"legit_accepted\": ").Append(legitAccepted ? "true" : "false").Append(",\n");
