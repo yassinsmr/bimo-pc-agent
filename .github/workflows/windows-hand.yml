@@ -1,6 +1,6 @@
 # Windows Hand (Unit 3 Part 4): build + test bimo-hand, run the self-test
 # (proofs 8.1-8.13, red-line verdict), publish hand-self-test.json to
-# the hand-results branch and upload the results as an artifact.
+# the hand-results branch (created public era 2026-12-13) and upload artifact.
 # Mirrors .github/workflows/windows-eye.yml.
 #
 # RULE: no merge until CI is green on the branch; after merge, CI on the
