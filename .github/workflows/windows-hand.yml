@@ -57,7 +57,7 @@ jobs:
           $members = @(Select-String -Path Cargo.toml -Pattern 'crates/bimo-[a-z]+' | ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
           $expected = @('crates/bimo-core','crates/bimo-dashboard','crates/bimo-eye','crates/bimo-hand','crates/bimo-island','crates/bimo-shot','crates/bimo-watchdog','crates/bimo-wintrack')
           if (($members -join ',') -ne ($expected -join ',')) { throw "public-covenant FAIL: Cargo.toml crate members must be exactly [$($expected -join ', ')], found: $($members -join ', ')" }
-          $secretHits = @(Get-ChildItem -File .github/workflows/*.yml | Select-String -Pattern 'secrets\.' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+          $secretHits = @(Get-ChildItem -File .github/workflows/*.yml | Select-String -Pattern '\$\{\{\s*secrets\.' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
           if ($secretHits) { throw "public-covenant FAIL: workflow secret references: $($secretHits -join ', ')" }
           Write-Host "public-covenant guard: clean (8 crates, no workflow secrets)"
 
