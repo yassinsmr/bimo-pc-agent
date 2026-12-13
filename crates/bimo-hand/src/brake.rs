@@ -1285,7 +1285,122 @@ pub fn task_xml_fingerprint(text: &str) -> String {
         "o={}",
         &crate::sha256_hex(rest.as_bytes())[..16]
     ));
-    format!("t2:w={};{}", whole, parts.join(";"))
+    // Cycle 396, council 211 idea O1 (element-path evidence):
+    // run62 recurrence named the Triggers section only (t= changed,
+    // a/p/s/o identical) — the element inside stayed unknown.
+    // Append per-element 16-hex hashes for ALLOWLISTED element
+    // names only (schema names, never values; unknown elements are
+    // counted, never named). Diagnostic only: whole/section hashes
+    // still govern equality, no surface excluded, no normalization
+    // widening. Bounded: at most 64 entries.
+    const ALLOWLIST: &[&str] = &[
+        "CalendarTrigger", "TimeTrigger", "BootTrigger", "LogonTrigger",
+        "IdleTrigger", "RegistrationTrigger", "EventTrigger",
+        "SessionStateChangeTrigger", "StartBoundary", "EndBoundary",
+        "Enabled", "ScheduleByDay", "ScheduleByWeek", "ScheduleByMonth",
+        "ScheduleByMonthDayOfWeek", "DaysInterval", "WeeksInterval",
+        "Months", "DaysOfWeek", "Weeks", "Repetition", "Interval",
+        "Duration", "StopAtDurationEnd", "RandomDelay", "Delay",
+        "ExecutionTimeLimit", "Subscription", "ValueQueries",
+        "Exec", "Command", "Arguments", "WorkingDirectory",
+        "ComHandler", "ClassId", "Data", "SendEmail", "ShowMessage",
+    ];
+    let mut elems: Vec<String> = Vec::new();
+    let mut unknown: usize = 0;
+    let mut overflow: usize = 0;
+    {
+        // Count unknown element names without recording them.
+        let bytes = norm.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'<' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_alphabetic() {
+                let start = i + 1;
+                let mut j = start;
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'-') {
+                    j += 1;
+                }
+                let name = &norm[start..j];
+                if !ALLOWLIST.contains(&name)
+                    && !["Task", "Triggers", "Actions", "Principals", "Settings", "Principal", "Context"].contains(&name)
+                {
+                    unknown += 1;
+                }
+                i = j;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    for name in ALLOWLIST {
+        let open = format!("<{}", name);
+        let close = format!("</{}>", name);
+        let mut search_from = 0usize;
+        let mut n = 0usize;
+        loop {
+            let Some(rel) = norm[search_from..].find(&open) else { break };
+            let start = search_from + rel;
+            // Require a tag boundary so <EnabledX> is not <Enabled>.
+            let after = norm[start + open.len()..].chars().next();
+            if !matches!(after, Some('>') | Some(' ') | Some('/') | Some('\t') | Some('\n') | Some('\r')) {
+                search_from = start + open.len();
+                continue;
+            }
+            let end = match norm[start..].find(&close) {
+                Some(er) => start + er + close.len(),
+                None => match norm[start..].find("/>") {
+                    Some(er) => start + er + 2,
+                    None => break,
+                },
+            };
+            n += 1;
+            let _ = n;
+            // Council 214: collect (name, hash) first; labeling and
+            // the cap happen after a canonical sort below, so
+            // duplicate reordering cannot manufacture a change and
+            // truncation is deterministic. Overflow stays explicit
+            // (council 212): x>0 = incomplete evidence, never equal.
+            elems.push(format!(
+                "{}:{}",
+                name,
+                &crate::sha256_hex(norm[start..end].as_bytes())[..16]
+            ));
+            search_from = end;
+        }
+    }
+    elems.sort();
+    if elems.len() > 64 {
+        overflow = elems.len() - 64;
+        elems.truncate(64);
+    }
+    // Canonical duplicate labels Name, Name#2, ... in sorted order.
+    {
+        let mut labeled: Vec<String> = Vec::with_capacity(elems.len());
+        let mut prev_name = String::new();
+        let mut count = 0usize;
+        for e in elems.drain(..) {
+            let (name, hash) = e.split_once(':').unwrap_or((&e, ""));
+            if name == prev_name {
+                count += 1;
+            } else {
+                prev_name = name.to_string();
+                count = 1;
+            }
+            if count == 1 {
+                labeled.push(e);
+            } else {
+                labeled.push(format!("{}#{}:{}", name, count, hash));
+            }
+        }
+        elems = labeled;
+    }
+    format!(
+        "t3:w={};{};e={};u={};x={}",
+        whole,
+        parts.join(";"),
+        elems.join(","),
+        unknown,
+        overflow
+    )
 }
 
 fn decode_task_bytes(buf: &[u8]) -> Option<String> {
@@ -2192,7 +2307,7 @@ mod tests {
         let fp_a = task_xml_fingerprint(a);
         let fp_evil = task_xml_fingerprint(&evil);
         let sec = |fp: &str, label: &str| {
-            fp.trim_start_matches("t2:")
+            fp.trim_start_matches("t3:")
                 .split(';')
                 .find(|p| p.starts_with(&format!("{}=", label)))
                 .unwrap_or("")
@@ -2203,6 +2318,54 @@ mod tests {
         for label in ["w", "a", "p", "t", "s", "o"] {
             assert_eq!(sec(&fp_a, label).len(), label.len() + 1 + 16, "section {}", label);
         }
+        // O1 element evidence (cycle 396): a StartBoundary change
+        // names StartBoundary, leaves Interval/Command identical,
+        // and records no values.
+        let fp_b = task_xml_fingerprint(&boundary);
+        let elem = |fp: &str, name: &str| {
+            fp.split(';')
+                .find(|p| p.starts_with("e="))
+                .unwrap_or("")
+                .trim_start_matches("e=")
+                .split(',')
+                .find(|p| p.starts_with(&format!("{}:", name)))
+                .unwrap_or("")
+                .to_string()
+        };
+        assert_ne!(elem(&fp_a, "StartBoundary"), elem(&fp_b, "StartBoundary"));
+        assert_eq!(elem(&fp_a, "Interval"), elem(&fp_b, "Interval"));
+        assert_eq!(elem(&fp_a, "Command"), elem(&fp_b, "Command"));
+        assert!(!fp_a.contains("2026-12-13") && !fp_a.contains("print.exe"));
+        assert!(fp_a.starts_with("t3:"));
+        // Privacy canary (council 212): secret-like values and
+        // unknown element names never appear; unknown counted.
+        let canary = "<Task><Triggers><CalendarTrigger><StartBoundary>SECRETVALUE123</StartBoundary><MysteryElement>hidden</MysteryElement></CalendarTrigger></Triggers></Task>";
+        let fp_c = task_xml_fingerprint(canary);
+        assert!(!fp_c.contains("SECRETVALUE123") && !fp_c.contains("MysteryElement") && !fp_c.contains("hidden"));
+        assert!(fp_c.contains(";u=1;"));
+        // Overflow explicit: 70 allowlisted elements -> x=6.
+        let many = format!("<Task><Triggers>{}</Triggers></Task>", "<Enabled>true</Enabled>".repeat(70));
+        assert!(task_xml_fingerprint(&many).contains(";x=6"));
+        // Duplicate names canonical (council 212 cond. 2): second
+        // occurrence is Name#2; identical duplicates hash equal under
+        // distinct labels, a changed second occurrence differs.
+        let dup = "<Task><Triggers><CalendarTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary></CalendarTrigger><CalendarTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary></CalendarTrigger></Triggers></Task>";
+        let fp_dup = task_xml_fingerprint(dup);
+        assert!(fp_dup.contains("CalendarTrigger#2:"));
+        assert_eq!(
+            elem(&fp_dup, "CalendarTrigger").split(':').nth(1),
+            elem(&fp_dup, "CalendarTrigger#2").split(':').nth(1)
+        );
+        // Reorder invariance (council 214): swapping two distinct
+        // duplicates yields the identical e= segment; changing one
+        // duplicate changes the segment (never silently equal).
+        let dup_a = "<Task><Triggers><CalendarTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary></CalendarTrigger><CalendarTrigger><StartBoundary>2026-02-02T00:00:00</StartBoundary></CalendarTrigger></Triggers></Task>";
+        let dup_b = "<Task><Triggers><CalendarTrigger><StartBoundary>2026-02-02T00:00:00</StartBoundary></CalendarTrigger><CalendarTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary></CalendarTrigger></Triggers></Task>";
+        let seg = |fp: &str| fp.split(";e=").nth(1).unwrap_or("").split(';').next().unwrap_or("").to_string();
+        assert_eq!(seg(&task_xml_fingerprint(dup_a)), seg(&task_xml_fingerprint(dup_b)));
+        let dup_c = dup_a.replacen("2026-02-02", "2026-03-03", 1);
+        assert_ne!(seg(&task_xml_fingerprint(dup_a)), seg(&task_xml_fingerprint(&dup_c)));
+        assert!(fp_a.contains(";e=") && fp_a.split(";e=").next().unwrap().starts_with("t3:w="));
         // Third-state / legacy-format still_present: never cleaned.
         let mut snap = PersistenceSnapshot::default();
         snap.tasks.insert(snapshot_entry("T", &fp_a));

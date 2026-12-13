@@ -29,6 +29,7 @@ on:
       - "crates/bimo-hand/**"
       - ".github/workflows/windows-hand.yml"
       - "scripts/check-lifecycle-invariants.py"
+      - "scripts/redact-element-hashes.py"
       - "Cargo.toml"
       - "Cargo.lock"
 
@@ -216,6 +217,25 @@ jobs:
             New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\hand-results" | Out-Null
             Move-Item hand-self-test.json "$env:RUNNER_TEMP\hand-results\hand-self-test.json" -Force
             $jsonPath = "$env:RUNNER_TEMP\hand-results\hand-self-test.json"
+            # Council 212 cond. 3 (cycle 397): e= element hashes cover
+            # guessable values; salt-rehash them with an ephemeral
+            # per-run salt BEFORE publication/artifact upload. Names
+            # and within-run equality survive; dictionary reversal
+            # does not. Runs here, while still on the main checkout
+            # (scripts/ does not exist on hand-results). Fail-closed:
+            # a nonzero exit stops this step before any push.
+            # Canary first (council 214): known low-entropy e= hash
+            # must be gone after redaction; malformed e= must fail.
+            $canary = "$env:RUNNER_TEMP\redact-canary.json"
+            '{"f":"t3:w=aaaaaaaabbbbbbbb;e=Enabled:0123456789abcdef;u=0;x=0"}' | Out-File $canary -Encoding utf8
+            python scripts/redact-element-hashes.py $canary
+            if ($LASTEXITCODE -ne 0) { throw "redact canary failed; nothing published" }
+            if ((Get-Content $canary -Raw) -match "0123456789abcdef") { throw "redact canary: original hash survived; nothing published" }
+            '{"f":"t3:w=0;e=Enabled:NOTHEX;u=0;x=0"}' | Out-File $canary -Encoding utf8
+            python scripts/redact-element-hashes.py $canary
+            if ($LASTEXITCODE -eq 0) { throw "redact canary: malformed e= accepted; nothing published" }
+            python scripts/redact-element-hashes.py $jsonPath
+            if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; nothing published" }
             $rep = Get-Content $jsonPath -Raw | ConvertFrom-Json
             $runNumber = "${{ github.run_number }}"
             $runnerName = "${{ runner.name }}"
