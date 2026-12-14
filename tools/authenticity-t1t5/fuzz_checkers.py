@@ -127,6 +127,12 @@ ALLOWED_ACCEPTED = {
     ("check_windows_probe", ("acl", "restricted_err_text")),
     ("check_windows_probe", ("acl", "pos_err_text")),
     ("check_windows_probe", ("acl", "mutant_err_text")),
+    # M8/M5 (cycle 406): counts and runner-image strings are raw
+    # identity values; privilege name/state and runner_os are not.
+    ("check_windows_probe", ("token", "parent_privilege_count")),
+    ("check_windows_probe", ("runner", "image_os")),
+    ("check_windows_probe", ("runner", "image_version")),
+    ("check_windows_probe", ("runner", "runner_arch")),
 }
 ACCEPTED_CAP = 40
 
@@ -197,6 +203,10 @@ def main():
     extra_cases.append(("logic-kind-inflated", check_logic.check(d)))
     d = check_windows_probe._good(); d["cells_claimed"] = ["T1b"]
     extra_cases.append(("probe-claims-cell", check_windows_probe.check(d)))
+    d = check_windows_probe._good()
+    d["token"]["restricted_privileges"][1]["state"] = "Enabled"
+    extra_cases.append(("probe-bypass-privilege-enabled",
+                        check_windows_probe.check(d)))
     d = green_result(); d["schema_version"] = True
     extra_cases.append(("result-bool-schema",
                         check_result.check(manifest, d)))

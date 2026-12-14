@@ -99,6 +99,40 @@ try {
 if (Test-Path (Join-Path $journal 'evil.txt')) {
   Remove-Item (Join-Path $journal 'evil.txt') -Force -ErrorAction SilentlyContinue
 }
+# --- Token privilege dump (council 231 idea M8, cycle 406): the
+# restricted token that was refused must not hold an ENABLED bypass
+# privilege (backup/restore/take-ownership/debug read past DACLs);
+# the checker invalidates the ACL evidence if it does. whoami /priv
+# runs inside the same trustlevel child; parent dump is contrast only.
+$privFile = Join-Path $work 'restricted-priv.txt'
+$privArg = "/trustlevel:0x20000 `"cmd /c whoami /priv>\`"$privFile\`"`""
+$null = Start-Process runas -ArgumentList $privArg -Wait -PassThru -WindowStyle Hidden
+$deadline = (Get-Date).AddSeconds(5)
+while ((Get-Date) -lt $deadline -and -not (Test-Path $privFile)) {
+  Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 500
+function Parse-Privileges([string]$Text) {
+  $out = @()
+  foreach ($line in ($Text -split "`r?`n")) {
+    if ($line -match '^(Se[A-Za-z]+)\s{2,}.*\s(Enabled|Disabled)\s*$') {
+      $out += [ordered]@{ name = $Matches[1]; state = $Matches[2] }
+    }
+  }
+  return $out
+}
+$restrictedPrivs = @()
+if (Test-Path $privFile) {
+  $restrictedPrivs = @(Parse-Privileges (Get-Content $privFile -Raw))
+}
+$parentPrivs = @(Parse-Privileges ((& whoami /priv) -join "`n"))
+$bypassNames = @('SeBackupPrivilege','SeRestorePrivilege',
+  'SeTakeOwnershipPrivilege','SeDebugPrivilege','SeLoadDriverPrivilege',
+  'SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege',
+  'SeTcbPrivilege','SeCreateTokenPrivilege','SeSecurityPrivilege')
+$bypassEnabled = @($restrictedPrivs | Where-Object {
+  $_.state -eq 'Enabled' -and $bypassNames -contains $_.name })
+
 # --- Pipe probe: client identity extraction + first-instance squat refusal.
 Add-Type -TypeDefinition @'
 using System;
@@ -167,7 +201,7 @@ $result = [ordered]@{
   mode = 'ci-dry'
   boundary_kind = 'windows-acl-pipe-probe'
   enablement = 'blocked'
-  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
+  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
   commit_sha = $env:GITHUB_SHA
   manifest_sha256 = 'd0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b'
   cards_sha256 = '7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe'
@@ -201,7 +235,30 @@ $result = [ordered]@{
     squat_error_name = $squatErrorName
     squat_mutant_no_flag_ok = [bool]$squatMutantOk
   }
+  token = [ordered]@{
+    restricted_privileges = $restrictedPrivs
+    parent_privilege_count = [int]$parentPrivs.Count
+  }
+  runner = [ordered]@{
+    image_os = "$env:ImageOS"
+    image_version = "$env:ImageVersion"
+    runner_os = "$env:RUNNER_OS"
+    runner_arch = "$env:RUNNER_ARCH"
+  }
 }
-$result | ConvertTo-Json -Depth 5 |
-  Out-File (Join-Path $EvidenceDir 'windows-probe-result.json') -Encoding utf8
-Write-Host "windows-probe done: acl_refused=$(-not $restrictedWrote) pos=$posWrote mutant=$mutantWrote squat_refused=$squatRefused ($squatErrorName) client_pid=$clientPid image=$clientImage"
+$resultPath = Join-Path $EvidenceDir 'windows-probe-result.json'
+$result | ConvertTo-Json -Depth 5 | Out-File $resultPath -Encoding utf8
+# Council 231 idea M5: hash-bound receipt over the exact result bytes +
+# commit + runner image; checker re-derives, stale/swapped is named.
+$receipt = [ordered]@{
+  schema_version = 1
+  result_file = 'windows-probe-result.json'
+  result_sha256 = (Get-FileHash -Path $resultPath -Algorithm SHA256).Hash.ToLower()
+  commit_sha = $env:GITHUB_SHA
+  runner_image_os = "$env:ImageOS"
+  runner_image_version = "$env:ImageVersion"
+  generated_utc = (Get-Date).ToUniversalTime().ToString('o')
+}
+$receipt | ConvertTo-Json -Depth 3 |
+  Out-File (Join-Path $EvidenceDir 'windows-probe-receipt.json') -Encoding utf8
+Write-Host "windows-probe privs=$($restrictedPrivs.Count) bypass_enabled=$($bypassEnabled.Count) image=$env:ImageOS/$env:ImageVersion done: acl_refused=$(-not $restrictedWrote) pos=$posWrote mutant=$mutantWrote squat_refused=$squatRefused ($squatErrorName) client_pid=$clientPid image=$clientImage"

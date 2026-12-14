@@ -29,6 +29,7 @@ jobs:
           python3 tools/authenticity-t1t5/check_logic.py --self-test
           python3 tools/authenticity-t1t5/harness.py --self-test
           python3 tools/authenticity-t1t5/check_windows_probe.py --self-test
+          python3 tools/authenticity-t1t5/check_fixtures.py
           python3 tools/authenticity-t1t5/fuzz_checkers.py
       - name: Slice POS-1/T1a/MUT-T1 (evidence outside repo)
         shell: bash
@@ -54,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           ./tools/authenticity-t1t5/windows/run_windows_probe.ps1 -EvidenceDir "$env:RUNNER_TEMP\t1t5-windows-evidence"
-          python tools/authenticity-t1t5/check_windows_probe.py "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json" --expect-commit "$env:GITHUB_SHA" --manifest tools/authenticity-t1t5/manifest.json --cards tools/authenticity-t1t5/cells.json
+          python tools/authenticity-t1t5/check_windows_probe.py "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json" --expect-commit "$env:GITHUB_SHA" --manifest tools/authenticity-t1t5/manifest.json --cards tools/authenticity-t1t5/cells.json --receipt "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-receipt.json"
       - name: Windows probe diagnostics on failure
         if: failure()
         shell: pwsh

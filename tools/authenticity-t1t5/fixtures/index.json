@@ -1,0 +1,35 @@
+{
+  "fixtures": [
+    {
+      "checker": "check_windows_probe",
+      "expected": "pass",
+      "file": "windows-probe-good.json",
+      "sha256": "a1c56ab9dc66f331b33c43ee97ce6a6ccc2a7cc28f61374747b71ce35324ed39"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-bypass-enabled.json",
+      "sha256": "caa09ba6f956d5065edc465c13e31c42b52f3cc8d5b82d15afcc0b2b4353ed26"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-cells-claimed.json",
+      "sha256": "4361f231055b18ce34ac13d077f0000be02d6c571d56b29f8517cf8cef09284b"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-squat-busy.json",
+      "sha256": "ee80b85780f6c604a34465bb19b526a9e629584282c653e11acb18a957eff69c"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-claim-inflated.json",
+      "sha256": "819e6db5ce6d6b4e77b1aa8c51d1d1a396f2db197869450c6b9367cfd7bd3ec7"
+    }
+  ],
+  "schema_version": 1
+}

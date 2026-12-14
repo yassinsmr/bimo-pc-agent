@@ -15,6 +15,15 @@ CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
 HEX64 = lambda v: isinstance(v, str) and len(v) == 64 and \
     all(c in "0123456789abcdef" for c in v)
 SQUAT_ERRORS = {"ERROR_ACCESS_DENIED"}  # council 230: PIPE_BUSY is the maxInstances confound, not flag evidence
+# Council 231 idea M8 (cycle 406): an enabled bypass privilege in the
+# restricted token would invalidate the ACL-denial evidence (backup/
+# restore/take-ownership/debug read past DACLs), so the dump is checked,
+# not just recorded. Disabled presence is fine; enabled is not.
+BYPASS_PRIVILEGES = {"SeBackupPrivilege", "SeRestorePrivilege",
+    "SeTakeOwnershipPrivilege", "SeDebugPrivilege",
+    "SeLoadDriverPrivilege", "SeImpersonatePrivilege",
+    "SeAssignPrimaryTokenPrivilege", "SeTcbPrivilege",
+    "SeCreateTokenPrivilege", "SeSecurityPrivilege"}
 
 def _bool(v):
     return type(v) is bool
@@ -25,7 +34,8 @@ def check(result):
     errors = []
     allowed_top = {"schema_version", "mode", "boundary_kind", "enablement",
                    "claim", "commit_sha", "manifest_sha256", "cards_sha256",
-                   "cells_claimed", "probe_for", "acl", "pipe"}
+                   "cells_claimed", "probe_for", "acl", "pipe", "token",
+                   "runner"}
     extra = set(result) - allowed_top
     if extra:
         errors.append(f"unknown top-level fields {sorted(extra)} (closed schema)")
@@ -104,6 +114,45 @@ def check(result):
         isinstance(pipe.get("squat_error_name"), str) and
         pipe["squat_error_name"] in SQUAT_ERRORS and
         pipe.get("squat_mutant_no_flag_ok") is True)
+    token = result.get("token")
+    if not isinstance(token, dict):
+        errors.append("token is not an object (fail-closed)")
+        token = {}
+    if set(token) - {"restricted_privileges", "parent_privilege_count"}:
+        errors.append("token unknown fields (closed schema)")
+    privs = token.get("restricted_privileges")
+    priv_ok = isinstance(privs, list) and 1 <= len(privs) <= 64
+    seen = set()
+    if priv_ok:
+        for e in privs:
+            if not (isinstance(e, dict) and set(e) == {"name", "state"}
+                    and isinstance(e["name"], str)
+                    and e["name"].startswith("Se")
+                    and e["name"][2:].isalpha()
+                    and e["state"] in ("Enabled", "Disabled")
+                    and e["name"] not in seen):
+                priv_ok = False; break
+            seen.add(e["name"])
+            if e["state"] == "Enabled" and e["name"] in BYPASS_PRIVILEGES:
+                priv_ok = False; break
+    ppc = token.get("parent_privilege_count")
+    derived_token = priv_ok and type(ppc) is int and ppc > 0
+    if not derived_token:
+        errors.append("token privilege dump missing/malformed or an "
+                      "enabled bypass privilege invalidates ACL evidence")
+    runner = result.get("runner")
+    if not isinstance(runner, dict):
+        errors.append("runner is not an object (fail-closed)")
+        runner = {}
+    if set(runner) - {"image_os", "image_version", "runner_os",
+                      "runner_arch"}:
+        errors.append("runner unknown fields (closed schema)")
+    derived_runner = (
+        all(isinstance(runner.get(k), str) and 0 < len(runner[k]) <= 64
+            for k in ("image_os", "image_version", "runner_arch"))
+        and runner.get("runner_os") == "Windows")
+    if not derived_runner:
+        errors.append("runner image identity missing (staleness unjudgeable)")
     if not derived_acl:
         errors.append("acl probe not green on re-derivation "
                       "(refusal/control/mutant/hash)")
@@ -111,7 +160,8 @@ def check(result):
         errors.append("pipe probe not green on re-derivation "
                       "(client identity/squat refusal)")
     want_claim = "mechanism-proven/device-unproven" \
-        if derived_acl and derived_pipe else "inconclusive"
+        if derived_acl and derived_pipe and derived_token \
+        and derived_runner else "inconclusive"
     if result.get("claim") != want_claim:
         errors.append(f"claim {result.get('claim')!r} != {want_claim!r}")
     return errors
@@ -147,7 +197,42 @@ def _good():
                      "client_is_self": True,
                      "squat_first_instance_refused": True,
                      "squat_error_name": "ERROR_ACCESS_DENIED",
-                     "squat_mutant_no_flag_ok": True}}
+                     "squat_mutant_no_flag_ok": True},
+            "token": {"restricted_privileges": [
+                          {"name": "SeChangeNotifyPrivilege",
+                           "state": "Enabled"},
+                          {"name": "SeBackupPrivilege",
+                           "state": "Disabled"}],
+                      "parent_privilege_count": 24},
+            "runner": {"image_os": "win25", "image_version": "20261201.1",
+                       "runner_os": "Windows", "runner_arch": "X64"}}
+
+def check_receipt(receipt, result_bytes, expect_commit=None):
+    """Council 231 idea M5: hash-bound evidence receipt. The receipt
+    binds the exact result bytes + commit + runner image, so stale or
+    swapped evidence is named instead of silently re-derived."""
+    if not isinstance(receipt, dict):
+        return ["receipt is not an object (fail-closed)"]
+    errors = []
+    if set(receipt) != {"schema_version", "result_file", "result_sha256",
+                        "commit_sha", "runner_image_os",
+                        "runner_image_version", "generated_utc"}:
+        errors.append("receipt fields != closed schema")
+    if type(receipt.get("schema_version")) is not int or \
+            receipt.get("schema_version") != 1:
+        errors.append("receipt schema_version!=1")
+    if receipt.get("result_file") != "windows-probe-result.json":
+        errors.append("receipt result_file mismatch")
+    if receipt.get("result_sha256") != \
+            hashlib.sha256(result_bytes).hexdigest():
+        errors.append("receipt hash != result bytes (swapped/stale evidence)")
+    if expect_commit is not None and \
+            receipt.get("commit_sha") != expect_commit:
+        errors.append("receipt commit != expected head (stale evidence)")
+    for k in ("runner_image_os", "runner_image_version", "generated_utc"):
+        if not (isinstance(receipt.get(k), str) and receipt[k]):
+            errors.append(f"receipt {k} missing")
+    return errors
 
 def main(argv):
     if "--self-test" in argv:
@@ -174,6 +259,16 @@ def main(argv):
             lambda d: d["pipe"].update(squat_mutant_no_flag_ok=False))
         mut("squat-pipe-busy-confound",
             lambda d: d["pipe"].update(squat_error_name="ERROR_PIPE_BUSY"))
+        mut("bypass-privilege-enabled",
+            lambda d: d["token"]["restricted_privileges"][1].update(
+                state="Enabled"))
+        mut("privilege-dump-empty",
+            lambda d: d["token"].update(restricted_privileges=[]))
+        mut("privilege-duplicate",
+            lambda d: d["token"]["restricted_privileges"].append(
+                {"name": "SeChangeNotifyPrivilege", "state": "Disabled"}))
+        mut("runner-image-missing",
+            lambda d: d["runner"].update(image_version=""))
         mut("sddl-no-deny-ace",
             lambda d: d["acl"].update(journal_sddl="D:P(A;;FA;;;S-1-5-21-1)"))
         failed = 0
@@ -182,6 +277,18 @@ def main(argv):
             ok = (not errors) == want_pass
             print(("PASS" if ok else "FAIL"), name, errors if errors else "")
             failed += 0 if ok else 1
+        raw = json.dumps(_good()).encode()
+        rcpt = {"schema_version": 1,
+                "result_file": "windows-probe-result.json",
+                "result_sha256": hashlib.sha256(raw).hexdigest(),
+                "commit_sha": "a" * 40, "runner_image_os": "win25",
+                "runner_image_version": "20261201.1",
+                "generated_utc": "2026-12-14T09:00:00Z"}
+        if check_receipt(rcpt, raw, "a" * 40):
+            print("FAIL receipt-good rejected"); failed += 1
+        bad = dict(rcpt, result_sha256="b" * 64)
+        if not check_receipt(bad, raw, "a" * 40):
+            print("FAIL receipt-hash-mismatch accepted"); failed += 1
         print(f"windows-probe-check selftest "
               f"{'PASS' if failed == 0 else 'FAIL'} {len(cases)-failed}/{len(cases)}")
         return 1 if failed else 0
@@ -207,18 +314,36 @@ def main(argv):
             if canon != pin:
                 print(f"FAIL {flag} file does not match pinned hash")
                 return 1
+    receipt_path = None
+    if "--receipt" in argv:
+        i = argv.index("--receipt")
+        receipt_path = argv[i + 1] if i + 1 < len(argv) else None
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) != 2:
-        print("usage: check_windows_probe.py <result.json> [--expect-commit SHA] [--manifest M] [--cards C]")
+        print("usage: check_windows_probe.py <result.json> [--expect-commit SHA] [--manifest M] [--cards C] [--receipt R]")
         return 2
     try:
-        with open(argv[1], encoding="utf-8") as f:
-            result = json.load(f)
+        raw = open(argv[1], "rb").read()
+        result = json.loads(raw.decode("utf-8-sig"))
     except (OSError, ValueError) as e:
         print("FAIL unreadable result (fail-closed):", type(e).__name__)
         return 1
     errors = check(result)
     if expect is not None and result.get("commit_sha") != expect:
         errors.append("commit_sha != expected head (stale evidence)")
+    if receipt_path is not None:
+        try:
+            receipt = json.load(open(receipt_path, encoding="utf-8-sig"))
+        except Exception as e:
+            errors.append(f"receipt unreadable (fail-closed): {type(e).__name__}")
+        else:
+            errors += check_receipt(receipt, raw, expect)
+            r = result.get("runner") if isinstance(result, dict) else None
+            if isinstance(r, dict) and (
+                    receipt.get("runner_image_os") != r.get("image_os") or
+                    receipt.get("runner_image_version") !=
+                    r.get("image_version")):
+                errors.append("receipt runner image != result runner image")
     for e in errors:
         print("FAIL", e)
     print("PASS windows-probe re-derived (probe only, no cell claimed)"
