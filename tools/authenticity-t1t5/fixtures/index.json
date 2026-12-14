@@ -4,37 +4,49 @@
       "checker": "check_windows_probe",
       "expected": "pass",
       "file": "windows-probe-good.json",
-      "sha256": "b8aaae30acf04ae3523d1b93c76db89331352035d9a14a1c242e2371878396a0"
+      "sha256": "a783f6396b29d5ea8a62a50ecf87f341e80222632889d6b395fbe44ce5451635"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-bypass-enabled.json",
-      "sha256": "f5e5528a1c3a6406bf740eb23ba27cfc083ade474924e5b45a445fcc04ca4985"
+      "sha256": "407dab9dbc9a67c6c55a59fc04dd65dd61caaeee074330bd8ecce7d4f9330a77"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-cells-claimed.json",
-      "sha256": "69c550c521d347308102f44245c563743352589dd76268da0d46f01a437c0884"
+      "sha256": "6e2c85dd9cc623051d8e49ddbb1a88b7b82869e369f6c174e877b5b08eeeaedc"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-squat-busy.json",
-      "sha256": "dfe2382b47a77d9703973e6026400f22a545f156366957a0f511d388d5706ecd"
+      "sha256": "4b50fcedb75cec4c903c4b23bec665dddaf2e8752f76fdb55a3be5c5c9ebab95"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-claim-inflated.json",
-      "sha256": "e91a47dfe3263806cf759bc30377a1a81e8a1fd6e5360a1ab6cab701e31aea79"
+      "sha256": "d6d8aabda136d1b798556a0cf1f38e8bf124f07c5d4c6bc71a0c6d4948ae68ed"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-runner-linux.json",
-      "sha256": "eac5cd140ed04b771cd2ac4ea40ade85f8a4a769869896abc035f629043b9888"
+      "sha256": "d6758215a8214c3d39e9b1400a6374c26f63df3885e3f5259c30aed4e09cc4ce"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-fingerprint-user-mismatch.json",
+      "sha256": "24bbbeb2e845d71a61c5c84496e3569ffde19c495b97b0eb68403248a493ae52"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-fingerprint-integrity-above.json",
+      "sha256": "4b62d09dc15c35f4f7c29e6dc4c362447cb304886039a96122d0355f1b51b120"
     }
   ],
   "schema_version": 1

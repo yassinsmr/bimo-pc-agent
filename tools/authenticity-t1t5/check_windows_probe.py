@@ -28,6 +28,146 @@ BYPASS_PRIVILEGES = {"SeBackupPrivilege", "SeRestorePrivilege",
 def _bool(v):
     return type(v) is bool
 
+# Council 233 idea I4 (cycle 407): structured GetTokenInformation
+# fingerprint of BOTH tokens (restricted child + parent): user/groups/
+# restricted SIDs/integrity/privileges/elevation. Account SIDs
+# (S-1-5-21-*) arrive hashed by the probe (privacy: raw account SIDs
+# never enter evidence); well-known SIDs stay readable. The checker
+# re-derives: same user both sides, child integrity never above
+# parent, and the structured child privilege set must exactly match
+# the whoami /priv dump (two independent reads of the same token).
+INTEGRITY_RIDS = {0, 4096, 8192, 8448, 12288, 16384, 20480, 28672}
+SID_RE = re.compile(r"account:[0-9a-f]{64}|S-\d+(-\d+){1,15}")
+
+def _sid(v):
+    # Raw account SIDs are refused: the probe must hash S-1-5-21-*.
+    return isinstance(v, str) and SID_RE.fullmatch(v) is not None \
+        and not v.startswith("S-1-5-21-")
+
+def _sid_list(v):
+    if not isinstance(v, list) or len(v) > 128:
+        return False
+    seen = set()
+    for e in v:
+        if not (isinstance(e, dict) and set(e) == {"sid", "attrs"}
+                and _sid(e["sid"]) and type(e["attrs"]) is int
+                and 0 <= e["attrs"] <= 0xFFFFFFFF
+                and e["sid"] not in seen):
+            return False
+        seen.add(e["sid"])
+    return True
+
+def _fingerprint_side(v):
+    if not isinstance(v, dict) or set(v) != {
+            "user_sid", "groups", "restricted_sids", "integrity_rid",
+            "integrity_attrs", "privileges", "elevation",
+            "elevation_type", "is_restricted", "owner_sid",
+            "primary_group_sid"}:
+        return False
+    privs = v["privileges"]
+    if not isinstance(privs, list) or not (1 <= len(privs) <= 64):
+        return False
+    seen = set()
+    for e in privs:
+        if not (isinstance(e, dict) and set(e) == {"name", "attrs"}
+                and isinstance(e["name"], str)
+                and e["name"].startswith("Se")
+                and e["name"][2:].isalpha()
+                and type(e["attrs"]) is int
+                and 0 <= e["attrs"] <= 0xFFFFFFFF
+                and e["name"] not in seen):
+            return False
+        seen.add(e["name"])
+    return (_sid(v["user_sid"]) and _sid(v["owner_sid"])
+            and _sid(v["primary_group_sid"])
+            and _sid_list(v["groups"])
+            and _sid_list(v["restricted_sids"])
+            and v["integrity_rid"] in INTEGRITY_RIDS
+            and type(v["integrity_attrs"]) is int
+            and 0 <= v["integrity_attrs"] <= 0xFFFFFFFF
+            and v["elevation"] in (0, 1)
+            and type(v["elevation"]) is int
+            and v["elevation_type"] in (1, 2, 3)
+            and type(v["elevation_type"]) is int
+            and _bool(v["is_restricted"]))
+
+def check_fingerprint(fp, whoami_privs):
+    """Returns True only on a fully re-derived fingerprint."""
+    if not isinstance(fp, dict) or set(fp) != {
+            "source", "restricted", "parent"}:
+        return False
+    if fp["source"] != "GetTokenInformation":
+        return False
+    child, parent = fp["restricted"], fp["parent"]
+    if not (_fingerprint_side(child) and _fingerprint_side(parent)):
+        return False
+    if child["user_sid"] != parent["user_sid"]:
+        return False
+    if child["integrity_rid"] > parent["integrity_rid"]:
+        return False
+    # A basic-user restricted token: not elevated, restricted flag
+    # set, restricted SIDs present, groups and privileges only ever
+    # removed relative to the parent, same primary group, integrity
+    # SID carrying SE_GROUP_INTEGRITY (0x20) both sides.
+    if child["elevation"] != 0 or child["is_restricted"] is not True:
+        return False
+    if child["elevation_type"] == 2:  # TokenElevationTypeFull
+        return False
+    if not child["restricted_sids"]:
+        return False
+    if not {e["sid"] for e in child["groups"]} <= \
+            {e["sid"] for e in parent["groups"]}:
+        return False
+    if not {e["name"] for e in child["privileges"]} <= \
+            {e["name"] for e in parent["privileges"]}:
+        return False
+    if child["primary_group_sid"] != parent["primary_group_sid"]:
+        return False
+    if not (child["integrity_attrs"] & 0x20
+            and parent["integrity_attrs"] & 0x20):
+        return False
+    # Structured privileges must match the whoami dump exactly
+    # (name set + enabled bit SE_PRIVILEGE_ENABLED=0x2).
+    if not isinstance(whoami_privs, list):
+        return False
+    structured = {e["name"]: bool(e["attrs"] & 2)
+                  for e in child["privileges"]}
+    dumped = {}
+    for e in whoami_privs:
+        if isinstance(e, dict) and "name" in e and "state" in e:
+            dumped[e["name"]] = e["state"] == "Enabled"
+    return structured == dumped
+
+def check_atlas(atlas, result):
+    """Council 233 idea I6 (cycle 407): privilege atlas per runner
+    image. The restricted privilege set for a known image_os must
+    match the frozen atlas exactly; an unknown image is named drift
+    (fail-closed), never silently absorbed."""
+    if not isinstance(atlas, dict) or set(atlas) != {
+            "schema_version", "images"}:
+        return ["atlas fields != closed schema (fail-closed)"]
+    if atlas.get("schema_version") != 1 or \
+            not isinstance(atlas.get("images"), dict):
+        return ["atlas malformed (fail-closed)"]
+    runner = result.get("runner") if isinstance(result, dict) else None
+    token = result.get("token") if isinstance(result, dict) else None
+    image = runner.get("image_os") if isinstance(runner, dict) else None
+    entry = atlas["images"].get(image) if isinstance(image, str) else None
+    if not isinstance(entry, dict) or set(entry) != {
+            "restricted_privileges"}:
+        return [f"privilege atlas has no entry for image {image!r} "
+                "(drift named, update atlas deliberately)"]
+    got = token.get("restricted_privileges") \
+        if isinstance(token, dict) else None
+    norm = lambda v: sorted((e.get("name"), e.get("state"))
+                            for e in v) if isinstance(v, list) and \
+        all(isinstance(e, dict) for e in v) else None
+    if norm(got) is None or norm(got) != norm(
+            entry["restricted_privileges"]):
+        return [f"restricted privileges drifted from atlas for "
+                f"image {image!r}"]
+    return []
+
 def check(result):
     if not isinstance(result, dict):
         return ["result is not an object (fail-closed)"]
@@ -119,7 +259,7 @@ def check(result):
         errors.append("token is not an object (fail-closed)")
         token = {}
     if set(token) - {"restricted_privileges", "parent_privilege_count",
-                     "dump_diag"}:
+                     "dump_diag", "fingerprint"}:
         errors.append("token unknown fields (closed schema)")
     privs = token.get("restricted_privileges")
     priv_ok = isinstance(privs, list) and 1 <= len(privs) <= 64
@@ -147,11 +287,18 @@ def check(result):
     diag = token.get("dump_diag")
     diag_ok = diag is None or (isinstance(diag, str) and
         re.fullmatch(r"absent|len=\d+( err)?", diag) is not None)
-    derived_token = priv_ok and type(ppc) is int and ppc > 0 and diag_ok
+    fp_ok = check_fingerprint(token.get("fingerprint"), privs)
+    derived_token = priv_ok and type(ppc) is int and ppc > 0 \
+        and diag_ok and fp_ok
     if not derived_token:
         errors.append("token privilege dump missing/malformed or an "
                       "bypass privilege present / non-allowlisted "
                       "enabled privilege invalidates ACL evidence")
+    if not fp_ok:
+        errors.append("token fingerprint missing/malformed or "
+                      "parent/child comparison failed (user mismatch, "
+                      "child integrity above parent, or structured "
+                      "privileges != whoami dump)")
     runner = result.get("runner")
     if not isinstance(runner, dict):
         errors.append("runner is not an object (fail-closed)")
@@ -215,7 +362,48 @@ def _good():
                            "state": "Enabled"},
                       ],
                       "parent_privilege_count": 24,
-                      "dump_diag": "len=512"},
+                      "dump_diag": "len=512",
+                      "fingerprint": {
+                          "source": "GetTokenInformation",
+                          "restricted": {
+                              "user_sid": "account:" + "c" * 64,
+                              "groups": [
+                                  {"sid": "S-1-1-0", "attrs": 7},
+                                  {"sid": "S-1-5-32-545",
+                                   "attrs": 7}],
+                              "restricted_sids": [
+                                  {"sid": "S-1-5-12", "attrs": 0}],
+                              "integrity_rid": 8192,
+                              "integrity_attrs": 96,
+                              "privileges": [
+                                  {"name": "SeChangeNotifyPrivilege",
+                                   "attrs": 3}],
+                              "elevation": 0, "elevation_type": 3,
+                              "is_restricted": True,
+                              "owner_sid": "account:" + "c" * 64,
+                              "primary_group_sid":
+                                  "account:" + "d" * 64},
+                          "parent": {
+                              "user_sid": "account:" + "c" * 64,
+                              "groups": [
+                                  {"sid": "S-1-1-0", "attrs": 7},
+                                  {"sid": "S-1-5-32-545",
+                                   "attrs": 7},
+                                  {"sid": "S-1-5-32-544",
+                                   "attrs": 15}],
+                              "restricted_sids": [],
+                              "integrity_rid": 12288,
+                              "integrity_attrs": 96,
+                              "privileges": [
+                                  {"name": "SeChangeNotifyPrivilege",
+                                   "attrs": 3},
+                                  {"name": "SeDebugPrivilege",
+                                   "attrs": 0}],
+                              "elevation": 1, "elevation_type": 2,
+                              "is_restricted": False,
+                              "owner_sid": "S-1-5-32-544",
+                              "primary_group_sid":
+                                  "account:" + "d" * 64}}},
             "runner": {"image_os": "win25", "image_version": "20261201.1",
                        "runner_os": "Windows", "runner_arch": "X64"}}
 
@@ -299,6 +487,24 @@ def main(argv):
             lambda d: d["runner"].update(image_version=""))
         mut("sddl-no-deny-ace",
             lambda d: d["acl"].update(journal_sddl="D:P(A;;FA;;;S-1-5-21-1)"))
+        mut("fingerprint-missing",
+            lambda d: d["token"].pop("fingerprint"))
+        mut("fingerprint-user-mismatch",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                user_sid="account:" + "e" * 64))
+        mut("fingerprint-child-integrity-above-parent",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                integrity_rid=16384))
+        mut("fingerprint-raw-account-sid",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                user_sid="S-1-5-21-111-222-333-1001"))
+        mut("fingerprint-privileges-vs-whoami",
+            lambda d: d["token"]["fingerprint"]["restricted"][
+                "privileges"].append(
+                    {"name": "SeShutdownPrivilege", "attrs": 0}))
+        mut("fingerprint-enabled-bit-vs-whoami",
+            lambda d: d["token"]["fingerprint"]["restricted"][
+                "privileges"][0].update(attrs=1))
         failed = 0
         for name, doc, want_pass in cases:
             errors = check(doc)
@@ -320,6 +526,20 @@ def main(argv):
         bad = dict(rcpt, result_sha256="b" * 64)
         if not check_receipt(bad, raw, "a" * 40):
             print("FAIL receipt-hash-mismatch accepted"); failed += 1
+        atlas = {"schema_version": 1, "images": {"win25": {
+            "restricted_privileges": [
+                {"name": "SeChangeNotifyPrivilege",
+                 "state": "Enabled"}]}}}
+        if check_atlas(atlas, _good()):
+            print("FAIL atlas-good rejected"); failed += 1
+        drift = _good()
+        drift["token"]["restricted_privileges"].append(
+            {"name": "SeShutdownPrivilege", "state": "Disabled"})
+        if not check_atlas(atlas, drift):
+            print("FAIL atlas-drift accepted"); failed += 1
+        unknown = _good(); unknown["runner"]["image_os"] = "win99"
+        if not check_atlas(atlas, unknown):
+            print("FAIL atlas-unknown-image accepted"); failed += 1
         print(f"windows-probe-check selftest "
               f"{'PASS' if failed == 0 else 'FAIL'} {len(cases)-failed}/{len(cases)}")
         return 1 if failed else 0
@@ -350,8 +570,13 @@ def main(argv):
         i = argv.index("--receipt")
         receipt_path = argv[i + 1] if i + 1 < len(argv) else None
         argv = argv[:i] + argv[i + 2:]
+    atlas_path = None
+    if "--atlas" in argv:
+        i = argv.index("--atlas")
+        atlas_path = argv[i + 1] if i + 1 < len(argv) else None
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) != 2:
-        print("usage: check_windows_probe.py <result.json> [--expect-commit SHA] [--manifest M] [--cards C] [--receipt R]")
+        print("usage: check_windows_probe.py <result.json> [--expect-commit SHA] [--manifest M] [--cards C] [--receipt R] [--atlas A]")
         return 2
     try:
         raw = open(argv[1], "rb").read()
@@ -375,6 +600,13 @@ def main(argv):
                     receipt.get("runner_image_version") !=
                     r.get("image_version")):
                 errors.append("receipt runner image != result runner image")
+    if atlas_path is not None:
+        try:
+            atlas = json.load(open(atlas_path, encoding="utf-8-sig"))
+        except Exception as e:
+            errors.append(f"atlas unreadable (fail-closed): {type(e).__name__}")
+        else:
+            errors += check_atlas(atlas, result)
     for e in errors:
         print("FAIL", e)
     print("PASS windows-probe re-derived (probe only, no cell claimed)"

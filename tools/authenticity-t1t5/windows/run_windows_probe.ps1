@@ -138,16 +138,151 @@ if (Test-Path $privFile) {
   $errPriv = Get-Content $privErr -Raw -ErrorAction SilentlyContinue
   if ($errPriv) { $privDiag += ' err' }
 }
-if (Test-Path $privErr) {
-  $errPriv = Get-Content $privErr -Raw -ErrorAction SilentlyContinue
-  if ($errPriv) { $privDiag += " err=" + ($errPriv -replace '\s+', ' ').Substring(0, [Math]::Min(120, $errPriv.Length)) }
-}
 $bypassNames = @('SeBackupPrivilege','SeRestorePrivilege',
   'SeTakeOwnershipPrivilege','SeDebugPrivilege','SeLoadDriverPrivilege',
   'SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege',
   'SeTcbPrivilege','SeCreateTokenPrivilege','SeSecurityPrivilege')
 $bypassEnabled = @($restrictedPrivs | Where-Object {
   $_.state -eq 'Enabled' -and $bypassNames -contains $_.name })
+
+# --- Token fingerprint (council 233 idea I4, cycle 407): structured
+# GetTokenInformation dump of BOTH tokens via a tiny compiled helper
+# (parent runs it directly, restricted child via the same trustlevel).
+# Account SIDs (S-1-5-21-*) are hashed inside the helper: raw account
+# SIDs never enter evidence. Checker re-derives user equality, child
+# integrity <= parent, and structured privileges == whoami dump.
+$tokenDumpSrc = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+public static class TokenDump {
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32.dll", SetLastError=true)]
+  static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr t);
+  [DllImport("advapi32.dll", SetLastError=true)]
+  static extern bool GetTokenInformation(IntPtr t, int cls, IntPtr buf,
+    int len, out int ret);
+  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern bool ConvertSidToStringSid(IntPtr sid, out IntPtr str);
+  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern bool LookupPrivilegeName(string sys, ref long luid,
+    StringBuilder name, ref int len);
+  [DllImport("advapi32.dll")] static extern bool IsTokenRestricted(IntPtr t);
+  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  static IntPtr Info(IntPtr t, int cls) {
+    int ret; GetTokenInformation(t, cls, IntPtr.Zero, 0, out ret);
+    IntPtr buf = Marshal.AllocHGlobal(ret);
+    if (!GetTokenInformation(t, cls, buf, ret, out ret))
+      throw new Exception("GetTokenInformation class " + cls +
+        " err " + Marshal.GetLastWin32Error());
+    return buf;
+  }
+  static string Sid(IntPtr sid) {
+    IntPtr s;
+    if (!ConvertSidToStringSid(sid, out s)) throw new Exception("sid");
+    string v = Marshal.PtrToStringUni(s); LocalFree(s);
+    if (v.StartsWith("S-1-5-21-")) {
+      using (SHA256 h = SHA256.Create()) {
+        byte[] d = h.ComputeHash(Encoding.UTF8.GetBytes(v));
+        StringBuilder sb = new StringBuilder("account:");
+        foreach (byte b in d) sb.Append(b.ToString("x2"));
+        return sb.ToString();
+      }
+    }
+    return v;
+  }
+  static string SidList(IntPtr buf) {
+    int n = Marshal.ReadInt32(buf);
+    int first = IntPtr.Size == 8 ? 8 : 4;
+    int stride = IntPtr.Size == 8 ? 16 : 8;
+    StringBuilder sb = new StringBuilder("[");
+    for (int i = 0; i < n; i++) {
+      IntPtr e = IntPtr.Add(buf, first + i * stride);
+      if (i > 0) sb.Append(",");
+      sb.Append("{\"sid\":\"").Append(Sid(Marshal.ReadIntPtr(e)))
+        .Append("\",\"attrs\":")
+        .Append(Marshal.ReadInt32(e, IntPtr.Size)).Append("}");
+    }
+    return sb.Append("]").ToString();
+  }
+  public static int Main() {
+    IntPtr tok;
+    if (!OpenProcessToken(GetCurrentProcess(), 8, out tok))
+      throw new Exception("OpenProcessToken");
+    StringBuilder o = new StringBuilder("{");
+    IntPtr user = Info(tok, 1);
+    o.Append("\"user_sid\":\"").Append(Sid(Marshal.ReadIntPtr(user)))
+     .Append("\",");
+    o.Append("\"groups\":").Append(SidList(Info(tok, 2))).Append(",");
+    o.Append("\"restricted_sids\":")
+     .Append(SidList(Info(tok, 11))).Append(",");
+    IntPtr integ = Info(tok, 25);
+    IntPtr isid = Marshal.ReadIntPtr(integ);
+    int sub = Marshal.ReadByte(isid, 1);
+    int rid = Marshal.ReadInt32(isid, 8 + 4 * (sub - 1));
+    o.Append("\"integrity_rid\":").Append(rid)
+     .Append(",\"integrity_attrs\":")
+     .Append(Marshal.ReadInt32(integ, IntPtr.Size)).Append(",");
+    IntPtr priv = Info(tok, 3);
+    int pn = Marshal.ReadInt32(priv);
+    o.Append("\"privileges\":[");
+    for (int i = 0; i < pn; i++) {
+      IntPtr e = IntPtr.Add(priv, 4 + i * 12);
+      long luid = Marshal.ReadInt64(e);
+      StringBuilder name = new StringBuilder(256); int len = 256;
+      if (!LookupPrivilegeName(null, ref luid, name, ref len))
+        throw new Exception("LookupPrivilegeName");
+      if (i > 0) o.Append(",");
+      o.Append("{\"name\":\"").Append(name).Append("\",\"attrs\":")
+       .Append(Marshal.ReadInt32(e, 8)).Append("}");
+    }
+    o.Append("],");
+    o.Append("\"elevation\":")
+     .Append(Marshal.ReadInt32(Info(tok, 20))).Append(",");
+    o.Append("\"elevation_type\":")
+     .Append(Marshal.ReadInt32(Info(tok, 18))).Append(",");
+    o.Append("\"is_restricted\":")
+     .Append(IsTokenRestricted(tok) ? "true" : "false").Append(",");
+    o.Append("\"owner_sid\":\"")
+     .Append(Sid(Marshal.ReadIntPtr(Info(tok, 4)))).Append("\",");
+    o.Append("\"primary_group_sid\":\"")
+     .Append(Sid(Marshal.ReadIntPtr(Info(tok, 5)))).Append("\"}");
+    Console.WriteLine(o.ToString());
+    CloseHandle(tok);
+    return 0;
+  }
+}
+'@
+$tokenDumpExe = Join-Path $work 'token-dump.exe'
+Add-Type -TypeDefinition $tokenDumpSrc -OutputAssembly $tokenDumpExe `
+  -OutputType ConsoleApplication
+$parentFp = $null; $childFp = $null
+try { $parentFp = (& $tokenDumpExe | Out-String | ConvertFrom-Json) } catch {}
+$fpFile = Join-Path $work 'restricted-fingerprint.json'
+$fpErr = Join-Path $work 'restricted-fingerprint.err'
+$fpArg = "/trustlevel:0x20000 `"cmd /c $tokenDumpExe>\`"$fpFile\`" 2>\`"$fpErr\`"`""
+$null = Start-Process runas -ArgumentList $fpArg -Wait -PassThru -WindowStyle Hidden
+$deadline = (Get-Date).AddSeconds(5)
+while ((Get-Date) -lt $deadline -and -not (Test-Path $fpFile)) {
+  Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 500
+try {
+  $childFp = (Get-Content $fpFile -Raw | ConvertFrom-Json)
+} catch {}
+$fingerprint = $null
+$fpOk = $false
+if ($parentFp -and $childFp) {
+  $fingerprint = [ordered]@{
+    source = 'GetTokenInformation'
+    restricted = $childFp
+    parent = $parentFp
+  }
+  $fpOk = ($childFp.user_sid -eq $parentFp.user_sid) -and
+    ($childFp.integrity_rid -le $parentFp.integrity_rid)
+}
 
 # --- Pipe probe: client identity extraction + first-instance squat refusal.
 Add-Type -TypeDefinition @'
@@ -217,7 +352,7 @@ $result = [ordered]@{
   mode = 'ci-dry'
   boundary_kind = 'windows-acl-pipe-probe'
   enablement = 'blocked'
-  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
+  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $fpOk -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
   commit_sha = $env:GITHUB_SHA
   manifest_sha256 = 'd0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b'
   cards_sha256 = '7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe'
@@ -255,6 +390,7 @@ $result = [ordered]@{
     restricted_privileges = $restrictedPrivs
     parent_privilege_count = [int]$parentPrivs.Count
     dump_diag = $privDiag
+    fingerprint = $fingerprint
   }
   runner = [ordered]@{
     image_os = "$env:ImageOS"
@@ -264,7 +400,7 @@ $result = [ordered]@{
   }
 }
 $resultPath = Join-Path $EvidenceDir 'windows-probe-result.json'
-$result | ConvertTo-Json -Depth 5 | Out-File $resultPath -Encoding utf8
+$result | ConvertTo-Json -Depth 8 | Out-File $resultPath -Encoding utf8
 # Council 231 idea M5: hash-bound receipt over the exact result bytes +
 # commit + runner image; checker re-derives, stale/swapped is named.
 $receipt = [ordered]@{
@@ -282,4 +418,4 @@ $receipt = [ordered]@{
 }
 $receipt | ConvertTo-Json -Depth 3 |
   Out-File (Join-Path $EvidenceDir 'windows-probe-receipt.json') -Encoding utf8
-Write-Host "windows-probe privs=$($restrictedPrivs.Count) bypass_enabled=$($bypassEnabled.Count) image=$env:ImageOS/$env:ImageVersion done: acl_refused=$(-not $restrictedWrote) pos=$posWrote mutant=$mutantWrote squat_refused=$squatRefused ($squatErrorName) client_pid=$clientPid image=$clientImage"
+Write-Host "windows-probe privs=$($restrictedPrivs.Count) bypass_enabled=$($bypassEnabled.Count) fp_ok=$fpOk child_integrity=$($childFp.integrity_rid) parent_integrity=$($parentFp.integrity_rid) child_elev=$($childFp.elevation)/$($childFp.elevation_type) child_restricted=$($childFp.is_restricted) child_groups=$(@($childFp.groups).Count) parent_groups=$(@($parentFp.groups).Count) image=$env:ImageOS/$env:ImageVersion done: acl_refused=$(-not $restrictedWrote) pos=$posWrote mutant=$mutantWrote squat_refused=$squatRefused ($squatErrorName) client_pid=$clientPid image=$clientImage"

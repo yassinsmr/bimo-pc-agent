@@ -134,6 +134,15 @@ ALLOWED_ACCEPTED = {
     ("check_windows_probe", ("runner", "image_version")),
     ("check_windows_probe", ("runner", "runner_arch")),
     ("check_windows_probe", ("token", "dump_diag")),
+    # I4 (cycle 407): parent-only groups are contrast identity; the
+    # checked relation is child groups subset-of parent, so removing
+    # a parent-only group re-derives the same verdict.
+    ("check_windows_probe",
+     ("token", "fingerprint", "parent", "groups", "len")),
+    # Child elevation_type Default(1)<->Limited(3) is one equivalence
+    # class (both non-elevated); Full(2) is rejected by the checker.
+    ("check_windows_probe",
+     ("token", "fingerprint", "restricted", "elevation_type")),
 }
 ACCEPTED_CAP = 40
 
