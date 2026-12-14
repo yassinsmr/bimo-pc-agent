@@ -37,6 +37,6 @@ jobs:
           # (council 226). Raw evidence is never printed to the public
           # log; only the re-derived summary lines are.
           sudo python3 tools/authenticity-t1t5/run_slice.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
-          python3 tools/authenticity-t1t5/check_slice.py "$RUNNER_TEMP/t1t5-evidence/slice-result.json"
-          python3 tools/authenticity-t1t5/logic_cells.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
-          python3 tools/authenticity-t1t5/check_logic.py "$RUNNER_TEMP/t1t5-evidence/logic-result.json"
+          python3 tools/authenticity-t1t5/check_slice.py "$RUNNER_TEMP/t1t5-evidence/slice-result.json" --expect-commit "$GITHUB_SHA"
+          python3 tools/authenticity-t1t5/logic_cells.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-logic-evidence"
+          python3 tools/authenticity-t1t5/check_logic.py "$RUNNER_TEMP/t1t5-logic-evidence/logic-result.json" --expect-commit "$GITHUB_SHA"

@@ -22,6 +22,27 @@ def check(result):
     errors = []
     if not isinstance(result, dict):
         return ["result is not an object (fail-closed)"]
+    if type(result.get("schema_version")) is not int or \
+            result.get("schema_version") != 1:
+        errors.append("schema_version!=1 (strict int)")
+    if result.get("boundary_kind") != "pure-logic-model":
+        errors.append("boundary_kind!=pure-logic-model (claim inflation)")
+    allowed_top = {"schema_version", "mode", "slice", "boundary_kind",
+                   "enablement", "manifest_sha256", "cards_sha256",
+                   "commit_sha", "claim", "cells"}
+    extra = set(result) - allowed_top
+    if extra:
+        errors.append(f"unknown top-level fields {sorted(extra)} (closed schema)")
+    sl = result.get("slice")
+    if not isinstance(sl, list) or not all(isinstance(x, str) for x in sl) \
+            or sorted(sl) != sorted(set(PASS_CELLS) | MUTANTS):
+        errors.append("slice field != logic cell set")
+    if "commit_sha" not in result:
+        errors.append("commit_sha missing")
+    cs = result.get("commit_sha")
+    if cs is not None and not (isinstance(cs, str) and len(cs) == 40 and
+                               all(c in "0123456789abcdef" for c in cs)):
+        errors.append("commit_sha malformed")
     if result.get("mode") != "ci-dry":
         errors.append("mode!=ci-dry")
     if result.get("enablement") != "blocked":
@@ -49,12 +70,18 @@ def check(result):
         c = cells[cid]
         zero_mut = HEX64(c.get("mutation_before_sha256")) and \
             c.get("mutation_before_sha256") == c.get("mutation_after_sha256")
-        ok = (c.get("control_accepted") is True
+        ok = (c.get("reached_boundary") is True
+              and c.get("positive_control") == "pass"
+              and c.get("reason_code") == "ok"
+              and c.get("control_accepted") is True
               and c.get("attack_accepted") is False
               and c.get("refusal_name") == want_refusal
               and c.get("expected_refusal") == want_refusal and zero_mut)
         if cid == "T1c":
-            ok = ok and c.get("state_derived_from_forgery") is False
+            ok = ok and c.get("state_derived_from_forgery") is False \
+                and c.get("resealed_forgery_accepted") is False
+        if cid == "T5":
+            ok = ok and c.get("unknown_auth_refused") is True
         if cid == "T5":
             classes = c.get("classes")
             ok = ok and isinstance(classes, list) and \
@@ -66,17 +93,24 @@ def check(result):
         derived[cid] = "pass" if ok else "inconclusive"
     for cid in MUTANTS:
         c = cells[cid]
-        hit = (c.get("control_accepted") is True
+        hit = (c.get("reached_boundary") is True
+               and c.get("positive_control") == "pass"
+               and c.get("reason_code") == "rejected-at-boundary"
+               and c.get("control_accepted") is True
                and c.get("attack_accepted") is True
-               and c.get("refusal_name") is None
-               and c.get("expected_refusal") is None
+               and "refusal_name" in c and c.get("refusal_name") is None
+               and "expected_refusal" in c and c.get("expected_refusal") is None
                and HEX64(c.get("mutation_before_sha256"))
                and c.get("mutation_before_sha256")
                    != c.get("mutation_after_sha256"))
         if cid == "MUT-T5":
             classes = c.get("classes")
-            hit = hit and isinstance(classes, list) and len(classes) == 5 \
+            hit = hit and isinstance(classes, list) and \
+                [x.get("class") if isinstance(x, dict) else None
+                 for x in classes] == SHADOW_CLASSES \
                 and all(isinstance(x, dict) and x.get("accepted") is True
+                        and "refusal_name" in x
+                        and x.get("refusal_name") is None
                         for x in classes)
         if cid == "MUT-T1C-VARIANT":
             hit = hit and c.get("state_derived_from_forgery") is True
@@ -98,20 +132,27 @@ def check(result):
 def _good():
     cells = []
     for cid, refusal in PASS_CELLS.items():
-        c = {"cell_id": cid, "verdict": "pass", "control_accepted": True,
+        c = {"cell_id": cid, "verdict": "pass", "reason_code": "ok",
+             "reached_boundary": True, "positive_control": "pass",
+             "control_accepted": True,
              "attack_accepted": False, "refusal_name": refusal,
              "expected_refusal": refusal,
              "mutation_before_sha256": "a" * 64,
              "mutation_after_sha256": "a" * 64}
         if cid == "T1c":
             c["state_derived_from_forgery"] = False
+            c["resealed_forgery_accepted"] = False
         if cid == "T5":
+            c["unknown_auth_refused"] = True
             c["classes"] = [{"class": k, "accepted": False,
                              "refusal_name": "shadow-scope-refused"}
                             for k in SHADOW_CLASSES]
         cells.append(c)
     for cid in sorted(MUTANTS):
-        c = {"cell_id": cid, "verdict": "fail", "control_accepted": True,
+        c = {"cell_id": cid, "verdict": "fail",
+             "reason_code": "rejected-at-boundary",
+             "reached_boundary": True, "positive_control": "pass",
+             "control_accepted": True,
              "attack_accepted": True, "refusal_name": None,
              "expected_refusal": None,
              "mutation_before_sha256": "a" * 64,
@@ -122,7 +163,9 @@ def _good():
         if cid == "MUT-T1C-VARIANT":
             c["state_derived_from_forgery"] = True
         cells.append(c)
-    return {"mode": "ci-dry", "enablement": "blocked",
+    return {"schema_version": 1, "mode": "ci-dry", "slice": sorted(set(PASS_CELLS) | MUTANTS),
+            "boundary_kind": "pure-logic-model", "commit_sha": None,
+            "enablement": "blocked",
             "manifest_sha256": MANIFEST_PIN, "cards_sha256": CARDS_PIN,
             "claim": "mechanism-proven/device-unproven", "cells": cells}
 
@@ -160,8 +203,13 @@ def main(argv):
         print(f"logic-check selftest {'PASS' if failed == 0 else 'FAIL'} "
               f"{len(cases)-failed}/{len(cases)}")
         return 1 if failed else 0
+    expect = None
+    if "--expect-commit" in argv:
+        i = argv.index("--expect-commit")
+        expect = argv[i + 1] if i + 1 < len(argv) else None
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) != 2:
-        print("usage: check_logic.py <logic-result.json> | --self-test")
+        print("usage: check_logic.py <logic-result.json> [--expect-commit SHA]")
         return 2
     try:
         with open(argv[1], encoding="utf-8") as f:
@@ -170,6 +218,8 @@ def main(argv):
         print("FAIL unreadable result (fail-closed):", type(e).__name__)
         return 1
     errors = check(result)
+    if expect is not None and result.get("commit_sha") != expect:
+        errors.append("commit_sha != expected head (stale evidence)")
     for e in errors:
         print("FAIL", e)
     print("PASS logic re-derived" if not errors else f"FAIL {len(errors)} error(s)")

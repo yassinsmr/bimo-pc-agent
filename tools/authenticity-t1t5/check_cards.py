@@ -9,6 +9,7 @@ swapping cards+manifest together still fails. Test tool only, stdlib only.
 import copy, hashlib, json, os, sys
 
 PINNED_CARDS_SHA256 = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
+PINNED_MANIFEST_SHA256 = "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b"
 REQUIRED = ("threat", "entry", "boundary", "verdict_rule")
 
 def canonical(obj):
@@ -21,12 +22,16 @@ def check(manifest, cards):
     if not isinstance(manifest, dict) or not isinstance(cards, dict):
         return ["manifest/cards is not an object (fail-closed)"]
     if not isinstance(manifest.get("cells"), list) or not all(
-            isinstance(c, dict) for c in manifest["cells"]):
+            isinstance(c, dict) and isinstance(c.get("cell_id"), str)
+            for c in manifest["cells"]):
         return ["manifest cells malformed (fail-closed)"]
     if not isinstance(cards.get("cells"), list) or not all(
-            isinstance(c, dict) for c in cards["cells"]):
+            isinstance(c, dict) and isinstance(c.get("cell_id"), str)
+            for c in cards["cells"]):
         return ["cards cells is not a list of objects (fail-closed)"]
     errors = []
+    if hashlib.sha256(canonical(manifest)).hexdigest() != PINNED_MANIFEST_SHA256:
+        errors.append("manifest does not match pinned hash (goalposts moved)")
     if cards.get("cards_version") != 1:
         errors.append("cards_version!=1")
     if cards_sha256(cards) != PINNED_CARDS_SHA256:

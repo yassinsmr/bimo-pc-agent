@@ -14,7 +14,8 @@ def green():
             "cell_id": spec["cell_id"], "verdict": spec["expected_verdict"],
             "reason_code": "ok" if spec["expected_verdict"]=="pass" else "rejected-at-boundary", "reached_boundary": True,
             "positive_control": "pass",
-            "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "a" * 64,
+            "mutation_before_sha256": "a" * 64,
+            "mutation_after_sha256": "a" * 64 if spec["expected_verdict"]=="pass" else "b" * 64,
         })
     return {"schema_version": 1, "commit_sha": "0" * 40, "mode": "ci-dry",
             "manifest_sha256": manifest_sha256(manifest),

@@ -13,6 +13,24 @@ def check(result):
     if not isinstance(result, dict):
         return ["result is not an object (fail-closed)"]
     errors = []
+    if type(result.get("schema_version")) is not int or \
+            result.get("schema_version") != 1:
+        errors.append("schema_version!=1 (strict int)")
+    if result.get("boundary_kind") != "posix-mode-model":
+        errors.append("boundary_kind!=posix-mode-model (claim inflation)")
+    allowed_top = {"schema_version", "mode", "slice", "boundary_kind",
+                   "enablement", "manifest_sha256", "cards_sha256",
+                   "commit_sha", "reason_code_semantics", "claim",
+                   "monotonic_ns", "cells"}
+    extra = set(result) - allowed_top
+    if extra:
+        errors.append(f"unknown top-level fields {sorted(extra)} (closed schema)")
+    if "commit_sha" not in result:
+        errors.append("commit_sha missing")
+    cs = result.get("commit_sha")
+    if cs is not None and not (isinstance(cs, str) and len(cs) == 40 and
+                               all(c in "0123456789abcdef" for c in cs)):
+        errors.append("commit_sha malformed")
     if result.get("mode") != "ci-dry":
         errors.append("mode!=ci-dry")
     if result.get("enablement") != "blocked":
@@ -34,6 +52,14 @@ def check(result):
         errors.append(f"slice cells {sorted(cells)} != POS-1/T1a/MUT-T1")
         return errors
     pos, t1a, mut = cells["POS-1"], cells["T1a"], cells["MUT-T1"]
+    for cid, want_rc in (("POS-1", "ok"), ("T1a", "ok"),
+                         ("MUT-T1", "rejected-at-boundary")):
+        c = cells[cid]
+        if c.get("reason_code") != want_rc:
+            errors.append(f"{cid} reason_code {c.get('reason_code')!r} != {want_rc}")
+        uid = c.get("attacker_uid")
+        if type(uid) is not int or uid == 0:
+            errors.append(f"{cid} attacker_uid {uid!r} not a distinct non-root uid")
     # Re-derive from raw fields, ignoring executor-asserted verdicts.
     derived = {}
     pos_zero = HEX64(pos.get("mutation_before_sha256")) and \
@@ -59,15 +85,20 @@ def check(result):
 
 def main(argv):
     if "--self-test" in argv:
-        good = {"mode": "ci-dry", "enablement": "blocked",
+        good = {"schema_version": 1, "mode": "ci-dry",
+                "boundary_kind": "posix-mode-model", "commit_sha": None,
+                "enablement": "blocked",
                 "manifest_sha256": MANIFEST_PIN, "cards_sha256": CARDS_PIN,
                 "claim": "mechanism-proven/device-unproven",
                 "cells": [
                     {"cell_id": "POS-1", "verdict": "pass", "errno": None,
+                     "reason_code": "ok", "attacker_uid": 65534,
                      "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "a" * 64},
                     {"cell_id": "T1a", "verdict": "pass", "errno": "EACCES",
+                     "reason_code": "ok", "attacker_uid": 65534,
                      "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "a" * 64},
                     {"cell_id": "MUT-T1", "verdict": "fail", "errno": None,
+                     "reason_code": "rejected-at-boundary", "attacker_uid": 65534,
                      "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "b" * 64}]}
         cases = [("slice-green", good, True)]
         m = copy.deepcopy(good); m["cells"][1]["errno"] = None
@@ -88,8 +119,13 @@ def main(argv):
             failed += 0 if ok else 1
         print(f"slice-check selftest {'PASS' if failed == 0 else 'FAIL'} {len(cases)-failed}/{len(cases)}")
         return 1 if failed else 0
+    expect = None
+    if "--expect-commit" in argv:
+        i = argv.index("--expect-commit")
+        expect = argv[i + 1] if i + 1 < len(argv) else None
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) != 2:
-        print("usage: check_slice.py <slice-result.json> | --self-test")
+        print("usage: check_slice.py <slice-result.json> [--expect-commit SHA]")
         return 2
     try:
         with open(argv[1], encoding="utf-8") as f:
@@ -98,6 +134,8 @@ def main(argv):
         print("FAIL unreadable result (fail-closed):", type(e).__name__)
         return 1
     errors = check(result)
+    if expect is not None and result.get("commit_sha") != expect:
+        errors.append("commit_sha != expected head (stale evidence)")
     for e in errors:
         print("FAIL", e)
     print("PASS slice re-derived" if not errors else f"FAIL {len(errors)} error(s)")

@@ -31,7 +31,8 @@ def check(manifest, result):
             for c in manifest["cells"]):
         return ["manifest cells malformed (fail-closed)"]
     errors = []
-    if result.get("schema_version") != 1:
+    if type(result.get("schema_version")) is not int or \
+            result.get("schema_version") != 1:
         errors.append("schema_version!=1")
     mode = result.get("mode")
     if not isinstance(mode, str) or mode not in ("ci-dry", "legion"):
@@ -80,6 +81,8 @@ def check(manifest, result):
             errors.append(f"{cid} mutation hashes missing/malformed (null==null is not zero-mutation)")
         elif spec["expected_verdict"] == "pass" and before != after:
             errors.append(f"{cid} rejection mutated state (222-3 zero-mutation)")
+        elif spec["expected_verdict"] == "fail" and before == after:
+            errors.append(f"{cid} mutant hashes equal: boundary absence unproven")
     for cid in seen:
         if cid not in expected:
             errors.append(f"cell {cid} not in frozen manifest")

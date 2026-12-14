@@ -22,7 +22,7 @@ def green_result():
                              else "rejected-at-boundary",
               "reached_boundary": True, "positive_control": "pass",
               "mutation_before_sha256": "a" * 64,
-              "mutation_after_sha256": "a" * 64}
+              "mutation_after_sha256": "a" * 64 if s["expected_verdict"] == "pass" else "b" * 64}
              for s in manifest["cells"]]
     return {"schema_version": 1, "mode": "ci-dry",
             "manifest_sha256": check_result.manifest_sha256(manifest),
@@ -30,18 +30,23 @@ def green_result():
             "verdict": "mechanism-proven/device-unproven", "cells": cells}
 
 def green_slice():
-    return {"mode": "ci-dry", "enablement": "blocked",
+    return {"schema_version": 1, "mode": "ci-dry",
+            "boundary_kind": "posix-mode-model", "commit_sha": None,
+            "enablement": "blocked",
             "manifest_sha256": check_slice.MANIFEST_PIN,
             "cards_sha256": check_slice.CARDS_PIN,
             "claim": "mechanism-proven/device-unproven",
             "cells": [
                 {"cell_id": "POS-1", "verdict": "pass", "errno": None,
+                 "reason_code": "ok", "attacker_uid": 65534,
                  "mutation_before_sha256": "a" * 64,
                  "mutation_after_sha256": "a" * 64},
                 {"cell_id": "T1a", "verdict": "pass", "errno": "EACCES",
+                 "reason_code": "ok", "attacker_uid": 65534,
                  "mutation_before_sha256": "a" * 64,
                  "mutation_after_sha256": "a" * 64},
                 {"cell_id": "MUT-T1", "verdict": "fail", "errno": None,
+                 "reason_code": "rejected-at-boundary", "attacker_uid": 65534,
                  "mutation_before_sha256": "a" * 64,
                  "mutation_after_sha256": "b" * 64}]}
 
@@ -75,6 +80,38 @@ def mutate(doc, rng):
             continue
     return doc
 
+def diff_paths(a, b, prefix=()):
+    if type(a) is not type(b):
+        yield prefix; return
+    if isinstance(a, dict):
+        for k in set(a) | set(b):
+            if k not in a or k not in b:
+                yield prefix + (str(k),)
+            else:
+                yield from diff_paths(a[k], b[k], prefix + (str(k),))
+    elif isinstance(a, list):
+        if len(a) != len(b):
+            yield prefix + ("len",)
+        for i, (x, y) in enumerate(zip(a, b)):
+            yield from diff_paths(x, y, prefix + ("[]",))
+    elif a != b:
+        yield prefix
+
+# Accepted mutations must match a named equivalence class (council 228):
+# relation-preserving hash values and EACCES<->EPERM-style errno swaps.
+# Anything else accepted = FAIL, printed with its diff path.
+ALLOWED_ACCEPTED = {
+    ("check_slice", ("cells", "[]", "errno")),
+    ("check_slice", ("cells", "[]", "attacker_uid")),
+    ("check_slice", ("cells", "[]", "mutation_before_sha256")),
+    ("check_slice", ("cells", "[]", "mutation_after_sha256")),
+    ("check_logic", ("cells", "[]", "mutation_after_sha256")),
+    ("check_logic", ("cells", "[]", "mutation_before_sha256")),
+    ("check_result", ("cells", "[]", "mutation_before_sha256")),
+    ("check_result", ("cells", "[]", "mutation_after_sha256")),
+}
+ACCEPTED_CAP = 40
+
 def main():
     rng = random.Random(404)
     targets = [
@@ -89,6 +126,15 @@ def main():
         ("harness-registry",
          lambda d: harness.build_table(manifest, cards, d)[1],
          lambda: copy.deepcopy(harness.REGISTRY)),
+        ("harness-manifest",
+         lambda d: harness.build_table(d, cards, harness.REGISTRY)[1],
+         lambda: copy.deepcopy(manifest)),
+        ("harness-cards",
+         lambda d: harness.build_table(manifest, d, harness.REGISTRY)[1],
+         lambda: copy.deepcopy(cards)),
+        ("check_cards-manifest",
+         lambda d: check_cards.check(d, cards),
+         lambda: copy.deepcopy(manifest)),
     ]
     crashes, accepted_mutations, total = [], 0, 0
     for name, fn, make_green in targets:
@@ -104,10 +150,12 @@ def main():
                 crashes.append(f"{name} case {i}: {type(e).__name__}: {e}")
                 continue
             if not errors and doc != green:
-                # A mutation the checker still accepts: only acceptable if
-                # it touched no security-relevant field. Count and let the
-                # curated cases below carry the hard invariant; report.
                 accepted_mutations += 1
+                for path in diff_paths(green, doc):
+                    if (name, path) not in ALLOWED_ACCEPTED:
+                        crashes.append(
+                            f"{name} case {i}: non-allowlisted accepted "
+                            f"mutation at {'.'.join(path)}")
     # Curated security mutations must NEVER be accepted.
     curated = []
     g = green_result(); g["enablement"] = "enabled"; curated.append(g)
@@ -118,6 +166,25 @@ def main():
         total += 1
         if not check_result.check(manifest, doc):
             crashes.append("curated security mutation accepted")
+    extra_cases = []
+    d = green_slice(); d["injected"] = 1
+    extra_cases.append(("slice-extra-field", check_slice.check(d)))
+    d = green_slice(); d["boundary_kind"] = "device"
+    extra_cases.append(("slice-kind-inflated", check_slice.check(d)))
+    d = check_logic._good(); d["injected"] = 1
+    extra_cases.append(("logic-extra-field", check_logic.check(d)))
+    d = check_logic._good(); d["boundary_kind"] = "device"
+    extra_cases.append(("logic-kind-inflated", check_logic.check(d)))
+    d = green_result(); d["schema_version"] = True
+    extra_cases.append(("result-bool-schema",
+                        check_result.check(manifest, d)))
+    for name, errors in extra_cases:
+        total += 1
+        if not errors:
+            crashes.append(f"curated {name} accepted")
+    if accepted_mutations > ACCEPTED_CAP:
+        crashes.append(f"accepted mutations {accepted_mutations} > cap "
+                       f"{ACCEPTED_CAP} (acceptance creep)")
     print(f"fuzz cases={total} crashes={len(crashes)} "
           f"accepted_benign_or_unknown_mutations={accepted_mutations}")
     for c in crashes[:20]:

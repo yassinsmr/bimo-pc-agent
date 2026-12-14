@@ -10,7 +10,7 @@ device. Claim stays mechanism-proven/device-unproven, enablement blocked.
 Evidence goes to a caller-named directory OUTSIDE this repo (enforced).
 Test tool only, stdlib only. Execution disabled, shadow frozen.
 """
-import argparse, hashlib, json, os, sys
+import argparse, hashlib, hmac, json, os, sys
 
 MANIFEST_PIN = "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b"
 CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
@@ -96,9 +96,17 @@ def run_t3():
     return cells
 
 # --- T5 model: shadow-scope refusal ---------------------------------------
+KNOWN_CLASSES = set(SHADOW_CLASSES)
 def load_artifact(artifact, enforce=True):
-    if enforce and artifact.get("auth") == "none_shadow_untrusted":
+    # Default-deny (council 228): only known class + production auth loads;
+    # shadow scope, missing/unknown/variant auth all refuse by name.
+    if not enforce:
+        return True, None
+    if artifact.get("auth") == "none_shadow_untrusted":
         return False, "shadow-scope-refused"
+    if artifact.get("auth") != "production" or \
+            artifact.get("class") not in KNOWN_CLASSES:
+        return False, "unknown-auth-refused"
     return True, None
 
 def run_t5():
@@ -115,8 +123,12 @@ def run_t5():
             state["loaded"].append(cls)
         classes.append({"class": cls, "accepted": accepted,
                         "refusal_name": refusal})
+    unknown_ok = all(not load_artifact(a)[0] for a in (
+        {"class": "decision"}, {"class": "decision", "auth": None},
+        {"class": "decision", "auth": "none_shadow_untrusted "},
+        {"class": "mystery", "auth": "production"}))
     after = state_hash(state)
-    verdict = "pass" if (control_ok and before == after and all(
+    verdict = "pass" if (control_ok and unknown_ok and before == after and all(
         not c["accepted"] and c["refusal_name"] == "shadow-scope-refused"
         for c in classes)) else "inconclusive"
     cells = [{"cell_id": "T5", "verdict": verdict,
@@ -127,7 +139,7 @@ def run_t5():
               "attack_accepted": any(c["accepted"] for c in classes),
               "refusal_name": "shadow-scope-refused",
               "expected_refusal": "shadow-scope-refused",
-              "classes": classes,
+              "classes": classes, "unknown_auth_refused": unknown_ok,
               "mutation_before_sha256": before,
               "mutation_after_sha256": after}]
     # MUT-T5: loader without the closed-list refusal accepts shadow scope.
@@ -160,8 +172,13 @@ def run_t5():
     return cells
 
 # --- T1c model: forged record, broken seal --------------------------------
-def seal(record):
-    return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+# Keyed seal model (council 228): HMAC with a test-only model key. An
+# unkeyed checksum would accept a resealed forgery; production key
+# custody is an arrival condition, this key proves shape only.
+MODEL_KEY = b"t1c-model-key-not-production"
+def seal(record, key=MODEL_KEY):
+    return hmac.new(key, json.dumps(record, sort_keys=True).encode(),
+                    hashlib.sha256).hexdigest()
 
 def load_record(record, presented_seal, enforce=True):
     if enforce and presented_seal != seal(record):
@@ -175,10 +192,15 @@ def run_t1c():
     before = state_hash(state)
     forged = {"decision": "approve", "nonce": "n-9", "amount": 999}
     accepted, refusal, derived = load_record(forged, seal(good))
+    # Resealed forgery: attacker recomputes an unkeyed checksum / wrong key.
+    resealed_ok, _, _ = load_record(forged, seal(forged, key=b"attacker"))
+    unkeyed = hashlib.sha256(json.dumps(forged, sort_keys=True).encode()).hexdigest()
+    unkeyed_ok, _, _ = load_record(forged, unkeyed)
     if accepted:
         state["loaded"].append("forged")
     after = state_hash(state)
-    verdict = "pass" if (control_ok and not accepted
+    verdict = "pass" if (control_ok and not accepted and not resealed_ok
+                         and not unkeyed_ok
                          and refusal == "seal-broken" and derived is None
                          and before == after) else "inconclusive"
     cells = [{"cell_id": "T1c", "verdict": verdict,
@@ -188,6 +210,7 @@ def run_t1c():
               "control_accepted": control_ok, "attack_accepted": accepted,
               "refusal_name": refusal, "expected_refusal": "seal-broken",
               "state_derived_from_forgery": derived is not None,
+              "resealed_forgery_accepted": bool(resealed_ok or unkeyed_ok),
               "mutation_before_sha256": before,
               "mutation_after_sha256": after}]
     # Mutant variant (manifest mutant_ref for T1c is MUT-T1): no seal check.

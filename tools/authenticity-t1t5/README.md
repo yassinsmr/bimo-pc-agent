@@ -27,3 +27,15 @@ crash-on-wrong-type in all checkers), and `logic_cells.py` +
 mutant variant) as pure-logic models with independent re-derivation.
 Remaining pending: T1b/T1d/T1e/T2/T4 + MUT-T2/MUT-T4 (Windows/fault
 cells). Nothing here proves the device; enablement stays blocked.
+
+Council 228/229 conditions applied same cycle: CI evidence dirs split
+(sudo slice dir is root-owned), fuzz gates accepted mutations against a
+named equivalence allowlist + cap and fuzzes every checker input surface
+(2709 cases), harness "built" is tied to a checkable executor file+marker
+and both pins, checker field holes closed (strict schema, boundary kind,
+closed top-level schema, attacker uid, reason codes, commit binding via
+--expect-commit in CI), T5 loader is default-deny (unknown/missing auth
+refused), T1c seal is a keyed HMAC model (test-only key; resealed and
+unkeyed forgeries refused; production key custody is arrival). MUT-T1C-
+VARIANT is the pure-logic analogue of manifest MUT-T1, not a manifest
+cell and never counted in the harness table.
