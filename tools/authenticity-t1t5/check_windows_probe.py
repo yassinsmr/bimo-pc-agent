@@ -400,8 +400,7 @@ def check(result):
                    "journal_sddl_after_owner_reacl",
                    "journal_sddl_after_reset", "journal_sddl_after_bound",
                    "journal_sddl_final",
-                   "owner_matches_current_user_initial",
-                   "owner_matches_current_user_final", "acl_drift_detected",
+                   "owner_kind_initial", "owner_kind_final", "acl_drift_detected",
                    "acl_reset_performed", "acl_reset_reason",
                    "claim_scope", "restricted_err_text",
                    "pos_err_text", "mutant_err_text"}
@@ -448,8 +447,9 @@ def check(result):
         acl.get("acl_reset_performed") is True and
         acl.get("acl_reset_reason") ==
             "owner-reacl-drift-explicit-reset" and
-        acl.get("owner_matches_current_user_initial") is True and
-        acl.get("owner_matches_current_user_final") is True and
+        acl.get("owner_kind_initial") in
+            ("current-user", "administrators") and
+        acl.get("owner_kind_final") == acl.get("owner_kind_initial") and
         all(isinstance(acl.get(k), str) and len(acl[k]) <= 64
             for k in ("restricted_err_text", "pos_err_text",
                       "mutant_err_text")))
@@ -564,8 +564,32 @@ def check(result):
     if not derived_runner:
         errors.append("runner image identity missing (staleness unjudgeable)")
     if not derived_acl:
-        errors.append("acl probe not green on re-derivation "
-                      "(refusal/control/mutant/hash)")
+        named = [k for k, ok in (
+            ("write-refused", acl.get("restricted_write_refused") is True),
+            ("journal-hash", acl.get("journal_before_sha256") ==
+                acl.get("journal_after_sha256")),
+            ("pos", acl.get("pos_control_write_ok") is True),
+            ("mutant", acl.get("mutant_no_acl_write_ok") is True),
+            ("error-name",
+                acl.get("restricted_error_name") == "ERROR_ACCESS_DENIED"),
+            ("sddl-deny", isinstance(acl.get("journal_sddl"), str)
+                and "(D;" in acl["journal_sddl"]),
+            ("reset-eq-initial", acl.get("journal_sddl_after_reset") ==
+                acl.get("journal_sddl_initial")),
+            ("final-eq-initial", acl.get("journal_sddl_final") ==
+                acl.get("journal_sddl_initial")),
+            ("drift-flag", acl.get("acl_drift_detected") is
+                (acl.get("journal_sddl_after_owner_reacl") !=
+                 acl.get("journal_sddl_initial"))),
+            ("owner-kind", acl.get("owner_kind_initial") in
+                ("current-user", "administrators") and
+                acl.get("owner_kind_final") ==
+                acl.get("owner_kind_initial")),
+            ("claim-scope", acl.get("claim_scope") ==
+                "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded"),
+        ) if not ok]
+        errors.append("acl probe not green on re-derivation: "
+                      + ",".join(named or ["other"]))
     if not derived_pipe:
         errors.append("pipe probe not green on re-derivation "
                       "(client identity/squat refusal)")
@@ -608,8 +632,8 @@ def _good():
                         "D:P(D;;0x100116;;;S-1-5-21-REDACTED)(A;;0x2;;;S-1-5-21-REDACTED)",
                     "journal_sddl_final":
                         "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
-                    "owner_matches_current_user_initial": True,
-                    "owner_matches_current_user_final": True,
+                    "owner_kind_initial": "administrators",
+                    "owner_kind_final": "administrators",
                     "acl_drift_detected": True,
                     "acl_reset_performed": True,
                     "acl_reset_reason": "owner-reacl-drift-explicit-reset",

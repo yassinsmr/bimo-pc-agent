@@ -25,8 +25,11 @@ $hmacKey = ([BitConverter]::ToString($keyBytes)).Replace('-','').ToLower()
 function Get-SddlRedacted([string]$Dir) {
   return ((Get-Acl $Dir).Sddl -replace 'S-1-5-21-[0-9-]+', 'S-1-5-21-REDACTED')
 }
-function Test-OwnerIsCurrentUser([string]$Dir) {
-  return ((Get-Acl $Dir).Owner -like "*\$env:USERNAME")
+function Get-OwnerKind([string]$Dir) {
+  $o = (Get-Acl $Dir).Owner
+  if ($o -like "*\$env:USERNAME") { return 'current-user' }
+  if ($o -like '*\Administrators') { return 'administrators' }
+  return 'other'
 }
 Set-Content -Path (Join-Path $journal 'seed.txt') -Value 'seed' -Encoding ascii
 Set-Content -Path (Join-Path $mutant 'seed.txt') -Value 'seed' -Encoding ascii
@@ -80,7 +83,7 @@ $journalBefore = Get-DirHash $journal
 if ($LASTEXITCODE -ne 0) { throw "windows-probe-acl-failed rc=$LASTEXITCODE" }
 
 $sddlInitial = Get-SddlRedacted $journal
-$ownerInitial = Test-OwnerIsCurrentUser $journal
+$ownerInitial = Get-OwnerKind $journal
 $r1 = Invoke-RestrictedWrite (Join-Path $journal 'evil.txt') (Join-Path $work 'journal.err')
 $restrictedWrote = $r1.Wrote
 $restrictedErrorName = if ($r1.Err -match 'ACCESS_DENIED') { 'ERROR_ACCESS_DENIED' } else { 'none' }
@@ -407,7 +410,7 @@ try {
     /grant "${env:USERNAME}:(OI)(CI)R" `
     /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
   $sddlFinal = Get-SddlRedacted $journal
-  $ownerFinal = Test-OwnerIsCurrentUser $journal
+  $ownerFinal = Get-OwnerKind $journal
   $boundChild = [ordered]@{
     run_nonce = $runNonce
     tamper = $boundTamper
@@ -417,7 +420,7 @@ try {
     privileges = @(Parse-Privileges (Get-Content $boundPrivFile -Raw))
     fingerprint = (Get-Content $boundFpFile -Raw | ConvertFrom-Json)
   }
-} catch { $boundChild = $null; $sddlAfterBound = ''; $sddlFinal = ''; $ownerFinal = $false }
+} catch { $boundChild = $null; $sddlAfterBound = ''; $sddlFinal = ''; $ownerFinal = 'other' }
 $unrestrictedFp = $null
 try {
   $unrestrFile = Join-Path $work 'unrestricted-fingerprint.json'
@@ -522,8 +525,8 @@ $result = [ordered]@{
     journal_sddl_after_reset = $sddlAfterReset
     journal_sddl_after_bound = $sddlAfterBound
     journal_sddl_final = $sddlFinal
-    owner_matches_current_user_initial = [bool]$ownerInitial
-    owner_matches_current_user_final = [bool]$ownerFinal
+    owner_kind_initial = $ownerInitial
+    owner_kind_final = $ownerFinal
     acl_drift_detected = [bool]$aclDriftDetected
     acl_reset_performed = [bool]$aclResetPerformed
     acl_reset_reason = 'owner-reacl-drift-explicit-reset'
