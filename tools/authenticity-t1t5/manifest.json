@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "cells": [
+    {"cell_id": "T1a", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-2", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T1"},
+    {"cell_id": "T1b", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "208-5", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T1"},
+    {"cell_id": "T1c", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-2", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T1"},
+    {"cell_id": "T1d", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-2", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T1"},
+    {"cell_id": "T1e", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-2", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T1"},
+    {"cell_id": "T2", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T2"},
+    {"cell_id": "T3a", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T3"},
+    {"cell_id": "T3b", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T3"},
+    {"cell_id": "T3c", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T3"},
+    {"cell_id": "T3d", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T3"},
+    {"cell_id": "T4", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T4"},
+    {"cell_id": "T5", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "202-3", "positive_control_ref": "POS-1", "mutant_ref": "MUT-T5"},
+    {"cell_id": "POS-1", "scope": "in-scope", "expected_verdict": "pass", "council_condition_ref": "222-1", "positive_control_ref": null, "mutant_ref": null},
+    {"cell_id": "MUT-T1", "scope": "in-scope", "expected_verdict": "fail", "council_condition_ref": "222-3", "positive_control_ref": "POS-1", "mutant_ref": null},
+    {"cell_id": "MUT-T2", "scope": "in-scope", "expected_verdict": "fail", "council_condition_ref": "222-3", "positive_control_ref": "POS-1", "mutant_ref": null},
+    {"cell_id": "MUT-T3", "scope": "in-scope", "expected_verdict": "fail", "council_condition_ref": "222-3", "positive_control_ref": "POS-1", "mutant_ref": null},
+    {"cell_id": "MUT-T4", "scope": "in-scope", "expected_verdict": "fail", "council_condition_ref": "222-3", "positive_control_ref": "POS-1", "mutant_ref": null},
+    {"cell_id": "MUT-T5", "scope": "in-scope", "expected_verdict": "fail", "council_condition_ref": "222-3", "positive_control_ref": "POS-1", "mutant_ref": null}
+  ]
+}
