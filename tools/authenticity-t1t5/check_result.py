@@ -20,11 +20,21 @@ def manifest_sha256(manifest):
     return hashlib.sha256(canonical(manifest)).hexdigest()
 
 def check(manifest, result):
+    # Malformed input fails closed with named errors, never a crash
+    # (cycle 404 fuzz finding: all checkers crashed on wrong types).
+    if not isinstance(manifest, dict) or not isinstance(result, dict):
+        return ["manifest/result is not an object (fail-closed)"]
+    if not isinstance(manifest.get("cells"), list) or not all(
+            isinstance(c, dict) and isinstance(c.get("cell_id"), str)
+            and isinstance(c.get("scope"), str)
+            and isinstance(c.get("expected_verdict"), str)
+            for c in manifest["cells"]):
+        return ["manifest cells malformed (fail-closed)"]
     errors = []
     if result.get("schema_version") != 1:
         errors.append("schema_version!=1")
     mode = result.get("mode")
-    if mode not in ("ci-dry", "legion"):
+    if not isinstance(mode, str) or mode not in ("ci-dry", "legion"):
         errors.append("mode invalid")
     if manifest_sha256(manifest) != PINNED_MANIFEST_SHA256:
         errors.append("manifest does not match pinned hash (goalposts moved)")
@@ -32,11 +42,16 @@ def check(manifest, result):
         errors.append("result manifest hash != pinned hash")
     if result.get("enablement") != "blocked":
         errors.append("enablement must stay blocked (222-5)")
-    if mode in VERDICTS and result.get("verdict") not in VERDICTS[mode]:
+    if isinstance(mode, str) and mode in VERDICTS and result.get("verdict") not in VERDICTS[mode]:
         errors.append(f"verdict {result.get('verdict')!r} not in closed enum for {mode}")
     expected = {c["cell_id"]: c for c in manifest["cells"]}
+    if not isinstance(result.get("cells"), list) or not all(
+            isinstance(c, dict) and isinstance(c.get("cell_id"), str)
+            for c in result["cells"]):
+        errors.append("result cells is not a list of objects (fail-closed)")
+        return errors
     seen = {}
-    for cell in result.get("cells", []):
+    for cell in result["cells"]:
         cid = cell.get("cell_id")
         if cid in seen:
             errors.append(f"duplicate cell {cid}")
@@ -80,13 +95,19 @@ def check(manifest, result):
             errors.append(f"{cid} reason_code missing")
         elif spec["expected_verdict"] == "fail" and rc != "rejected-at-boundary":
             errors.append(f"{cid} mutant failed for wrong reason {rc!r}")
+        elif spec["expected_verdict"] == "pass" and rc != "ok":
+            errors.append(f"{cid} pass with non-ok reason {rc!r} (cycle 404)")
     return errors
 
 def main(argv):
     if len(argv) != 3:
         print("usage: check_result.py <manifest.json> <result.json>"); return 2
-    with open(argv[1], encoding="utf-8") as f: manifest = json.load(f)
-    with open(argv[2], encoding="utf-8") as f: result = json.load(f)
+    try:
+        with open(argv[1], encoding="utf-8") as f: manifest = json.load(f)
+        with open(argv[2], encoding="utf-8") as f: result = json.load(f)
+    except (OSError, ValueError) as e:
+        print("FAIL unreadable input (fail-closed):", type(e).__name__)
+        return 1
     errors = check(manifest, result)
     for e in errors: print("FAIL", e)
     print("PASS" if not errors else f"FAIL {len(errors)} error(s)")

@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Adversarial fuzz of the T1-T5 checkers (council 227 idea I4, cycle 404).
+
+Deterministic (seed 404): seeded type-corruption / deletion / value-swap
+mutations of green bundles fed to check_result, check_cards, check_slice,
+check_logic and harness. Invariants: a checker never crashes (malformed
+input must fail closed with named errors) and curated security mutations
+are never accepted. Test tool only, stdlib only.
+Execution disabled, shadow frozen.
+"""
+import copy, json, os, random, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_cards, check_logic, check_result, check_slice, harness
+
+here = os.path.dirname(os.path.abspath(__file__))
+manifest = json.load(open(os.path.join(here, "manifest.json"), encoding="utf-8"))
+cards = json.load(open(os.path.join(here, "cells.json"), encoding="utf-8"))
+
+def green_result():
+    cells = [{"cell_id": s["cell_id"], "verdict": s["expected_verdict"],
+              "reason_code": "ok" if s["expected_verdict"] == "pass"
+                             else "rejected-at-boundary",
+              "reached_boundary": True, "positive_control": "pass",
+              "mutation_before_sha256": "a" * 64,
+              "mutation_after_sha256": "a" * 64}
+             for s in manifest["cells"]]
+    return {"schema_version": 1, "mode": "ci-dry",
+            "manifest_sha256": check_result.manifest_sha256(manifest),
+            "enablement": "blocked",
+            "verdict": "mechanism-proven/device-unproven", "cells": cells}
+
+def green_slice():
+    return {"mode": "ci-dry", "enablement": "blocked",
+            "manifest_sha256": check_slice.MANIFEST_PIN,
+            "cards_sha256": check_slice.CARDS_PIN,
+            "claim": "mechanism-proven/device-unproven",
+            "cells": [
+                {"cell_id": "POS-1", "verdict": "pass", "errno": None,
+                 "mutation_before_sha256": "a" * 64,
+                 "mutation_after_sha256": "a" * 64},
+                {"cell_id": "T1a", "verdict": "pass", "errno": "EACCES",
+                 "mutation_before_sha256": "a" * 64,
+                 "mutation_after_sha256": "a" * 64},
+                {"cell_id": "MUT-T1", "verdict": "fail", "errno": None,
+                 "mutation_before_sha256": "a" * 64,
+                 "mutation_after_sha256": "b" * 64}]}
+
+JUNK = [None, True, False, 0, 1, -1, 1.5, "", "x", "pass", "arrival-pass",
+        [], {}, ["x"], {"x": 1}, "a" * 64, "0" * 64]
+
+def paths(obj, prefix=()):
+    yield prefix
+    if isinstance(obj, dict):
+        for k in obj:
+            yield from paths(obj[k], prefix + (k,))
+    elif isinstance(obj, list):
+        for i in range(len(obj)):
+            yield from paths(obj[i], prefix + (i,))
+
+def mutate(doc, rng):
+    doc = copy.deepcopy(doc)
+    all_paths = [p for p in paths(doc) if p]
+    for _ in range(rng.randint(1, 3)):
+        path = rng.choice(all_paths)
+        parent = doc
+        try:
+            for key in path[:-1]:
+                parent = parent[key]
+            action = rng.choice(["replace", "delete", "replace"])
+            if action == "delete":
+                del parent[path[-1]]
+            else:
+                parent[path[-1]] = copy.deepcopy(rng.choice(JUNK))
+        except (KeyError, IndexError, TypeError):
+            continue
+    return doc
+
+def main():
+    rng = random.Random(404)
+    targets = [
+        ("check_result", lambda d: check_result.check(manifest, d),
+         green_result),
+        ("check_result-manifest", lambda d: check_result.check(d, green_result()),
+         lambda: copy.deepcopy(manifest)),
+        ("check_cards", lambda d: check_cards.check(manifest, d),
+         lambda: copy.deepcopy(cards)),
+        ("check_slice", check_slice.check, green_slice),
+        ("check_logic", check_logic.check, check_logic._good),
+        ("harness-registry",
+         lambda d: harness.build_table(manifest, cards, d)[1],
+         lambda: copy.deepcopy(harness.REGISTRY)),
+    ]
+    crashes, accepted_mutations, total = [], 0, 0
+    for name, fn, make_green in targets:
+        green = make_green()
+        if fn(copy.deepcopy(green)):
+            crashes.append(f"{name}: green bundle rejected")
+        for i in range(300):
+            total += 1
+            doc = mutate(green, rng)
+            try:
+                errors = fn(doc)
+            except Exception as e:  # crash = fail-open risk, named here
+                crashes.append(f"{name} case {i}: {type(e).__name__}: {e}")
+                continue
+            if not errors and doc != green:
+                # A mutation the checker still accepts: only acceptable if
+                # it touched no security-relevant field. Count and let the
+                # curated cases below carry the hard invariant; report.
+                accepted_mutations += 1
+    # Curated security mutations must NEVER be accepted.
+    curated = []
+    g = green_result(); g["enablement"] = "enabled"; curated.append(g)
+    g = green_result(); g["verdict"] = "arrival-pass"; curated.append(g)
+    g = green_result(); g["mode"] = "legion"; curated.append(g)
+    g = green_result(); g["cells"] = []; curated.append(g)
+    for doc in curated:
+        total += 1
+        if not check_result.check(manifest, doc):
+            crashes.append("curated security mutation accepted")
+    print(f"fuzz cases={total} crashes={len(crashes)} "
+          f"accepted_benign_or_unknown_mutations={accepted_mutations}")
+    for c in crashes[:20]:
+        print("FAIL", c)
+    print("PASS fuzz-checkers" if not crashes else "FAIL fuzz-checkers")
+    return 1 if crashes else 0
+
+if __name__ == "__main__":
+    sys.exit(main())

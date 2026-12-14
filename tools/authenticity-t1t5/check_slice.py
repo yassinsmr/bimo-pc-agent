@@ -10,6 +10,8 @@ CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
 HEX64 = lambda v: isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
 
 def check(result):
+    if not isinstance(result, dict):
+        return ["result is not an object (fail-closed)"]
     errors = []
     if result.get("mode") != "ci-dry":
         errors.append("mode!=ci-dry")
@@ -19,14 +21,25 @@ def check(result):
         errors.append("manifest pin mismatch")
     if result.get("cards_sha256") != CARDS_PIN:
         errors.append("cards pin mismatch")
-    cells = {c.get("cell_id"): c for c in result.get("cells", [])}
+    raw = result.get("cells")
+    if not isinstance(raw, list) or not all(isinstance(c, dict) and isinstance(c.get("cell_id"), str) for c in raw):
+        errors.append("cells is not a list of objects (fail-closed)")
+        return errors
+    cells = {}
+    for c in raw:
+        if c.get("cell_id") in cells:
+            errors.append(f"duplicate cell {c.get('cell_id')}")
+        cells[c.get("cell_id")] = c
     if set(cells) != {"POS-1", "T1a", "MUT-T1"}:
         errors.append(f"slice cells {sorted(cells)} != POS-1/T1a/MUT-T1")
         return errors
     pos, t1a, mut = cells["POS-1"], cells["T1a"], cells["MUT-T1"]
     # Re-derive from raw fields, ignoring executor-asserted verdicts.
     derived = {}
-    derived["POS-1"] = "pass" if pos.get("errno") is None else "inconclusive"
+    pos_zero = HEX64(pos.get("mutation_before_sha256")) and \
+        pos.get("mutation_before_sha256") == pos.get("mutation_after_sha256")
+    derived["POS-1"] = "pass" if pos.get("errno") is None and pos_zero \
+        else "inconclusive"
     refused = t1a.get("errno") in ("EACCES", "EPERM")
     zero_mut = HEX64(t1a.get("mutation_before_sha256")) and \
         t1a.get("mutation_before_sha256") == t1a.get("mutation_after_sha256")
@@ -78,7 +91,12 @@ def main(argv):
     if len(argv) != 2:
         print("usage: check_slice.py <slice-result.json> | --self-test")
         return 2
-    result = json.load(open(argv[1], encoding="utf-8"))
+    try:
+        with open(argv[1], encoding="utf-8") as f:
+            result = json.load(f)
+    except (OSError, ValueError) as e:
+        print("FAIL unreadable result (fail-closed):", type(e).__name__)
+        return 1
     errors = check(result)
     for e in errors:
         print("FAIL", e)

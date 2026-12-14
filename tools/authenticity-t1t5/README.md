@@ -17,3 +17,13 @@ touching this tool. `run_slice.py` executes POS-1/T1a/MUT-T1 as a POSIX
 permission model of the T1a boundary in ci-dry mode, evidence outside the
 repo; it proves mechanism shape only, not Windows ACLs or the device.
 Remaining cell executors are NOT built yet.
+
+Cycle 404: `harness.py` is the tabular registry over the frozen cards
+(11 built / 7 pending; pending proves nothing), `fuzz_checkers.py`
+adversarially fuzzes every checker (seeded, 1804 cases; malformed input
+must fail closed, never crash — the fuzz found and this cycle fixed
+crash-on-wrong-type in all checkers), and `logic_cells.py` +
+`check_logic.py` execute T1c/T3a-d/T5 with MUT-T3/MUT-T5 (and the T1c
+mutant variant) as pure-logic models with independent re-derivation.
+Remaining pending: T1b/T1d/T1e/T2/T4 + MUT-T2/MUT-T4 (Windows/fault
+cells). Nothing here proves the device; enablement stays blocked.

@@ -18,6 +18,14 @@ def cards_sha256(cards):
     return hashlib.sha256(canonical(cards)).hexdigest()
 
 def check(manifest, cards):
+    if not isinstance(manifest, dict) or not isinstance(cards, dict):
+        return ["manifest/cards is not an object (fail-closed)"]
+    if not isinstance(manifest.get("cells"), list) or not all(
+            isinstance(c, dict) for c in manifest["cells"]):
+        return ["manifest cells malformed (fail-closed)"]
+    if not isinstance(cards.get("cells"), list) or not all(
+            isinstance(c, dict) for c in cards["cells"]):
+        return ["cards cells is not a list of objects (fail-closed)"]
     errors = []
     if cards.get("cards_version") != 1:
         errors.append("cards_version!=1")

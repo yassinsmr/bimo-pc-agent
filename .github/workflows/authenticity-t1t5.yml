@@ -26,6 +26,9 @@ jobs:
           python3 tools/authenticity-t1t5/check_cards.py --self-test
           python3 tools/authenticity-t1t5/check_installer_exclusion.py
           python3 tools/authenticity-t1t5/check_slice.py --self-test
+          python3 tools/authenticity-t1t5/check_logic.py --self-test
+          python3 tools/authenticity-t1t5/harness.py --self-test
+          python3 tools/authenticity-t1t5/fuzz_checkers.py
       - name: Slice POS-1/T1a/MUT-T1 (evidence outside repo)
         shell: bash
         run: |
@@ -35,3 +38,5 @@ jobs:
           # log; only the re-derived summary lines are.
           sudo python3 tools/authenticity-t1t5/run_slice.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
           python3 tools/authenticity-t1t5/check_slice.py "$RUNNER_TEMP/t1t5-evidence/slice-result.json"
+          python3 tools/authenticity-t1t5/logic_cells.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
+          python3 tools/authenticity-t1t5/check_logic.py "$RUNNER_TEMP/t1t5-evidence/logic-result.json"
