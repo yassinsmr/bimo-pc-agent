@@ -629,6 +629,10 @@ pub fn record_escape_debt_fingerprinted(
         "cleanup_hint": cleanup_hint, "finding_name": finding_name,
         "baseline_fingerprint": baseline_fingerprint,
         "finding_fingerprint": finding_fingerprint,
+        "inconclusive_reasons": match (baseline_fingerprint, finding_fingerprint) {
+            (Some(b), Some(f)) => inconclusive_reason_codes(b, f),
+            _ => Vec::new(),
+        },
         "ack_checksum": checksum,
         "acknowledged": false, "cleanup_confirmed": false,
         "blocks_mutating": true,
@@ -1253,6 +1257,52 @@ pub fn normalize_task_xml(text: &str) -> String {
 /// whole-normalized-XML hash, so the next ambient recurrence is
 /// classified from the published raw alone. Equality semantics
 /// unchanged (still_present compares whole strings).
+/// Cycle 400, idea N17 (councils 216/217): inconclusive reason
+/// codes for a baseline/finding fingerprint pair. Diagnostic only:
+/// codes name WHY element evidence cannot fully classify a change;
+/// they never convert a finding to clean and never widen equality.
+/// U_UNKNOWN = unknown elements counted (u>0, names never recorded);
+/// X_OVERFLOW = element list truncated (x>0, evidence incomplete);
+/// DUP_UNSTABLE = duplicate labels (#2+) present, so which physical
+/// duplicate changed is ambiguous; T_ONLY = only the Triggers
+/// section hash differs while element evidence is identical.
+pub fn inconclusive_reason_codes(baseline: &str, finding: &str) -> Vec<&'static str> {
+    fn field<'a>(fp: &'a str, key: &str) -> &'a str {
+        fp.split(';')
+            .find_map(|p| p.strip_prefix(key))
+            .unwrap_or("")
+    }
+    fn count(fp: &str, key: &str) -> usize {
+        field(fp, key).parse().unwrap_or(0)
+    }
+    let mut codes: Vec<&'static str> = Vec::new();
+    if count(baseline, "u=") > 0 || count(finding, "u=") > 0 {
+        codes.push("U_UNKNOWN");
+    }
+    if count(baseline, "x=") > 0 || count(finding, "x=") > 0 {
+        codes.push("X_OVERFLOW");
+    }
+    let dup = |fp: &str| {
+        field(fp, "e=")
+            .split(',')
+            .any(|e| e.split(':').next().unwrap_or("").contains('#'))
+    };
+    if dup(baseline) || dup(finding) {
+        codes.push("DUP_UNSTABLE");
+    }
+    if baseline != finding
+        && field(baseline, "t=") != field(finding, "t=")
+        && field(baseline, "a=") == field(finding, "a=")
+        && field(baseline, "p=") == field(finding, "p=")
+        && field(baseline, "s=") == field(finding, "s=")
+        && field(baseline, "o=") == field(finding, "o=")
+        && field(baseline, "e=") == field(finding, "e=")
+    {
+        codes.push("T_ONLY");
+    }
+    codes
+}
+
 pub fn task_xml_fingerprint(text: &str) -> String {
     let norm = normalize_task_xml(text);
     let whole = crate::sha256_hex(norm.as_bytes())[..16].to_string();
@@ -2366,6 +2416,16 @@ mod tests {
         let dup_c = dup_a.replacen("2026-02-02", "2026-03-03", 1);
         assert_ne!(seg(&task_xml_fingerprint(dup_a)), seg(&task_xml_fingerprint(&dup_c)));
         assert!(fp_a.contains(";e=") && fp_a.split(";e=").next().unwrap().starts_with("t3:w="));
+        // N17 reason codes (cycle 400): each code fires only on its
+        // named shape; a clean identical pair yields none.
+        assert!(inconclusive_reason_codes(&fp_a, &fp_a).is_empty());
+        assert!(inconclusive_reason_codes(&fp_a, &fp_c).contains(&"U_UNKNOWN"));
+        let fp_many = task_xml_fingerprint(&many);
+        assert!(inconclusive_reason_codes(&fp_a, &fp_many).contains(&"X_OVERFLOW"));
+        assert!(inconclusive_reason_codes(&fp_a, &fp_dup).contains(&"DUP_UNSTABLE"));
+        let t_only_a = "t3:w=aaaaaaaaaaaaaaaa;a=1111111111111111;p=2222222222222222;t=3333333333333333;s=4444444444444444;o=5555555555555555;e=Enabled:6666666666666666;u=0;x=0";
+        let t_only_b = "t3:w=bbbbbbbbbbbbbbbb;a=1111111111111111;p=2222222222222222;t=7777777777777777;s=4444444444444444;o=5555555555555555;e=Enabled:6666666666666666;u=0;x=0";
+        assert_eq!(inconclusive_reason_codes(t_only_a, t_only_b), vec!["T_ONLY"]);
         // Third-state / legacy-format still_present: never cleaned.
         let mut snap = PersistenceSnapshot::default();
         snap.tasks.insert(snapshot_entry("T", &fp_a));

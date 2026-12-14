@@ -286,6 +286,30 @@ def self_test(root: Path) -> list:
         if proc.returncode == 0:
             raise EgressError("self-test redactor accepted malformed e=")
         lines.append("publish-egress self-test: PASS redactor malformed fail-closed")
+    # M9 (council 219, cycle 400): synthetic injection canary with a
+    # positive control. The same realistic evidence shape must PASS
+    # scan_files when clean (proving the scanner is not always-fail)
+    # and must FAIL when the canary original is injected into it.
+    with tempfile.TemporaryDirectory() as td:
+        evidence = Path(td) / "hand-self-test.json"
+        clean = (
+            '{"proofs":{"8.12":{"measured":{"finding_fingerprint":'
+            '"t3:w=aaaaaaaabbbbbbbb;a=1111111111111111;e=Enabled:'
+            '2222222233333333;u=0;x=0"}}}}'
+        )
+        evidence.write_text(clean, encoding="utf-8")
+        scan_files([str(evidence)], [CANARY_ORIGINAL])
+        lines.append("publish-egress self-test: PASS M9 positive control clean")
+        evidence.write_text(
+            clean.replace("2222222233333333", CANARY_ORIGINAL),
+            encoding="utf-8",
+        )
+        lines.append(
+            expect_error(
+                "M9-injected-canary",
+                lambda: scan_files([str(evidence)], [CANARY_ORIGINAL]),
+            )
+        )
     return lines
 
 
