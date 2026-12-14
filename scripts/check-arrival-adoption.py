@@ -9,6 +9,7 @@ reason; every non-planned part is either adopted or excluded, never
 silently absent. Authenticity probes produce evidence, outside installer.
 """
 import copy
+import hashlib
 import json
 import pathlib
 import sys
@@ -16,6 +17,22 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REG = ROOT / "integration" / "registry.json"
 ADOPT = ROOT / "integration" / "arrival-adoption.json"
+
+
+def evidence_body(text: str, name: str) -> str:
+    i = text.find("fn " + name)
+    if i < 0:
+        return ""
+    j = text.find("{", i)
+    depth = 0
+    for k in range(j, len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[j:k + 1]
+    return ""
 
 
 def check(reg: dict, adopt: dict) -> list[str]:
@@ -46,8 +63,15 @@ def check(reg: dict, adopt: dict) -> list[str]:
         f = ROOT / ev.get("file", "")
         if not f.is_file():
             errors.append(f"adopted {name}: evidence file missing {ev.get('file')}")
-        elif ev.get("name", "") not in f.read_text(encoding="utf-8", errors="ignore"):
-            errors.append(f"adopted {name}: evidence {ev.get('name')} absent from {ev.get('file')}")
+        else:
+            text = f.read_text(encoding="utf-8", errors="ignore")
+            body = evidence_body(text, ev.get("name", ""))
+            if not body:
+                errors.append(f"adopted {name}: evidence {ev.get('name')} absent from {ev.get('file')}")
+            elif "assert" not in body:
+                errors.append(f"adopted {name}: evidence test hollow (no assert)")
+            elif ev.get("body_sha256") != hashlib.sha256(body.encode()).hexdigest():
+                errors.append(f"adopted {name}: evidence body hash drift (reviewed update required)")
     for entry in excluded:
         name = entry.get("part")
         if name in seen:
@@ -57,6 +81,16 @@ def check(reg: dict, adopt: dict) -> list[str]:
             errors.append(f"excluded {name}: unknown part")
         if not entry.get("reason"):
             errors.append(f"excluded {name}: no reason")
+        if not entry.get("trigger"):
+            errors.append(f"excluded {name}: no adoption trigger")
+    if "does NOT count toward arrival" not in adopt.get("proven_not_adopted", ""):
+        errors.append("proven_not_adopted label missing (excluded-endpoint link must not read as arrival readiness)")
+    adopted_names = {e.get("part") for e in adopted}
+    declared = {e.get("part"): set(e.get("depends_declared", [])) for e in adopted}
+    for link in reg.get("links", []):
+        for a, b in ((link.get("from"), link.get("to")), (link.get("to"), link.get("from"))):
+            if a in adopted_names and b not in adopted_names and b not in declared.get(a, set()):
+                errors.append(f"adopted {a}: undeclared dependency on non-adopted {b} via {link.get('id')}")
     for name, part in parts.items():
         if part.get("status") == "planned":
             if name in seen:
@@ -90,6 +124,20 @@ def arrival_adoption_mutants_rejected() -> bool:
     m = copy.deepcopy(adopt)  # silent part: drop an exclusion
     m["excluded"] = [e for e in m["excluded"] if e["part"] != "supervisor-contract"]
     mutants.append(m)
+    m = copy.deepcopy(adopt)  # exclusion without trigger
+    del m["excluded"][0]["trigger"]
+    mutants.append(m)
+    m = copy.deepcopy(adopt)  # undeclared dependency on excluded part
+    for e in m["adopted"]:
+        if e["part"] == "hand":
+            e["depends_declared"] = []
+    mutants.append(m)
+    m = copy.deepcopy(adopt)  # evidence body hash drift
+    m["adopted"][0]["evidence"]["body_sha256"] = "0" * 64
+    mutants.append(m)
+    hollow = evidence_body("fn chain_x() { let _ = 1; }", "chain_x")
+    if "assert" in hollow:
+        return False
     return all(check(reg, m) for m in mutants)
 
 

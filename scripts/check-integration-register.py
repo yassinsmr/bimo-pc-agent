@@ -54,6 +54,8 @@ def main() -> int:
     semi = [p["name"] for p in reg["parts"] if p.get("status") == "semi-orphan"]
     planned = [p["name"] for p in reg["parts"] if p.get("status") == "planned"]
     print(f"integration metric: links declared {declared} / proven {proven} / semi-orphans {len(semi)} {semi}")
+    if len(semi) > 3:
+        errors.append(f"semi-orphan budget exceeded: {len(semi)} > 3")
     print(f"planned (outside metric, never counted linked): {planned}")
     if errors:
         for e in errors:

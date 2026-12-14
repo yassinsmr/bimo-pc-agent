@@ -1,1 +1,70 @@
-{"adopted":[{"evidence":{"file":"crates/bimo-hand/src/chain.rs","name":"chain_refusal_eicar"},"part":"guardian"},{"evidence":{"file":"crates/bimo-hand/src/chain.rs","name":"chain_cut_supervisor_named"},"part":"supervisor"},{"evidence":{"file":"crates/bimo-hand/src/chain.rs","name":"chain_shadow_accept_clean"},"part":"hand"},{"evidence":{"file":"crates/bimo-hand/src/chain.rs","name":"chain_meaning_flip"},"part":"eye"}],"excluded":[{"part":"authenticity-probes","reason":"evidence producer, outside installer by design"},{"part":"secure-link","reason":"semi-orphan: decision only, link to hand unproven"},{"part":"arrival-package","reason":"the package itself, not an adopted part"},{"part":"supervisor-contract","reason":"semi-orphan: paper, zero production calls"}],"law":"Council 237 consumer-or-exit + authenticity-probes->arrival-package: no part enters the arrival package without re-derived evidence (a named test in a named file, present in this repo). Planned/paper parts are never adopted. Semi-orphans stay out until their consumer trigger fires. Authenticity probes produce the evidence and stay outside the installer."}
+{
+ "adopted": [
+  {
+   "evidence": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_refusal_eicar",
+    "body_sha256": "fc9069b732b620241ee37a3af0e42fbded519a55b35f1958b95782a438e47af7"
+   },
+   "part": "guardian",
+   "depends_declared": []
+  },
+  {
+   "evidence": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_cut_supervisor_named",
+    "body_sha256": "b488052403a482d652ea5b00a0d2465e0e6ebac23312db570960fed21ba78f73"
+   },
+   "part": "supervisor",
+   "depends_declared": [
+    "supervisor-contract"
+   ]
+  },
+  {
+   "evidence": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_shadow_accept_clean",
+    "body_sha256": "d9ac380371ba3b84ac1c32cc7d5070cc7e1bf53c41894b3f13e637218f19505a"
+   },
+   "part": "hand",
+   "depends_declared": [
+    "secure-link"
+   ]
+  },
+  {
+   "evidence": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_meaning_flip",
+    "body_sha256": "510084e2145b752aa46038918b974649e276900b2dffaa632121fb12b61e3f49"
+   },
+   "part": "eye",
+   "depends_declared": [
+    "glass-island"
+   ]
+  }
+ ],
+ "excluded": [
+  {
+   "part": "authenticity-probes",
+   "reason": "evidence producer, outside installer by design",
+   "trigger": "never adopted: evidence producer outside installer; trigger = arrival rehearsal consumes its evidence"
+  },
+  {
+   "part": "secure-link",
+   "reason": "semi-orphan: decision only, link to hand unproven",
+   "trigger": "adopt when secure-link->hand link proven with classified command expiry/dedup exercised end-to-end"
+  },
+  {
+   "part": "arrival-package",
+   "reason": "the package itself, not an adopted part",
+   "trigger": "adopt at arrival freeze when every adopted part re-verified on device"
+  },
+  {
+   "part": "supervisor-contract",
+   "reason": "semi-orphan: paper, zero production calls",
+   "trigger": "adopt when production call sites consume refusal names (shadow unfreeze decision)"
+  }
+ ],
+ "law": "Council 237 consumer-or-exit + authenticity-probes->arrival-package: no part enters the arrival package without re-derived evidence (a named test in a named file, present in this repo). Planned/paper parts are never adopted. Semi-orphans stay out until their consumer trigger fires. Authenticity probes produce the evidence and stay outside the installer.",
+ "proven_not_adopted": "authenticity-probes->arrival-package is proven in registry only; both endpoints excluded, does NOT count toward arrival adoption/readiness"
+}
