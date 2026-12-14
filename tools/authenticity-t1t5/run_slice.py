@@ -15,12 +15,17 @@ Test tool only, stdlib only. Execution disabled, shadow frozen.
 import argparse, errno, hashlib, json, os, sys, time
 
 def dir_hash(path):
+    # Recursive: names, types, modes and contents (council 226).
     h = hashlib.sha256()
-    for name in sorted(os.listdir(path)):
-        full = os.path.join(path, name)
-        h.update(name.encode())
-        if os.path.isfile(full):
-            h.update(open(full, "rb").read())
+    for dirpath, dirs, files in os.walk(path):
+        dirs.sort()
+        for name in sorted(dirs + files):
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, path)
+            st = os.lstat(full)
+            h.update(f"{rel}|{oct(st.st_mode)}|".encode())
+            if os.path.isfile(full) and not os.path.islink(full):
+                h.update(open(full, "rb").read())
     return h.hexdigest()
 
 def attempt_write(target_dir, filename):
@@ -80,7 +85,9 @@ def main(argv):
         print("FAIL evidence-dir inside repo (raw evidence stays outside)")
         return 1
     os.makedirs(evidence, exist_ok=True)
-    work = os.path.join(evidence, "work")
+    # Fresh work tree per run: reruns are idempotent, stale contamination
+    # from a previous run can never masquerade as this run's evidence.
+    work = os.path.join(evidence, f"work-{time.monotonic_ns()}")
     control = os.path.join(work, "control")
     journal = os.path.join(work, "journal")
     mutant = os.path.join(work, "journal-mutant")
@@ -137,7 +144,11 @@ def main(argv):
 
     result = {"schema_version": 1, "mode": args.mode, "slice": ["POS-1", "T1a", "MUT-T1"],
               "boundary_kind": "posix-mode-model", "enablement": "blocked",
-              "claim": "mechanism-proven/device-unproven",
+              "manifest_sha256": "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b",
+              "cards_sha256": "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe",
+              "commit_sha": os.environ.get("GITHUB_SHA"),
+              "reason_code_semantics": "MUT-T1 rejected-at-boundary means the mutant boundary absence was detected (attack succeeded against the mutant), per frozen manifest/check_result schema",
+              "claim": "mechanism-proven/device-unproven" if [c["verdict"] for c in cells] == ["pass", "pass", "fail"] else "inconclusive",
               "monotonic_ns": time.monotonic_ns(), "cells": cells}
     out = os.path.join(evidence, "slice-result.json")
     with open(out, "w", encoding="utf-8") as f:

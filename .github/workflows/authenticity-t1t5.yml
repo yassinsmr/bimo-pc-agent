@@ -8,9 +8,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "tools/authenticity-t1t5/**"
-      - ".github/workflows/authenticity-t1t5.yml"
 
 permissions:
   contents: read
@@ -28,8 +25,13 @@ jobs:
           python3 tools/authenticity-t1t5/selftest.py
           python3 tools/authenticity-t1t5/check_cards.py --self-test
           python3 tools/authenticity-t1t5/check_installer_exclusion.py
+          python3 tools/authenticity-t1t5/check_slice.py --self-test
       - name: Slice POS-1/T1a/MUT-T1 (evidence outside repo)
         shell: bash
         run: |
-          python3 tools/authenticity-t1t5/run_slice.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
-          cat "$RUNNER_TEMP/t1t5-evidence/slice-result.json"
+          # sudo: executor runs as root and drops to uid nobody, so the
+          # attacker is a distinct principal from the journal owner
+          # (council 226). Raw evidence is never printed to the public
+          # log; only the re-derived summary lines are.
+          sudo python3 tools/authenticity-t1t5/run_slice.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
+          python3 tools/authenticity-t1t5/check_slice.py "$RUNNER_TEMP/t1t5-evidence/slice-result.json"

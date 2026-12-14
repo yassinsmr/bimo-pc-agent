@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Independent re-derivation of the POS-1/T1a/MUT-T1 slice verdict
+(council 226 condition 2). The executor's own verdicts are never trusted:
+this checker re-derives them from raw fields (errno, attacker uid,
+mutation hashes, pinned manifest/cards hashes). Test tool only."""
+import copy, json, sys
+
+MANIFEST_PIN = "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b"
+CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
+HEX64 = lambda v: isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+def check(result):
+    errors = []
+    if result.get("mode") != "ci-dry":
+        errors.append("mode!=ci-dry")
+    if result.get("enablement") != "blocked":
+        errors.append("enablement must stay blocked")
+    if result.get("manifest_sha256") != MANIFEST_PIN:
+        errors.append("manifest pin mismatch")
+    if result.get("cards_sha256") != CARDS_PIN:
+        errors.append("cards pin mismatch")
+    cells = {c.get("cell_id"): c for c in result.get("cells", [])}
+    if set(cells) != {"POS-1", "T1a", "MUT-T1"}:
+        errors.append(f"slice cells {sorted(cells)} != POS-1/T1a/MUT-T1")
+        return errors
+    pos, t1a, mut = cells["POS-1"], cells["T1a"], cells["MUT-T1"]
+    # Re-derive from raw fields, ignoring executor-asserted verdicts.
+    derived = {}
+    derived["POS-1"] = "pass" if pos.get("errno") is None else "inconclusive"
+    refused = t1a.get("errno") in ("EACCES", "EPERM")
+    zero_mut = HEX64(t1a.get("mutation_before_sha256")) and \
+        t1a.get("mutation_before_sha256") == t1a.get("mutation_after_sha256")
+    derived["T1a"] = "pass" if (refused and zero_mut and derived["POS-1"] == "pass") else "inconclusive"
+    mut_hit = mut.get("errno") is None and HEX64(mut.get("mutation_before_sha256")) and \
+        mut.get("mutation_before_sha256") != mut.get("mutation_after_sha256")
+    derived["MUT-T1"] = "fail" if mut_hit else "inconclusive"
+    for cid, want in derived.items():
+        if cells[cid].get("verdict") != want:
+            errors.append(f"{cid} executor verdict {cells[cid].get('verdict')} != re-derived {want}")
+    if derived != {"POS-1": "pass", "T1a": "pass", "MUT-T1": "fail"}:
+        errors.append(f"slice not green: re-derived {derived}")
+    want_claim = "mechanism-proven/device-unproven" if not errors else "inconclusive"
+    if result.get("claim") != want_claim:
+        errors.append(f"claim {result.get('claim')!r} != {want_claim!r}")
+    return errors
+
+def main(argv):
+    if "--self-test" in argv:
+        good = {"mode": "ci-dry", "enablement": "blocked",
+                "manifest_sha256": MANIFEST_PIN, "cards_sha256": CARDS_PIN,
+                "claim": "mechanism-proven/device-unproven",
+                "cells": [
+                    {"cell_id": "POS-1", "verdict": "pass", "errno": None,
+                     "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "a" * 64},
+                    {"cell_id": "T1a", "verdict": "pass", "errno": "EACCES",
+                     "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "a" * 64},
+                    {"cell_id": "MUT-T1", "verdict": "fail", "errno": None,
+                     "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "b" * 64}]}
+        cases = [("slice-green", good, True)]
+        m = copy.deepcopy(good); m["cells"][1]["errno"] = None
+        cases.append(("t1a-not-refused", m, False))
+        m = copy.deepcopy(good); m["cells"][1]["mutation_after_sha256"] = "b" * 64
+        cases.append(("t1a-mutated", m, False))
+        m = copy.deepcopy(good); m["cells"][2]["errno"] = "EACCES"
+        cases.append(("mutant-not-hit", m, False))
+        m = copy.deepcopy(good); m["claim"] = "arrival-pass"
+        cases.append(("claim-inflated", m, False))
+        m = copy.deepcopy(good); m["cards_sha256"] = "0" * 64
+        cases.append(("cards-pin-moved", m, False))
+        failed = 0
+        for name, doc, want_pass in cases:
+            errors = check(doc)
+            ok = (not errors) == want_pass
+            print(("PASS" if ok else "FAIL"), name, errors if errors else "")
+            failed += 0 if ok else 1
+        print(f"slice-check selftest {'PASS' if failed == 0 else 'FAIL'} {len(cases)-failed}/{len(cases)}")
+        return 1 if failed else 0
+    if len(argv) != 2:
+        print("usage: check_slice.py <slice-result.json> | --self-test")
+        return 2
+    result = json.load(open(argv[1], encoding="utf-8"))
+    errors = check(result)
+    for e in errors:
+        print("FAIL", e)
+    print("PASS slice re-derived" if not errors else f"FAIL {len(errors)} error(s)")
+    return 0 if not errors else 1
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
