@@ -1,0 +1,248 @@
+{
+ "law": "Supreme Council 236 (2026-12-14): parts connected, each knows what neighbours do as needed; knowledge shared, authority separate; no isolated adoption; paper parts are planned and never counted linked. Council 237 audit + fix order. Read this file before editing any part; update it when an interface changes.",
+ "links": [
+  {
+   "from": "guardian",
+   "id": "guardian->supervisor",
+   "status": "proven",
+   "test": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_replay_after_restart"
+   },
+   "to": "supervisor",
+   "what": "verdict recorded in supervisor log under one trace id before decision"
+  },
+  {
+   "from": "supervisor",
+   "id": "supervisor->hand",
+   "status": "proven",
+   "test": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_cut_supervisor_named"
+   },
+   "to": "hand",
+   "what": "silent supervisor heartbeat refuses action, named"
+  },
+  {
+   "from": "guardian",
+   "id": "guardian->hand",
+   "status": "proven",
+   "test": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_refusal_eicar"
+   },
+   "to": "hand",
+   "what": "Block refuses, Clear shadow-accepts (execution disabled), Unknown/stale refuses"
+  },
+  {
+   "from": "hand",
+   "id": "hand->eye",
+   "status": "proven",
+   "test": {
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_meaning_flip"
+   },
+   "to": "eye",
+   "what": "decision explained as simple title/cause/fix-button data; island rendering unproven"
+  },
+  {
+   "from": "secure-link",
+   "id": "secure-link->hand",
+   "status": "unproven",
+   "test": null,
+   "to": "hand",
+   "what": "classified command with expiry and dedup key"
+  },
+  {
+   "from": "eye",
+   "id": "eye->glass-island",
+   "status": "unproven",
+   "test": null,
+   "to": "glass-island",
+   "what": "fresh state summary; glass unproven (gate 128)"
+  },
+  {
+   "from": "authenticity-probes",
+   "id": "authenticity-probes->arrival-package",
+   "status": "unproven",
+   "test": null,
+   "to": "arrival-package",
+   "what": "no adoption without re-derived evidence"
+  },
+  {
+   "id": "supervisor-contract->supervisor",
+   "from": "supervisor-contract",
+   "to": "supervisor",
+   "what": "refusal names consumed by production call sites; zero production calls today",
+   "status": "unproven",
+   "test": null
+  }
+ ],
+ "parts": [
+  {
+   "allowed_to_know": "file identity and its own verdict only",
+   "consumes": [
+    "file path to check"
+   ],
+   "exposes": [
+    "Guardian::verdict",
+    "Guardian::gate"
+   ],
+   "name": "guardian",
+   "produces": [
+    "verdict Clear/Block/Unknown with reason"
+   ],
+   "status": "built"
+  },
+  {
+   "allowed_to_know": "liveness and recorded verdicts; fences never switched off by knowledge",
+   "consumes": [
+    "guardian verdicts (chain log)",
+    "part heartbeats"
+   ],
+   "exposes": [
+    "HandControl supervisor heartbeat",
+    "append_log_line"
+   ],
+   "name": "supervisor",
+   "produces": [
+    "supervisor heartbeat",
+    "chain log records in hand.log.jsonl",
+    "stop/revive decisions"
+   ],
+   "status": "built"
+  },
+  {
+   "allowed_to_know": "command class and guardian verdict, never keys",
+   "consumes": [
+    "guardian verdict",
+    "supervisor heartbeat",
+    "classified commands"
+   ],
+   "exposes": [
+    "chain::run_guardian_chain",
+    "queue",
+    "executor prepare (execution disabled)"
+   ],
+   "name": "hand",
+   "produces": [
+    "classified refusal / shadow-accept decision",
+    "queue state",
+    "alert events"
+   ],
+   "status": "built"
+  },
+  {
+   "allowed_to_know": "neighbour state summaries only",
+   "consumes": [
+    "guardian verdicts",
+    "hand refusals",
+    "supervisor state"
+   ],
+   "exposes": [
+    "EyeEvent",
+    "chain eye_title/eye_cause/eye_fix_button"
+   ],
+   "name": "eye",
+   "produces": [
+    "events",
+    "snapshots",
+    "explanation data (title/cause/fix button) via chain outcome"
+   ],
+   "status": "built"
+  },
+  {
+   "allowed_to_know": "hashes/fingerprints, never raw SIDs",
+   "consumes": [
+    "frozen T1-T5 cards",
+    "CI"
+   ],
+   "exposes": [
+    "tools/authenticity-t1t5"
+   ],
+   "name": "authenticity-probes",
+   "produces": [
+    "raw re-derived evidence"
+   ],
+   "status": "built"
+  },
+  {
+   "allowed_to_know": "connection state only",
+   "consumes": [
+    "BIMO commands"
+   ],
+   "exposes": [
+    "decision only: Tailscale primary, NetBird dry-tested"
+   ],
+   "name": "secure-link",
+   "produces": [
+    "signed commands (planned route)"
+   ],
+   "status": "semi-orphan"
+  },
+  {
+   "allowed_to_know": "adopted-part list only",
+   "consumes": [
+    "adopted parts only"
+   ],
+   "exposes": [
+    "arrival checklist"
+   ],
+   "name": "arrival-package",
+   "produces": [
+    "frozen installer spec",
+    "dry-run receipt"
+   ],
+   "status": "semi-orphan"
+  },
+  {
+   "allowed_to_know": "refusal names only",
+   "consumes": [
+    "supervisor contract package"
+   ],
+   "exposes": [
+    "refusal names"
+   ],
+   "name": "supervisor-contract",
+   "produces": [
+    "refusal map (paper, zero production calls)"
+   ],
+   "status": "semi-orphan"
+  },
+  {
+   "consumes": [],
+   "exposes": [],
+   "name": "speed",
+   "produces": [],
+   "status": "planned"
+  },
+  {
+   "consumes": [],
+   "exposes": [],
+   "name": "consciousness",
+   "produces": [],
+   "status": "planned"
+  },
+  {
+   "consumes": [],
+   "exposes": [],
+   "name": "councils-in-tool",
+   "produces": [],
+   "status": "planned"
+  },
+  {
+   "consumes": [],
+   "exposes": [],
+   "name": "voice",
+   "produces": [],
+   "status": "planned"
+  },
+  {
+   "consumes": [],
+   "exposes": [],
+   "name": "glass-island",
+   "produces": [],
+   "status": "planned"
+  }
+ ]
+}

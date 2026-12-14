@@ -1,0 +1,314 @@
+//! First live integration chain (Supreme Council 236 law, Council 237
+//! fix order, Yassin's direct order 2026-12-14: link the parts now).
+//!
+//! guardian verdict -> supervisor records -> Hand decision -> Eye
+//! explanation, through production entrances only:
+//! `Guardian::verdict` (guardian.rs), `HandControl` supervisor
+//! heartbeat (control.rs), `append_log_line`/`alert_event` (lib.rs).
+//!
+//! Honest scope: execution stays DISABLED. A `Clear` verdict yields
+//! `shadow_accepted_execution_disabled`, never an execution. The Eye
+//! explanation is produced as data (simple title + cause + fix-button
+//! label, error-message law 2026-12-14); island rendering of it is
+//! NOT proven here. Knowledge is shared, authority is separate:
+//! knowing the verdict never grants switching off guardian/supervisor.
+
+use crate::control::HandControl;
+use crate::guardian::{Guardian, Verdict};
+use crate::{alert_event, append_log_line, utc_now_secs};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
+
+/// A guardian verdict older than this must not drive any action.
+pub const VERDICT_FRESH_SECS: u64 = 60;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainOutcome {
+    pub trace_id: String,
+    /// "refused" | "shadow_accepted_execution_disabled"
+    pub decision: String,
+    /// Machine reason, e.g. "blocked_eicar", "guardian_unavailable",
+    /// "supervisor_silent", "stale_verdict", "clear_shadow_only".
+    pub reason: String,
+    /// The neighbour that is silent/blocking, named — never anonymous.
+    pub named_neighbour: Option<String>,
+    /// Eye explanation data: simple title, one-line cause, fix button.
+    pub eye_title: String,
+    pub eye_cause: String,
+    pub eye_fix_button: String,
+}
+
+fn explain(reason: &str) -> (String, String, String) {
+    match reason {
+        "blocked_eicar" => (
+            "توقف التنفيذ".into(),
+            "الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.".into(),
+            "عرض التفاصيل".into(),
+        ),
+        "guardian_unavailable" => (
+            "الحارس صامت".into(),
+            "الحارس لا يرد، فلا تنفيذ بلا حكم منه.".into(),
+            "إعادة المحاولة".into(),
+        ),
+        "supervisor_silent" => (
+            "المشرف صامت".into(),
+            "المشرف لا يرد، فتوقفت اليد حتى يعود.".into(),
+            "إعادة المحاولة".into(),
+        ),
+        "stale_verdict" => (
+            "حكم قديم".into(),
+            "حكم الحارس قديم، فلا تصرف على معلومة قديمة.".into(),
+            "فحص من جديد".into(),
+        ),
+        "clear_shadow_only" => (
+            "الفحص سليم".into(),
+            "الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.".into(),
+            "فهمت".into(),
+        ),
+        other => (
+            "توقف التنفيذ".into(),
+            format!("سبب التوقف: {}", other),
+            "عرض التفاصيل".into(),
+        ),
+    }
+}
+
+/// Run the chain once. `verdict_ts` is when the guardian verdict was
+/// issued; `now` is injected so freshness is testable. Every step is
+/// recorded under one trace id in `hand.log.jsonl` (supervisor log),
+/// and the outcome is raised as an alert event for the Eye.
+pub fn run_guardian_chain(
+    data_dir: &Path,
+    target: &Path,
+    guardian: &Guardian,
+    control: &HandControl,
+    trace_id: &str,
+    verdict_ts: u64,
+    now: u64,
+) -> ChainOutcome {
+    let _ = fs::create_dir_all(data_dir);
+    let verdict = guardian.verdict(target);
+    let verdict_name = match &verdict {
+        Verdict::Clear => "clear".to_string(),
+        Verdict::Block(r) => format!("block:{}", r),
+        Verdict::Unknown(r) => format!("unknown:{}", r),
+    };
+    // Supervisor records the verdict before any decision is taken.
+    append_log_line(
+        data_dir,
+        "hand.log.jsonl",
+        &json!({"ts": now, "event": "chain.guardian_verdict",
+                "trace_id": trace_id, "verdict": verdict_name,
+                "verdict_ts": verdict_ts}),
+    );
+
+    let (decision, reason, named) = if control.supervisor_heartbeat_stale() {
+        control.record_supervisor_stale();
+        (
+            "refused",
+            "supervisor_silent".to_string(),
+            Some("supervisor".to_string()),
+        )
+    } else if now.saturating_sub(verdict_ts) > VERDICT_FRESH_SECS {
+        (
+            "refused",
+            "stale_verdict".to_string(),
+            Some("guardian".to_string()),
+        )
+    } else {
+        match &verdict {
+            Verdict::Clear => (
+                "shadow_accepted_execution_disabled",
+                "clear_shadow_only".to_string(),
+                None,
+            ),
+            Verdict::Block(r) => (
+                "refused",
+                format!("blocked_{}", r),
+                Some("guardian".to_string()),
+            ),
+            Verdict::Unknown(r) => (
+                "refused",
+                r.clone(),
+                Some("guardian".to_string()),
+            ),
+        }
+    };
+
+    let (eye_title, eye_cause, eye_fix_button) = explain(&reason);
+    append_log_line(
+        data_dir,
+        "hand.log.jsonl",
+        &json!({"ts": now, "event": "chain.hand_decision",
+                "trace_id": trace_id, "decision": decision,
+                "reason": reason, "named_neighbour": named}),
+    );
+    let _ = alert_event(
+        data_dir,
+        "chain-outcome",
+        json!({"trace_id": trace_id, "decision": decision,
+               "reason": reason, "eye_title": eye_title,
+               "eye_cause": eye_cause, "eye_fix_button": eye_fix_button}),
+    );
+
+    ChainOutcome {
+        trace_id: trace_id.to_string(),
+        decision: decision.to_string(),
+        reason,
+        named_neighbour: named,
+        eye_title,
+        eye_cause,
+        eye_fix_button,
+    }
+}
+
+/// Replay after restart: rebuild what happened for one trace id from
+/// the supervisor log alone. Returns the recorded events in order.
+pub fn replay_chain(data_dir: &Path, trace_id: &str) -> Vec<Value> {
+    let path = data_dir.join("hand.log.jsonl");
+    let text = fs::read_to_string(path).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v.get("trace_id").and_then(|t| t.as_str()) == Some(trace_id))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::guardian::EICAR;
+    use std::path::PathBuf;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "bimo-chain-{}-{}-{}",
+            tag,
+            std::process::id(),
+            utc_now_secs()
+        ));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn live_supervisor(d: &Path) -> HandControl {
+        let c = HandControl::new(d, 30);
+        c.write_supervisor_heartbeat().unwrap();
+        c
+    }
+
+    #[test]
+    fn chain_refusal_eicar() {
+        let d = dir("refuse");
+        let target = d.join("bad.bin");
+        fs::write(&target, EICAR).unwrap();
+        let now = utc_now_secs();
+        let out = run_guardian_chain(
+            &d, &target, &Guardian::default(), &live_supervisor(&d),
+            "trace-refuse", now, now,
+        );
+        assert_eq!(out.decision, "refused");
+        assert_eq!(out.reason, "blocked_eicar");
+        assert_eq!(out.named_neighbour.as_deref(), Some("guardian"));
+        assert!(!out.eye_cause.is_empty() && !out.eye_fix_button.is_empty());
+    }
+
+    #[test]
+    fn chain_shadow_accept_clean() {
+        let d = dir("shadow");
+        let target = d.join("clean.txt");
+        fs::write(&target, b"hello").unwrap();
+        let now = utc_now_secs();
+        let out = run_guardian_chain(
+            &d, &target, &Guardian::default(), &live_supervisor(&d),
+            "trace-shadow", now, now,
+        );
+        // Clear never executes: shadow accept only, execution disabled.
+        assert_eq!(out.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(out.reason, "clear_shadow_only");
+    }
+
+    #[test]
+    fn chain_meaning_flip() {
+        // Same chain shape, opposite verdicts: decision AND explanation
+        // must flip, proving consumers understand meaning, not arrival.
+        let d = dir("flip");
+        let bad = d.join("bad.bin");
+        fs::write(&bad, EICAR).unwrap();
+        let clean = d.join("clean.txt");
+        fs::write(&clean, b"hello").unwrap();
+        let now = utc_now_secs();
+        let c = live_supervisor(&d);
+        let a = run_guardian_chain(&d, &bad, &Guardian::default(), &c, "trace-flip-a", now, now);
+        let b = run_guardian_chain(&d, &clean, &Guardian::default(), &c, "trace-flip-b", now, now);
+        assert_ne!(a.decision, b.decision);
+        assert_ne!(a.eye_title, b.eye_title);
+        assert_ne!(a.eye_cause, b.eye_cause);
+    }
+
+    #[test]
+    fn chain_cut_guardian_named() {
+        let d = dir("cut-guardian");
+        let target = d.join("clean.txt");
+        fs::write(&target, b"hello").unwrap();
+        let absent = Guardian::with_base(&d.join("no-such-guardian-base"));
+        let now = utc_now_secs();
+        let out = run_guardian_chain(
+            &d, &target, &absent, &live_supervisor(&d),
+            "trace-cut-guardian", now, now,
+        );
+        assert_eq!(out.decision, "refused");
+        assert_eq!(out.reason, "guardian_unavailable");
+        assert_eq!(out.named_neighbour.as_deref(), Some("guardian"));
+    }
+
+    #[test]
+    fn chain_cut_supervisor_named() {
+        let d = dir("cut-supervisor");
+        let target = d.join("clean.txt");
+        fs::write(&target, b"hello").unwrap();
+        let silent = HandControl::new(&d, 30); // no heartbeat written
+        let now = utc_now_secs();
+        let out = run_guardian_chain(
+            &d, &target, &Guardian::default(), &silent,
+            "trace-cut-supervisor", now, now,
+        );
+        assert_eq!(out.decision, "refused");
+        assert_eq!(out.reason, "supervisor_silent");
+        assert_eq!(out.named_neighbour.as_deref(), Some("supervisor"));
+    }
+
+    #[test]
+    fn chain_stale_verdict_blocks_action() {
+        let d = dir("stale");
+        let target = d.join("clean.txt");
+        fs::write(&target, b"hello").unwrap();
+        let now = utc_now_secs();
+        let out = run_guardian_chain(
+            &d, &target, &Guardian::default(), &live_supervisor(&d),
+            "trace-stale", now - VERDICT_FRESH_SECS - 1, now,
+        );
+        assert_eq!(out.decision, "refused");
+        assert_eq!(out.reason, "stale_verdict");
+    }
+
+    #[test]
+    fn chain_replay_after_restart() {
+        let d = dir("replay");
+        let target = d.join("bad.bin");
+        fs::write(&target, EICAR).unwrap();
+        let now = utc_now_secs();
+        let out = run_guardian_chain(
+            &d, &target, &Guardian::default(), &live_supervisor(&d),
+            "trace-replay", now, now,
+        );
+        // Simulate restart: fresh read from disk only, by trace id.
+        let events = replay_chain(&d, "trace-replay");
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["event"], "chain.guardian_verdict");
+        assert_eq!(events[1]["event"], "chain.hand_decision");
+        assert_eq!(events[1]["decision"], out.decision.as_str());
+        assert_eq!(events[1]["reason"], out.reason.as_str());
+    }
+}

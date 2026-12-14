@@ -11,6 +11,7 @@
 
 pub mod brake;
 pub mod caller;
+pub mod chain;
 pub mod control;
 pub mod crypto;
 pub mod enable;

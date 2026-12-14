@@ -1,0 +1,13 @@
+Deliberate-break receipt (Council 237): gate must FAIL on a proven link pointing at a missing test + a built part with no link line.
+date: 2026-12-14
+integration metric: links declared 8 / proven 4 / semi-orphans 3 ['secure-link', 'arrival-package', 'supervisor-contract']
+planned (outside metric, never counted linked): ['speed', 'consciousness', 'councils-in-tool', 'voice', 'glass-island']
+INTEGRATION GATE FAIL: link guardian->supervisor: proven but test chain_test_that_does_not_exist absent from crates/bimo-hand/src/chain.rs
+INTEGRATION GATE FAIL: part rogue-part: adopted/built with no link line (orphan)
+exit=1
+
+Unbroken register:
+integration metric: links declared 8 / proven 4 / semi-orphans 3 ['secure-link', 'arrival-package', 'supervisor-contract']
+planned (outside metric, never counted linked): ['speed', 'consciousness', 'councils-in-tool', 'voice', 'glass-island']
+integration register: OK
+exit=0
