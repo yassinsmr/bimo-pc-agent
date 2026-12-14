@@ -144,7 +144,7 @@ def arrival_adoption_mutants_rejected() -> bool:
 def main() -> int:
     if "--selftest" in sys.argv:
         ok = arrival_adoption_mutants_rejected()
-        print("arrival adoption mutants rejected:", ok)
+        print("arrival_adoption_mutants_rejected:", ok)
         return 0 if ok else 1
     reg = json.loads(REG.read_text(encoding="utf-8"))
     adopt = json.loads(ADOPT.read_text(encoding="utf-8"))

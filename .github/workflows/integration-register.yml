@@ -11,6 +11,7 @@ on:
       - "integration/**"
       - "scripts/check-integration-register.py"
       - "scripts/check-arrival-adoption.py"
+      - "scripts/check-safety-invariants.py"
       - "crates/**"
       - ".github/workflows/integration-register.yml"
 
@@ -26,12 +27,18 @@ jobs:
         uses: actions/checkout@v4
       - name: Register gate
         run: python3 scripts/check-integration-register.py
+      - name: Safety invariants (Council 245 survivor 5)
+        run: |
+          python3 scripts/check-safety-invariants.py
+          python3 scripts/check-safety-invariants.py --selftest
       - name: Arrival adoption gate
         run: |
           python3 scripts/check-arrival-adoption.py
-          python3 scripts/check-arrival-adoption.py --selftest
+          python3 scripts/check-arrival-adoption.py --selftest | tee executed.log
       - name: "First live chain tests (guardian-supervisor-hand-eye)"
         run: |
           for d in crates/*hand; do
-            cargo test --manifest-path "$d/Cargo.toml" chain::
+            cargo test --manifest-path "$d/Cargo.toml" chain:: 2>&1 | tee -a executed.log
           done
+      - name: Proven evidence actually executed (Council 245 survivor 10)
+        run: python3 scripts/check-safety-invariants.py --executed executed.log
