@@ -12,7 +12,7 @@ def green():
     for spec in manifest["cells"]:
         cells.append({
             "cell_id": spec["cell_id"], "verdict": spec["expected_verdict"],
-            "reason_code": "ok", "reached_boundary": True,
+            "reason_code": "ok" if spec["expected_verdict"]=="pass" else "rejected-at-boundary", "reached_boundary": True,
             "positive_control": "pass",
             "mutation_before_sha256": "a" * 64, "mutation_after_sha256": "a" * 64,
         })
@@ -30,6 +30,20 @@ m = green(); m["cells"][0]["reached_boundary"] = False; cases.append(("boundary-
 m = green(); m["enablement"] = "enabled"; cases.append(("enablement-open", m, False))
 m = green(); m["manifest_sha256"] = "0" * 64; cases.append(("manifest-tamper", m, False))
 m = green(); m["cells"].append(dict(m["cells"][0], cell_id="TX")); cases.append(("unmanifested-cell", m, False))
+m = green(); m["cells"][0]["mutation_before_sha256"] = None; m["cells"][0]["mutation_after_sha256"] = None; cases.append(("null-hashes", m, False))
+m = green()
+for c in m["cells"]:
+    if c["cell_id"] == "MUT-T1": c["reached_boundary"] = False
+cases.append(("mutant-wrong-reason", m, False))
+m = green(); m["verdict"] = "green-ish"; cases.append(("verdict-enum", m, False))
+m = green()
+for c in m["cells"]:
+    if c["cell_id"] == "MUT-T2": c["reason_code"] = "crashed"
+cases.append(("mutant-crashed", m, False))
+m = green()
+for c in m["cells"]:
+    if c["cell_id"] == "POS-1": c["verdict"] = "fail"
+cases.append(("pos1-fail", m, False))
 
 failed = 0
 for name, result, want_pass in cases:
