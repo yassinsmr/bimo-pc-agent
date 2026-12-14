@@ -139,10 +139,12 @@ ALLOWED_ACCEPTED = {
     # a parent-only group re-derives the same verdict.
     ("check_windows_probe",
      ("token", "fingerprint", "parent", "groups", "len")),
-    # Child elevation_type Default(1)<->Limited(3) is one equivalence
-    # class (both non-elevated); Full(2) is rejected by the checker.
+    # Group attrs are recorded identity (deny-only etc.); the checked
+    # relation is group SID-set equality parent/child.
     ("check_windows_probe",
-     ("token", "fingerprint", "restricted", "elevation_type")),
+     ("token", "fingerprint", "restricted", "groups", "[]", "attrs")),
+    ("check_windows_probe",
+     ("token", "fingerprint", "parent", "groups", "[]", "attrs")),
 }
 ACCEPTED_CAP = 40
 

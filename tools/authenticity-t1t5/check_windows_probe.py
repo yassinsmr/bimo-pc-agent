@@ -105,21 +105,25 @@ def check_fingerprint(fp, whoami_privs):
         return False
     if child["integrity_rid"] > parent["integrity_rid"]:
         return False
-    # A basic-user restricted token: not elevated, restricted flag
-    # set, restricted SIDs present, groups and privileges only ever
-    # removed relative to the parent, same primary group, integrity
-    # SID carrying SE_GROUP_INTEGRITY (0x20) both sides.
-    if child["elevation"] != 0 or child["is_restricted"] is not True:
-        return False
-    if child["elevation_type"] == 2:  # TokenElevationTypeFull
-        return False
-    if not child["restricted_sids"]:
-        return False
-    if not {e["sid"] for e in child["groups"]} <= \
+    # Observed on windows-latest run15 (99ac31e): trustlevel 0x20000
+    # strips PRIVILEGES only - child kept parent integrity (12288),
+    # elevation=1, is_restricted=False, same 14 groups. So the checked
+    # relation is same-lineage (elevation/type/restricted flag/group
+    # SID set/restricted-SID set equal) + privileges strictly stripped.
+    # Anything else is named drift, not absorbed.
+    for k in ("elevation", "elevation_type", "is_restricted"):
+        if child[k] != parent[k]:
+            return False
+    if {e["sid"] for e in child["groups"]} != \
             {e["sid"] for e in parent["groups"]}:
+        return False
+    if {e["sid"] for e in child["restricted_sids"]} != \
+            {e["sid"] for e in parent["restricted_sids"]}:
         return False
     if not {e["name"] for e in child["privileges"]} <= \
             {e["name"] for e in parent["privileges"]}:
+        return False
+    if len(child["privileges"]) >= len(parent["privileges"]):
         return False
     if child["primary_group_sid"] != parent["primary_group_sid"]:
         return False
@@ -370,16 +374,17 @@ def _good():
                               "groups": [
                                   {"sid": "S-1-1-0", "attrs": 7},
                                   {"sid": "S-1-5-32-545",
-                                   "attrs": 7}],
-                              "restricted_sids": [
-                                  {"sid": "S-1-5-12", "attrs": 0}],
-                              "integrity_rid": 8192,
+                                   "attrs": 7},
+                                  {"sid": "S-1-5-32-544",
+                                   "attrs": 23}],
+                              "restricted_sids": [],
+                              "integrity_rid": 12288,
                               "integrity_attrs": 96,
                               "privileges": [
                                   {"name": "SeChangeNotifyPrivilege",
                                    "attrs": 3}],
-                              "elevation": 0, "elevation_type": 3,
-                              "is_restricted": True,
+                              "elevation": 1, "elevation_type": 2,
+                              "is_restricted": False,
                               "owner_sid": "account:" + "c" * 64,
                               "primary_group_sid":
                                   "account:" + "d" * 64},

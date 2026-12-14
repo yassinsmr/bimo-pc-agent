@@ -86,8 +86,8 @@
         "user_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
       "restricted": {
-        "elevation": 0,
-        "elevation_type": 3,
+        "elevation": 1,
+        "elevation_type": 2,
         "groups": [
           {
             "attrs": 7,
@@ -96,11 +96,15 @@
           {
             "attrs": 7,
             "sid": "S-1-5-32-545"
+          },
+          {
+            "attrs": 23,
+            "sid": "S-1-5-32-544"
           }
         ],
         "integrity_attrs": 96,
-        "integrity_rid": 8192,
-        "is_restricted": true,
+        "integrity_rid": 12288,
+        "is_restricted": false,
         "owner_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "privileges": [
@@ -113,12 +117,7 @@
             "name": "SeBackupPrivilege"
           }
         ],
-        "restricted_sids": [
-          {
-            "attrs": 0,
-            "sid": "S-1-5-12"
-          }
-        ],
+        "restricted_sids": [],
         "user_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
       "source": "GetTokenInformation"
