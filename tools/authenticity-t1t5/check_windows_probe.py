@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Independent re-derivation of the Windows ACL/pipe probe (council 227
-idea I2 + council 229 idea F6, cycle 405). The probe runs on
+idea I2 + council 229 idea F6, cycle 405).
+CLAIM CEILING (council 234): the token fingerprint proves SAME
+LINEAGE + PRIVILEGES STRIPPED only. The trustlevel child is elevated,
+is_restricted=False, same integrity/groups as parent (observed run15).
+It is NOT restricted-token, non-elevation, or confinement evidence,
+and no cell/enablement step may cite it as such. The probe runs on
 windows-latest in ci-dry: journal ACL refuses a restricted-token write,
 positive control and no-ACL mutant writes succeed, named-pipe client
 identity is extracted, and a first-instance pipe creation refuses a
@@ -128,6 +133,17 @@ def check_fingerprint(fp, whoami_privs):
         return "fp-privileges-not-subset"
     if len(child["privileges"]) >= len(parent["privileges"]):
         return "fp-privileges-not-stripped"
+    # Council 234: attrs judged, not just collected - child must not
+    # GAIN the enabled bit on any group/privilege vs parent.
+    # (owner_sid remains recorded-but-unchecked, named here.)
+    pg = {e["sid"]: e["attrs"] for e in parent["groups"]}
+    if any(e["attrs"] & 4 and not pg[e["sid"]] & 4
+           for e in child["groups"]):
+        return "fp-group-enabled-gained"
+    pp = {e["name"]: e["attrs"] for e in parent["privileges"]}
+    if any(e["attrs"] & 2 and not pp[e["name"]] & 2
+           for e in child["privileges"]):
+        return "fp-privilege-enabled-gained"
     if child["primary_group_sid"] != parent["primary_group_sid"]:
         return "fp-primary-group"
     if not (child["integrity_attrs"] & 0x20
@@ -161,9 +177,17 @@ def check_atlas(atlas, result):
     image = runner.get("image_os") if isinstance(runner, dict) else None
     entry = atlas["images"].get(image) if isinstance(image, str) else None
     if not isinstance(entry, dict) or set(entry) != {
-            "restricted_privileges"}:
+            "restricted_privileges", "image_versions", "provenance"}:
         return [f"privilege atlas has no entry for image {image!r} "
                 "(drift named, update atlas deliberately)"]
+    version = runner.get("image_version") \
+        if isinstance(runner, dict) else None
+    if version not in entry["image_versions"]:
+        return [f"runner image version {version!r} not in atlas for "
+                f"{image!r} (drift named, deliberate update only)"]
+    if not (isinstance(entry["provenance"], str)
+            and entry["provenance"]): 
+        return ["atlas provenance missing (n=1 repeatability must be named)"]
     got = token.get("restricted_privileges") \
         if isinstance(token, dict) else None
     norm = lambda v: sorted((e.get("name"), e.get("state"))
@@ -186,6 +210,10 @@ def check(result):
     extra = set(result) - allowed_top
     if extra:
         errors.append(f"unknown top-level fields {sorted(extra)} (closed schema)")
+    # Council 234: raw account SIDs refused ANYWHERE in the evidence
+    # (SDDL and error texts included), not only fingerprint fields.
+    if re.search(r"S-1-5-21-\d", json.dumps(result)):
+        errors.append("raw account SID in evidence (privacy, council 234)")
     if type(result.get("schema_version")) is not int or \
             result.get("schema_version") != 1:
         errors.append("schema_version!=1 (strict int)")
@@ -248,7 +276,10 @@ def check(result):
         isinstance(acl.get("journal_sddl"), str) and
         "(D;" in acl["journal_sddl"] and
         acl.get("claim_scope") ==
-            "naive-write-refusal-only; owner-reacl-recorded")
+            "naive-write-refusal-only; owner-reacl-recorded" and
+        all(isinstance(acl.get(k), str) and len(acl[k]) <= 64
+            for k in ("restricted_err_text", "pos_err_text",
+                      "mutant_err_text")))
     pid = pipe.get("client_pid")
     derived_pipe = (
         type(pid) is int and pid > 0 and
@@ -351,7 +382,7 @@ def _good():
                     "append_seed_refused": True,
                     "delete_seed_refused": True,
                     "owner_reacl_succeeded": True,
-                    "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-1)",
+                    "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
                     "claim_scope":
                         "naive-write-refusal-only; owner-reacl-recorded",
                     "restricted_err_text": "Access is denied.",
@@ -493,7 +524,7 @@ def main(argv):
         mut("runner-image-missing",
             lambda d: d["runner"].update(image_version=""))
         mut("sddl-no-deny-ace",
-            lambda d: d["acl"].update(journal_sddl="D:P(A;;FA;;;S-1-5-21-1)"))
+            lambda d: d["acl"].update(journal_sddl="D:P(A;;FA;;;S-1-5-21-REDACTED)"))
         mut("fingerprint-missing",
             lambda d: d["token"].pop("fingerprint"))
         mut("fingerprint-user-mismatch",
@@ -509,6 +540,14 @@ def main(argv):
             lambda d: d["token"]["fingerprint"]["restricted"][
                 "privileges"].append(
                     {"name": "SeShutdownPrivilege", "attrs": 0}))
+        mut("raw-sid-in-sddl",
+            lambda d: d["acl"].update(
+                journal_sddl="D:P(D;;0x100116;;;S-1-5-21-111-222-1001)"))
+        mut("err-text-unbounded",
+            lambda d: d["acl"].update(restricted_err_text="x" * 65))
+        mut("group-enabled-gained",
+            lambda d: d["token"]["fingerprint"]["parent"][
+                "groups"][2].update(attrs=11))
         mut("fingerprint-enabled-bit-vs-whoami",
             lambda d: d["token"]["fingerprint"]["restricted"][
                 "privileges"][0].update(attrs=1))
@@ -536,7 +575,9 @@ def main(argv):
         atlas = {"schema_version": 1, "images": {"win25": {
             "restricted_privileges": [
                 {"name": "SeChangeNotifyPrivilege",
-                 "state": "Enabled"}]}}}
+                 "state": "Enabled"}],
+            "image_versions": ["20261201.1"],
+            "provenance": "selftest n=1 repeatability-only"}}}
         if check_atlas(atlas, _good()):
             print("FAIL atlas-good rejected"); failed += 1
         drift = _good()

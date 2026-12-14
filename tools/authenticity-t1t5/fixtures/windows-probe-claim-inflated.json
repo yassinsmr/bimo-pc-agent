@@ -7,7 +7,7 @@
     "elevated_write_refused": false,
     "journal_after_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "journal_before_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-1)",
+    "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
     "mutant_err_text": "",
     "mutant_no_acl_write_ok": true,
     "owner_reacl_succeeded": true,

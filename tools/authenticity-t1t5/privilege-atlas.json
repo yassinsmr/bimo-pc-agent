@@ -1,1 +1,1 @@
-{"images":{"win25-vs2026":{"restricted_privileges":[{"name":"SeChangeNotifyPrivilege","state":"Enabled"}]}},"schema_version":1}
+{"images": {"win25-vs2026": {"image_versions": ["20261207.335.1"], "provenance": "run18 32e25ad n=1 repeatability-only; deliberate update with named reason, never same-commit as drift", "restricted_privileges": [{"name": "SeChangeNotifyPrivilege", "state": "Enabled"}]}}, "schema_version": 1}

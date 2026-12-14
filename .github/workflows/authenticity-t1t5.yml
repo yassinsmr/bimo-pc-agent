@@ -41,7 +41,15 @@ jobs:
           python3 tools/authenticity-t1t5/check_slice.py "$RUNNER_TEMP/t1t5-evidence/slice-result.json" --expect-commit "$GITHUB_SHA"
           python3 tools/authenticity-t1t5/logic_cells.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-logic-evidence"
           python3 tools/authenticity-t1t5/check_logic.py "$RUNNER_TEMP/t1t5-logic-evidence/logic-result.json" --expect-commit "$GITHUB_SHA"
-      - name: Fuzz checkers (slowest, last - council 233 I10 fail-fast)
+  fuzz:
+    # Council 234: fuzz parallel/non-gating - windows signal must not
+    # wait for the slowest Linux step (I10 corrected).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fuzz checkers
         shell: bash
         run: python3 tools/authenticity-t1t5/fuzz_checkers.py
   windows-probe:
@@ -65,5 +73,6 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
+          # Council 234: never print raw evidence to the public log.
           $f = "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json"
-          if (Test-Path $f) { Get-Content $f -Raw } else { Write-Host "no result json produced" }
+          if (Test-Path $f) { Write-Host "result json exists, size=$((Get-Item $f).Length) (contents withheld)" } else { Write-Host "no result json produced" }

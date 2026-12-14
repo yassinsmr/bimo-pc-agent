@@ -83,7 +83,8 @@ $delArg = "/trustlevel:0x20000 `"cmd /c del \`"$journal\seed.txt\`" 2> \`"$delEr
 $null = Start-Process runas -ArgumentList $delArg -Wait -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 500
 $deleteRefused = (Test-Path (Join-Path $journal 'seed.txt'))
-$journalSddl = (Get-Acl $journal).Sddl
+# Council 234: raw account SIDs never enter evidence, SDDL included.
+$journalSddl = (Get-Acl $journal).Sddl -replace 'S-1-5-21-[0-9-]+', 'S-1-5-21-REDACTED'
 $ownerReaclSucceeded = $false
 try {
   & icacls $journal /grant "${env:USERNAME}:(OI)(CI)W" | Out-Null
@@ -381,9 +382,9 @@ $result = [ordered]@{
     owner_reacl_succeeded = [bool]$ownerReaclSucceeded
     journal_sddl = $journalSddl
     claim_scope = 'naive-write-refusal-only; owner-reacl-recorded'
-    restricted_err_text = "$($r1.Err)".Trim()
-    pos_err_text = "$($rPos.Err)".Trim()
-    mutant_err_text = "$($rMut.Err)".Trim()
+    restricted_err_text = "$($r1.Err)".Trim().Substring(0, [Math]::Min(64, "$($r1.Err)".Trim().Length))
+    pos_err_text = "$($rPos.Err)".Trim().Substring(0, [Math]::Min(64, "$($rPos.Err)".Trim().Length))
+    mutant_err_text = "$($rMut.Err)".Trim().Substring(0, [Math]::Min(64, "$($rMut.Err)".Trim().Length))
   }
   pipe = [ordered]@{
     client_pid = [int]$clientPid
