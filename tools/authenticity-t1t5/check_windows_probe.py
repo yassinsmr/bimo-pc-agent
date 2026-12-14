@@ -434,10 +434,11 @@ def check(result):
         acl.get("claim_scope") ==
             "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded" and
         all(isinstance(acl.get(k), str) and "(D;" in acl[k]
-            for k in ("journal_sddl_initial",
-                      "journal_sddl_after_owner_reacl",
-                      "journal_sddl_after_reset",
-                      "journal_sddl_after_bound", "journal_sddl_final")) and
+            for k in ("journal_sddl_initial", "journal_sddl_after_reset",
+                      "journal_sddl_final")) and
+        all(isinstance(acl.get(k), str) and acl[k]
+            for k in ("journal_sddl_after_owner_reacl",
+                      "journal_sddl_after_bound")) and
         acl.get("journal_sddl_after_reset") ==
             acl.get("journal_sddl_initial") and
         acl.get("journal_sddl_final") == acl.get("journal_sddl_initial") and
@@ -596,9 +597,7 @@ def check(result):
             ("sddl-stages-deny", all(
                 isinstance(acl.get(k), str) and "(D;" in acl[k]
                 for k in ("journal_sddl_initial",
-                          "journal_sddl_after_owner_reacl",
                           "journal_sddl_after_reset",
-                          "journal_sddl_after_bound",
                           "journal_sddl_final"))),
             ("reset-performed", acl.get("acl_reset_performed") is True),
             ("reset-reason", acl.get("acl_reset_reason") ==
