@@ -39,3 +39,12 @@ refused), T1c seal is a keyed HMAC model (test-only key; resealed and
 unkeyed forgeries refused; production key custody is arrival). MUT-T1C-
 VARIANT is the pure-logic analogue of manifest MUT-T1, not a manifest
 cell and never counted in the harness table.
+
+Cycle 405: `windows/run_windows_probe.ps1` + `check_windows_probe.py`
+(council 227 idea I2 + council 229 idea F6) run a real Windows ACL/pipe
+probe on windows-latest in ci-dry: journal ACL refuses a restricted-token
+write, positive control and no-ACL mutant writes succeed, journal hash
+unchanged, named-pipe client pid/image/creation extracted, and a
+FILE_FLAG_FIRST_PIPE_INSTANCE creation refuses a squatted pipe name.
+Probe only: `cells_claimed` is mechanically empty, T1b/T1d/T1e remain
+pending, admin is declared out of scope, enablement stays blocked.

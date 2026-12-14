@@ -10,7 +10,7 @@ Execution disabled, shadow frozen.
 """
 import copy, json, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check_cards, check_logic, check_result, check_slice, harness
+import check_cards, check_logic, check_result, check_slice, check_windows_probe, harness
 
 here = os.path.dirname(os.path.abspath(__file__))
 manifest = json.load(open(os.path.join(here, "manifest.json"), encoding="utf-8"))
@@ -109,6 +109,17 @@ ALLOWED_ACCEPTED = {
     ("check_logic", ("cells", "[]", "mutation_before_sha256")),
     ("check_result", ("cells", "[]", "mutation_before_sha256")),
     ("check_result", ("cells", "[]", "mutation_after_sha256")),
+    # Windows probe: identity values are relation-free raw fields
+    # (any positive pid / .exe name / timestamp / squat error in the
+    # closed set re-derives the same); journal hashes relation-only.
+    ("check_windows_probe", ("pipe", "client_pid")),
+    ("check_windows_probe", ("pipe", "client_image_name")),
+    ("check_windows_probe", ("pipe", "client_creation_utc")),
+    ("check_windows_probe", ("pipe", "squat_error_name")),
+    ("check_windows_probe", ("acl", "journal_before_sha256")),
+    ("check_windows_probe", ("acl", "journal_after_sha256")),
+    ("check_windows_probe", ("acl", "elevated_write_refused")),
+    ("check_windows_probe", ("commit_sha",)),
 }
 ACCEPTED_CAP = 40
 
@@ -122,6 +133,8 @@ def main():
         ("check_cards", lambda d: check_cards.check(manifest, d),
          lambda: copy.deepcopy(cards)),
         ("check_slice", check_slice.check, green_slice),
+        ("check_windows_probe", check_windows_probe.check,
+         check_windows_probe._good),
         ("check_logic", check_logic.check, check_logic._good),
         ("harness-registry",
          lambda d: harness.build_table(manifest, cards, d)[1],
@@ -175,6 +188,8 @@ def main():
     extra_cases.append(("logic-extra-field", check_logic.check(d)))
     d = check_logic._good(); d["boundary_kind"] = "device"
     extra_cases.append(("logic-kind-inflated", check_logic.check(d)))
+    d = check_windows_probe._good(); d["cells_claimed"] = ["T1b"]
+    extra_cases.append(("probe-claims-cell", check_windows_probe.check(d)))
     d = green_result(); d["schema_version"] = True
     extra_cases.append(("result-bool-schema",
                         check_result.check(manifest, d)))
