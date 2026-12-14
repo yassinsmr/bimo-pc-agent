@@ -8,7 +8,7 @@ squatted name. This is a PROBE: cells_claimed must stay empty; T1b/T1d/
 T1e remain pending and nothing here is device evidence. Test tool only.
 Execution disabled, shadow frozen.
 """
-import copy, hashlib, json, sys
+import copy, hashlib, json, re, sys
 
 MANIFEST_PIN = "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b"
 CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
@@ -134,13 +134,24 @@ def check(result):
                     and e["name"] not in seen):
                 priv_ok = False; break
             seen.add(e["name"])
-            if e["state"] == "Enabled" and e["name"] in BYPASS_PRIVILEGES:
+            # Council 232: presence invalidates (a held-but-disabled
+            # privilege is re-enableable by its holder), and the only
+            # enabled privilege a basic-user restricted token may hold
+            # is SeChangeNotifyPrivilege (allowlist, not denylist).
+            if e["name"] in BYPASS_PRIVILEGES:
+                priv_ok = False; break
+            if e["state"] == "Enabled" and \
+                    e["name"] != "SeChangeNotifyPrivilege":
                 priv_ok = False; break
     ppc = token.get("parent_privilege_count")
-    derived_token = priv_ok and type(ppc) is int and ppc > 0
+    diag = token.get("dump_diag")
+    diag_ok = diag is None or (isinstance(diag, str) and
+        re.fullmatch(r"absent|len=\d+( err)?", diag) is not None)
+    derived_token = priv_ok and type(ppc) is int and ppc > 0 and diag_ok
     if not derived_token:
         errors.append("token privilege dump missing/malformed or an "
-                      "enabled bypass privilege invalidates ACL evidence")
+                      "bypass privilege present / non-allowlisted "
+                      "enabled privilege invalidates ACL evidence")
     runner = result.get("runner")
     if not isinstance(runner, dict):
         errors.append("runner is not an object (fail-closed)")
@@ -202,10 +213,9 @@ def _good():
             "token": {"restricted_privileges": [
                           {"name": "SeChangeNotifyPrivilege",
                            "state": "Enabled"},
-                          {"name": "SeBackupPrivilege",
-                           "state": "Disabled"}],
+                      ],
                       "parent_privilege_count": 24,
-                      "dump_diag": "len=512 head=Privilege Name"},
+                      "dump_diag": "len=512"},
             "runner": {"image_os": "win25", "image_version": "20261201.1",
                        "runner_os": "Windows", "runner_arch": "X64"}}
 
@@ -218,7 +228,8 @@ def check_receipt(receipt, result_bytes, expect_commit=None):
     errors = []
     if set(receipt) != {"schema_version", "result_file", "result_sha256",
                         "commit_sha", "runner_image_os",
-                        "runner_image_version", "generated_utc"}:
+                        "runner_image_version", "generated_utc",
+                        "repository", "workflow", "run_id", "run_attempt"}:
         errors.append("receipt fields != closed schema")
     if type(receipt.get("schema_version")) is not int or \
             receipt.get("schema_version") != 1:
@@ -231,9 +242,15 @@ def check_receipt(receipt, result_bytes, expect_commit=None):
     if expect_commit is not None and \
             receipt.get("commit_sha") != expect_commit:
         errors.append("receipt commit != expected head (stale evidence)")
-    for k in ("runner_image_os", "runner_image_version", "generated_utc"):
+    for k in ("runner_image_os", "runner_image_version", "generated_utc",
+              "repository", "workflow"):
         if not (isinstance(receipt.get(k), str) and receipt[k]):
             errors.append(f"receipt {k} missing")
+    for k in ("run_id", "run_attempt"):
+        v = receipt.get(k)
+        if not (isinstance(v, str) and v.isdigit() and int(v) > 0):
+            errors.append(f"receipt {k} not a positive CI id "
+                          "(consistency-only, not provenance)")
     return errors
 
 def main(argv):
@@ -262,8 +279,17 @@ def main(argv):
         mut("squat-pipe-busy-confound",
             lambda d: d["pipe"].update(squat_error_name="ERROR_PIPE_BUSY"))
         mut("bypass-privilege-enabled",
-            lambda d: d["token"]["restricted_privileges"][1].update(
-                state="Enabled"))
+            lambda d: d["token"]["restricted_privileges"].append(
+                {"name": "SeBackupPrivilege", "state": "Enabled"}))
+        mut("bypass-privilege-disabled-present",
+            lambda d: d["token"]["restricted_privileges"].append(
+                {"name": "SeDebugPrivilege", "state": "Disabled"}))
+        mut("enabled-not-allowlisted",
+            lambda d: d["token"]["restricted_privileges"].append(
+                {"name": "SeShutdownPrivilege", "state": "Enabled"}))
+        mut("dump-diag-free-text",
+            lambda d: d["token"].update(
+                dump_diag="len=9 head=C:\\Users\\someone"))
         mut("privilege-dump-empty",
             lambda d: d["token"].update(restricted_privileges=[]))
         mut("privilege-duplicate",
@@ -285,7 +311,10 @@ def main(argv):
                 "result_sha256": hashlib.sha256(raw).hexdigest(),
                 "commit_sha": "a" * 40, "runner_image_os": "win25",
                 "runner_image_version": "20261201.1",
-                "generated_utc": "2026-12-14T09:00:00Z"}
+                "generated_utc": "2026-12-14T09:00:00Z",
+                "repository": "yassinsmr/bimo-pc-agent",
+                "workflow": "Authenticity T1-T5",
+                "run_id": "49253445932", "run_attempt": "1"}
         if check_receipt(rcpt, raw, "a" * 40):
             print("FAIL receipt-good rejected"); failed += 1
         bad = dict(rcpt, result_sha256="b" * 64)

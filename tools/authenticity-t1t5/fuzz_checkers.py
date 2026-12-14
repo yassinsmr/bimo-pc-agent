@@ -205,7 +205,8 @@ def main():
     d = check_windows_probe._good(); d["cells_claimed"] = ["T1b"]
     extra_cases.append(("probe-claims-cell", check_windows_probe.check(d)))
     d = check_windows_probe._good()
-    d["token"]["restricted_privileges"][1]["state"] = "Enabled"
+    d["token"]["restricted_privileges"].append(
+        {"name": "SeBackupPrivilege", "state": "Disabled"})
     extra_cases.append(("probe-bypass-privilege-enabled",
                         check_windows_probe.check(d)))
     d = green_result(); d["schema_version"] = True

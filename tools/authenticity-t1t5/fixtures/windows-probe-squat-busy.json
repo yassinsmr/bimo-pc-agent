@@ -48,15 +48,12 @@
   },
   "schema_version": 1,
   "token": {
+    "dump_diag": "len=512",
     "parent_privilege_count": 24,
     "restricted_privileges": [
       {
         "name": "SeChangeNotifyPrivilege",
         "state": "Enabled"
-      },
-      {
-        "name": "SeBackupPrivilege",
-        "state": "Disabled"
       }
     ]
   }

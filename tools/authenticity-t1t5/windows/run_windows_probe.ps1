@@ -134,8 +134,9 @@ $parentPrivs = @(Parse-Privileges ((& $whoamiExe /priv) -join "`n"))
 $privDiag = 'absent'
 if (Test-Path $privFile) {
   $rawPriv = Get-Content $privFile -Raw -ErrorAction SilentlyContinue
-  $head = if ($rawPriv) { ($rawPriv -replace '\s+', ' ').Substring(0, [Math]::Min(160, $rawPriv.Length)) } else { '' }
-  $privDiag = "len=$($rawPriv.Length) head=$head"
+  $privDiag = "len=$($rawPriv.Length)"
+  $errPriv = Get-Content $privErr -Raw -ErrorAction SilentlyContinue
+  if ($errPriv) { $privDiag += ' err' }
 }
 if (Test-Path $privErr) {
   $errPriv = Get-Content $privErr -Raw -ErrorAction SilentlyContinue
@@ -274,6 +275,10 @@ $receipt = [ordered]@{
   runner_image_os = "$env:ImageOS"
   runner_image_version = "$env:ImageVersion"
   generated_utc = (Get-Date).ToUniversalTime().ToString('o')
+  repository = "$env:GITHUB_REPOSITORY"
+  workflow = "$env:GITHUB_WORKFLOW"
+  run_id = "$env:GITHUB_RUN_ID"
+  run_attempt = "$env:GITHUB_RUN_ATTEMPT"
 }
 $receipt | ConvertTo-Json -Depth 3 |
   Out-File (Join-Path $EvidenceDir 'windows-probe-receipt.json') -Encoding utf8

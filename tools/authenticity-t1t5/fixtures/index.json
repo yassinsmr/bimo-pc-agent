@@ -4,31 +4,37 @@
       "checker": "check_windows_probe",
       "expected": "pass",
       "file": "windows-probe-good.json",
-      "sha256": "f26b9bde0ad590d489d3a779a7c535a1e33c5d7e14d3e2ec69535bcf895b0987"
+      "sha256": "b8aaae30acf04ae3523d1b93c76db89331352035d9a14a1c242e2371878396a0"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-bypass-enabled.json",
-      "sha256": "caa09ba6f956d5065edc465c13e31c42b52f3cc8d5b82d15afcc0b2b4353ed26"
+      "sha256": "f5e5528a1c3a6406bf740eb23ba27cfc083ade474924e5b45a445fcc04ca4985"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-cells-claimed.json",
-      "sha256": "4361f231055b18ce34ac13d077f0000be02d6c571d56b29f8517cf8cef09284b"
+      "sha256": "69c550c521d347308102f44245c563743352589dd76268da0d46f01a437c0884"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-squat-busy.json",
-      "sha256": "ee80b85780f6c604a34465bb19b526a9e629584282c653e11acb18a957eff69c"
+      "sha256": "dfe2382b47a77d9703973e6026400f22a545f156366957a0f511d388d5706ecd"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-claim-inflated.json",
-      "sha256": "819e6db5ce6d6b4e77b1aa8c51d1d1a396f2db197869450c6b9367cfd7bd3ec7"
+      "sha256": "e91a47dfe3263806cf759bc30377a1a81e8a1fd6e5360a1ab6cab701e31aea79"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-runner-linux.json",
+      "sha256": "eac5cd140ed04b771cd2ac4ea40ade85f8a4a769869896abc035f629043b9888"
     }
   ],
   "schema_version": 1
