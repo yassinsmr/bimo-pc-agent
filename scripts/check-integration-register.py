@@ -10,6 +10,7 @@ planned parts named separately. Percentages measure proven links.
 """
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -22,18 +23,47 @@ def check(reg_path: pathlib.Path) -> list[str]:
     parts = {p["name"]: p for p in reg.get("parts", [])}
     links = reg.get("links", [])
     linked = set()
+    seen_ids, seen_evidence = set(), {}
+    for part in reg.get("parts", []):
+        if part.get("status") not in ("built", "semi-orphan", "planned"):
+            errors.append(f"part {part.get('name')}: unknown status {part.get('status')!r}")
     for link in links:
+        if link.get("id") in seen_ids:
+            errors.append(f"link {link.get('id')}: duplicate link id")
+        seen_ids.add(link.get("id"))
+        if link.get("status") not in ("proven", "unproven"):
+            errors.append(f"link {link.get('id')}: unknown status {link.get('status')!r}")
         for side in ("from", "to"):
             if link.get(side) not in parts:
                 errors.append(f"link {link.get('id')}: unknown part {link.get(side)}")
             linked.add(link.get(side))
         if link.get("status") == "proven":
             test = link.get("test") or {}
-            f = ROOT / test.get("file", "")
+            name, rel = test.get("name", ""), test.get("file", "")
+            if not name:
+                errors.append(f"link {link['id']}: proven but empty evidence name")
+            if name in seen_evidence:
+                errors.append(f"link {link['id']}: evidence {name} already claimed by {seen_evidence[name]} (borrowed/swapped)")
+            seen_evidence[name] = link.get("id")
+            if rel in ("integration/registry.json", ""):
+                errors.append(f"link {link['id']}: evidence may not cite the registry itself")
+            f = ROOT / rel
             if not f.is_file():
-                errors.append(f"link {link['id']}: proven but test file missing {test.get('file')}")
-            elif test.get("name", "") not in f.read_text(encoding="utf-8", errors="ignore"):
-                errors.append(f"link {link['id']}: proven but test {test.get('name')} absent from {test.get('file')}")
+                errors.append(f"link {link['id']}: proven but test file missing {rel}")
+            elif name:
+                text = f.read_text(encoding="utf-8", errors="ignore")
+                if not re.search(r"(?:fn|def)\s+" + re.escape(name) + r"\s*\(", text):
+                    errors.append(f"link {link['id']}: proven but no test definition {name} in {rel}")
+                if not re.search(r"proves: " + re.escape(link["id"]) +
+                                 r"[^\n]*\n\s*(?:fn|def)\s+" + re.escape(name) + r"\s*\(", text):
+                    errors.append(f"link {link['id']}: evidence {name} not annotation-bound to this link")
+    floor_path = ROOT / "integration" / "proven-floor.json"
+    if floor_path.is_file():
+        floor = json.loads(floor_path.read_text(encoding="utf-8")).get("proven_floor", [])
+        live = {l["id"] for l in links if l.get("status") == "proven"}
+        for fid in floor:
+            if fid not in live:
+                errors.append(f"proven floor: {fid} deleted or demoted (edit floor visibly to allow)")
     for name, part in parts.items():
         if part.get("status") == "planned":
             continue

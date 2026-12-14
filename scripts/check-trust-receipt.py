@@ -16,6 +16,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REG = ROOT / "integration" / "registry.json"
+CEILING = "CI head only; device unproven; execution disabled; shadow frozen"
+FIELDS = {"receipt", "head_sha", "registry_sha256", "proven_links",
+          "semi_orphans", "executed_log_sha256", "unproven_links",
+          "claim_ceiling"}
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -39,7 +43,9 @@ def build_receipt(head_sha: str, executed_log: pathlib.Path | None,
                                if p.get("status") == "semi-orphan"),
         "executed_log_sha256": (sha256_bytes(executed_log.read_bytes())
                                 if executed_log else None),
-        "claim_ceiling": "CI head only; device unproven; execution disabled; shadow frozen",
+        "unproven_links": sorted(l["id"] for l in reg["links"]
+                                 if l.get("status") != "proven"),
+        "claim_ceiling": CEILING,
     }
 
 
@@ -48,11 +54,20 @@ def verify(receipt: dict, head_sha: str, executed_log: pathlib.Path | None,
     errors: list[str] = []
     if receipt.get("receipt") != "bimo-trust-receipt-v1":
         errors.append("unknown receipt kind")
+    if set(receipt) != FIELDS:
+        errors.append(f"receipt fields differ: {sorted(set(receipt) ^ FIELDS)}")
+    if receipt.get("claim_ceiling") != CEILING:
+        errors.append("claim ceiling tampered or inflated")
+    if not receipt.get("executed_log_sha256"):
+        errors.append("receipt binds no executed log")
+    import re as _re
+    if not _re.fullmatch(r"[0-9a-f]{40}", receipt.get("head_sha") or ""):
+        errors.append("head SHA is not a full commit hash")
     if not head_sha or receipt.get("head_sha") != head_sha:
         errors.append("receipt head SHA stale or mismatched")
     expected = build_receipt(head_sha, executed_log, root)
     for field in ("registry_sha256", "proven_links", "semi_orphans",
-                  "executed_log_sha256"):
+                  "executed_log_sha256", "unproven_links"):
         if receipt.get(field) != expected[field]:
             errors.append(f"receipt field {field} does not recompute from live tree")
     if not expected["proven_links"]:
@@ -66,15 +81,19 @@ def selftest() -> bool:
     with tempfile.TemporaryDirectory() as td:
         log = pathlib.Path(td) / "executed.log"
         log.write_text("executed-log sha=abc\n", encoding="utf-8")
-        receipt = build_receipt("abc", log)
-        ok = ok and verify(receipt, "abc", log) == []
+        receipt = build_receipt("a" * 40, log)
+        ok = ok and verify(receipt, "a" * 40, log) == []
         ok = ok and bool(verify(receipt, "different-sha", log))  # stale head
         tampered = dict(receipt, registry_sha256="0" * 64)
-        ok = ok and bool(verify(tampered, "abc", log))  # tampered registry
+        ok = ok and bool(verify(tampered, "a" * 40, log))  # tampered registry
         dropped = dict(receipt, proven_links=receipt["proven_links"][:-1])
-        ok = ok and bool(verify(dropped, "abc", log))  # dropped proven link
+        ok = ok and bool(verify(dropped, "a" * 40, log))  # dropped proven link
+        ceiling = dict(receipt, claim_ceiling="device proven; execution enabled")
+        ok = ok and bool(verify(ceiling, "a" * 40, log))  # ceiling tamper
+        extra = dict(receipt, device_proven=True)
+        ok = ok and bool(verify(extra, "a" * 40, log))  # unknown field
         log.write_text("executed-log sha=abc\ntampered\n", encoding="utf-8")
-        ok = ok and bool(verify(receipt, "abc", log))  # executed log changed
+        ok = ok and bool(verify(receipt, "a" * 40, log))  # executed log changed
     print("trust receipt selftest:", "OK" if ok else "FAIL")
     return ok
 

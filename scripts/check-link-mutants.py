@@ -71,6 +71,37 @@ def main() -> int:
                 print(f"link-mutant {link['id']} {kind} rejected")
             else:
                 errors.append(f"mutant accepted: {link['id']} {kind}")
+    # Semantic mutants (Council 248): realistic drift, not just gate fields.
+    semantic = {}
+    if len(proven) >= 2:
+        m = copy.deepcopy(reg)
+        a, b = proven[0]["id"], proven[1]["id"]
+        names = {l["id"]: l["test"]["name"] for l in m["links"] if l.get("test")}
+        for l in m["links"]:
+            if l["id"] == a: l["test"] = dict(l["test"], name=names[b])
+            if l["id"] == b: l["test"] = dict(l["test"], name=names[a])
+        semantic["swapped-evidence"] = m
+    for kind, fn in [
+        ("empty-evidence-name", lambda l: l.update(test=dict(l["test"], name=""))),
+        ("self-cited-evidence", lambda l: l.update(test=dict(l["test"], file="integration/registry.json"))),
+        ("demoted-proven", lambda l: l.update(status="unproven", test=None)),
+        ("status-typo", lambda l: l.update(status="Proven")),
+    ]:
+        m = copy.deepcopy(reg)
+        for l in m["links"]:
+            if l["id"] == proven[0]["id"]: fn(l)
+        semantic[kind] = m
+    m = copy.deepcopy(reg)
+    m["links"] = [l for l in m["links"] if l["id"] != proven[0]["id"]]
+    semantic["deleted-proven"] = m
+    m = copy.deepcopy(reg)
+    m["links"].append(copy.deepcopy(m["links"][0]))
+    semantic["duplicate-id"] = m
+    for kind, mutant in semantic.items():
+        if check_mutant(gate, mutant):
+            print(f"link-mutant semantic {kind} rejected")
+        else:
+            errors.append(f"mutant accepted: semantic {kind}")
     for link in reg["links"]:
         if link.get("status") != "proven":
             m = copy.deepcopy(reg)
@@ -82,6 +113,15 @@ def main() -> int:
                 print(f"link-mutant {link['id']} unproven-flipped-proven rejected")
             else:
                 errors.append(f"mutant accepted: {link['id']} unproven-flipped-proven")
+            m2 = copy.deepcopy(reg)
+            for l in m2["links"]:
+                if l["id"] == link["id"]:
+                    l["status"] = "proven"
+                    l["test"] = dict(proven[0]["test"])
+            if check_mutant(gate, m2):
+                print(f"link-mutant {link['id']} borrowed-evidence rejected")
+            else:
+                errors.append(f"mutant accepted: {link['id']} borrowed-evidence")
     if errors:
         for e in errors:
             print(f"LINK MUTANT GATE FAIL: {e}")

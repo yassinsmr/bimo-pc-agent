@@ -100,6 +100,7 @@ def check(reg: dict, adopt: dict) -> list[str]:
     return errors
 
 
+# proves: authenticity-probes->arrival-package
 def arrival_adoption_mutants_rejected() -> bool:
     """Deliberate-break mutants: each must be rejected by check()."""
     reg = json.loads(REG.read_text(encoding="utf-8"))

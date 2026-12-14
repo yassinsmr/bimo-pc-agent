@@ -199,6 +199,7 @@ mod tests {
     }
 
     #[test]
+    // proves: guardian->hand
     fn chain_refusal_eicar() {
         let d = dir("refuse");
         let target = d.join("bad.bin");
@@ -230,6 +231,7 @@ mod tests {
     }
 
     #[test]
+    // proves: hand->eye
     fn chain_meaning_flip() {
         // Same chain shape, opposite verdicts: decision AND explanation
         // must flip, proving consumers understand meaning, not arrival.
@@ -264,6 +266,7 @@ mod tests {
     }
 
     #[test]
+    // proves: supervisor->hand
     fn chain_cut_supervisor_named() {
         let d = dir("cut-supervisor");
         let target = d.join("clean.txt");
@@ -294,6 +297,7 @@ mod tests {
     }
 
     #[test]
+    // proves: guardian->supervisor
     fn chain_replay_after_restart() {
         let d = dir("replay");
         let target = d.join("bad.bin");

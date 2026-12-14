@@ -1,0 +1,10 @@
+{
+ "law": "Council 248: proven set only shrinks by a visible edit to this floor in the same diff.",
+ "proven_floor": [
+  "authenticity-probes->arrival-package",
+  "guardian->hand",
+  "guardian->supervisor",
+  "hand->eye",
+  "supervisor->hand"
+ ]
+}
