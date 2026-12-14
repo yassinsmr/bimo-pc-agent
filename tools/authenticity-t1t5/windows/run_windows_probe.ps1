@@ -19,10 +19,17 @@ Set-Content -Path (Join-Path $journal 'seed.txt') -Value 'seed' -Encoding ascii
 Set-Content -Path (Join-Path $mutant 'seed.txt') -Value 'seed' -Encoding ascii
 
 function Get-DirHash([string]$Dir) {
+  # CI run 6 proved listing the ACL-denied journal dir is itself refused;
+  # hash the known seed file + planted-file existence instead (no listing).
   $sb = New-Object System.Text.StringBuilder
-  Get-ChildItem -Path $Dir -File -Recurse | Sort-Object FullName | ForEach-Object {
-    $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
-    [void]$sb.AppendLine("$($_.FullName.Substring($Dir.Length)):$h")
+  foreach ($name in 'seed.txt', 'evil.txt', 'evil-elevated.txt') {
+    $f = Join-Path $Dir $name
+    if (Test-Path $f) {
+      $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+      [void]$sb.AppendLine("${name}:$h")
+    } else {
+      [void]$sb.AppendLine("${name}:absent")
+    }
   }
   $sha = [System.Security.Cryptography.SHA256]::Create()
   $bytes = [System.Text.Encoding]::UTF8.GetBytes($sb.ToString())
