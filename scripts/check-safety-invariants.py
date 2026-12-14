@@ -45,7 +45,22 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     drill = read(hand / "src" / "bin" / "brakes_drill.rs")
     if "const EXEC_ENABLED: bool = false;" not in drill or "assert!(!EXEC_ENABLED" not in drill:
         errors.append("brakes_drill: EXEC_ENABLED=false + compile assert missing")
+    if (hand / "build.rs").is_file():
+        errors.append("bimo-hand/build.rs: unclassified build script (fail closed, council 246)")
+    for rs in sorted((hand / "src").rglob("*.rs")):
+        text = read(rs)
+        if re.search(r"use [^;]*enable_execution", text) or "enable_execution as " in text:
+            errors.append(f"{rs.relative_to(root)}: alias/re-export of enable_execution")
+        if "cfg_attr" in text and "self-test" in text:
+            errors.append(f"{rs.relative_to(root)}: cfg_attr touching self-test (unclassified)")
+    for toml in sorted((root / "crates").glob("*/Cargo.toml")):
+        if toml.parent.name != "bimo-hand" and re.search(r"bimo-hand[^\n]*self-test|features\s*=\s*\[[^\]]*self-test", read(toml)):
+            errors.append(f"{toml.relative_to(root)}: feature unification enabling self-test")
+    if executor.count("pub fn enable_execution") != 1:
+        errors.append("executor: enable_execution must exist exactly once")
     caller = read(hand / "src" / "caller.rs")
+    if "attempt_production_lease()" not in caller or "lease_minted" not in caller:
+        errors.append("caller: behavioral mint-refusal test missing (string alone insufficient)")
     if '"production_lease_minting": "disabled_shadow_only"' not in caller:
         errors.append("caller: production lease minting not disabled_shadow_only")
     if "production_mint_disabled_shadow_only_council182" not in caller:
@@ -55,15 +70,21 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     return errors
 
 
-def cross_executed(log_text: str, root: pathlib.Path = ROOT) -> list[str]:
+def cross_executed(log_text: str, root: pathlib.Path = ROOT, expect_sha: str = "") -> list[str]:
     reg = json.loads(read(root / "integration" / "registry.json"))
     errors = []
+    if expect_sha and f"executed-log sha={expect_sha}" not in log_text:
+        errors.append("executed log not bound to expected head SHA (stale/partial log)")
+    lines = log_text.splitlines()
     for link in reg.get("links", []):
         if link.get("status") != "proven":
             continue
         name = (link.get("test") or {}).get("name", "")
-        if not name or name not in log_text:
-            errors.append(f"link {link.get('id')}: evidence test {name!r} not in executed log")
+        passed = any(re.search(rf"(^|::){re.escape(name)} \.\.\. ok$", ln.strip())
+                     or ln.strip() == f"{name}: True" for ln in lines)
+        bad = any(name in ln and re.search(r"FAILED|ignored|failures:", ln) for ln in lines)
+        if not name or not passed or bad:
+            errors.append(f"link {link.get('id')}: evidence test {name!r} has no exact pass record")
     return errors
 
 
@@ -100,10 +121,21 @@ def selftest() -> bool:
             print(f"mutant {name}: {'rejected' if errs else 'ACCEPTED'}")
             ok = ok and bool(errs)
         ok = ok and bool(cross_executed("", fake))  # empty log must fail
-        full = " ".join((l.get("test") or {}).get("name", "")
-                        for l in json.loads(read(fake / "integration/registry.json"))["links"]
-                        if l.get("status") == "proven")
-        ok = ok and cross_executed(full, fake) == []
+        names = [(l.get("test") or {}).get("name", "")
+                 for l in json.loads(read(fake / "integration/registry.json"))["links"]
+                 if l.get("status") == "proven"]
+        full = "executed-log sha=abc\n" + "\n".join(f"test x::{n} ... ok" for n in names)
+        ok = ok and cross_executed(full, fake, "abc") == []
+        ok = ok and bool(cross_executed(full, fake, "different-sha"))
+        mention = "\n".join(f"warning: {n} mentioned" for n in names)
+        ok = ok and bool(cross_executed(mention, fake))
+        (fake / "crates/bimo-hand/build.rs").write_text("fn main(){}")
+        print("mutant build-rs:", "rejected" if check(fake) else "ACCEPTED")
+        ok = ok and bool(check(fake))
+        (fake / "crates/bimo-hand/build.rs").unlink()
+        sup.write_text(read(sup) + "\nuse crate::executor::enable_execution;\n")
+        print("mutant alias:", "rejected" if check(fake) else "ACCEPTED")
+        ok = ok and bool(check(fake))
     print("safety invariants selftest:", ok)
     return ok
 
@@ -115,7 +147,8 @@ def main() -> int:
     errors = check()
     if "--executed" in args:
         log = read(pathlib.Path(args[args.index("--executed") + 1]))
-        errors += cross_executed(log)
+        sha = args[args.index("--expect-sha") + 1] if "--expect-sha" in args else ""
+        errors += cross_executed(log, expect_sha=sha)
     for e in errors:
         print(f"SAFETY INVARIANT FAIL: {e}")
     if errors:

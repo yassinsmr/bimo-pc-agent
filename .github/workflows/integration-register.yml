@@ -34,11 +34,14 @@ jobs:
       - name: Arrival adoption gate
         run: |
           python3 scripts/check-arrival-adoption.py
-          python3 scripts/check-arrival-adoption.py --selftest | tee executed.log
+          set -o pipefail
+          echo "executed-log sha=$GITHUB_SHA" | tee executed.log
+          python3 scripts/check-arrival-adoption.py --selftest | tee -a executed.log
       - name: "First live chain tests (guardian-supervisor-hand-eye)"
         run: |
+          set -o pipefail
           for d in crates/*hand; do
             cargo test --manifest-path "$d/Cargo.toml" chain:: 2>&1 | tee -a executed.log
           done
       - name: Proven evidence actually executed (Council 245 survivor 10)
-        run: python3 scripts/check-safety-invariants.py --executed executed.log
+        run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
