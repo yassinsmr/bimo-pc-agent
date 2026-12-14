@@ -148,7 +148,9 @@ $bypassEnabled = @($restrictedPrivs | Where-Object {
 # --- Token fingerprint (council 233 idea I4, cycle 407): structured
 # GetTokenInformation dump of BOTH tokens via a tiny compiled helper
 # (parent runs it directly, restricted child via the same trustlevel).
-# Account SIDs (S-1-5-21-*) are hashed inside the helper: raw account
+# Attrs are emitted unsigned: logon-SID group attrs 0xC0000007 read as
+# signed int32 goes negative (CI run17 fp-child-shape). Account SIDs
+# (S-1-5-21-*) are hashed inside the helper: raw account
 # SIDs never enter evidence. Checker re-derives user equality, child
 # integrity <= parent, and structured privileges == whoami dump.
 $tokenDumpSrc = @'
@@ -203,7 +205,7 @@ public static class TokenDump {
       if (i > 0) sb.Append(",");
       sb.Append("{\"sid\":\"").Append(Sid(Marshal.ReadIntPtr(e)))
         .Append("\",\"attrs\":")
-        .Append(Marshal.ReadInt32(e, IntPtr.Size)).Append("}");
+        .Append((uint)Marshal.ReadInt32(e, IntPtr.Size)).Append("}");
     }
     return sb.Append("]").ToString();
   }
@@ -224,7 +226,7 @@ public static class TokenDump {
     int rid = Marshal.ReadInt32(isid, 8 + 4 * (sub - 1));
     o.Append("\"integrity_rid\":").Append(rid)
      .Append(",\"integrity_attrs\":")
-     .Append(Marshal.ReadInt32(integ, IntPtr.Size)).Append(",");
+     .Append((uint)Marshal.ReadInt32(integ, IntPtr.Size)).Append(",");
     IntPtr priv = Info(tok, 3);
     int pn = Marshal.ReadInt32(priv);
     o.Append("\"privileges\":[");
@@ -236,7 +238,7 @@ public static class TokenDump {
         throw new Exception("LookupPrivilegeName");
       if (i > 0) o.Append(",");
       o.Append("{\"name\":\"").Append(name).Append("\",\"attrs\":")
-       .Append(Marshal.ReadInt32(e, 8)).Append("}");
+       .Append((uint)Marshal.ReadInt32(e, 8)).Append("}");
     }
     o.Append("],");
     o.Append("\"elevation\":")
