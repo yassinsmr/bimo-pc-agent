@@ -15,6 +15,10 @@ on:
       - "scripts/check-link-mutants.py"
       - "scripts/check-trust-receipt.py"
       - "crates/**"
+      - "apps/**"
+      - "tools/**"
+      - "Cargo.toml"
+      - ".cargo/**"
       - ".github/workflows/integration-register.yml"
 
 permissions:

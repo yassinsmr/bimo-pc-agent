@@ -1,14 +1,15 @@
 {
-  "claim_ceiling": "exact set of tests the Integration Register job must execute on the exact head; equality proves nothing ran extra, missing, duplicated or renamed in that job log - not device authenticity, not arrival",
+  "claim_ceiling": "exact set of tests the Integration Register job must execute on the exact head, by full module path; equality proves nothing ran extra, missing, duplicated or renamed in that job log - not device authenticity, not arrival",
   "consumer": "councils re-presenting integration closure; arrival package regeneration on the Legion",
+  "floor": 8,
   "executed_tests": [
-    "arrival_adoption_mutants_rejected",
-    "chain_cut_guardian_named",
-    "chain_cut_supervisor_named",
-    "chain_meaning_flip",
-    "chain_refusal_eicar",
-    "chain_replay_after_restart",
-    "chain_shadow_accept_clean",
-    "chain_stale_verdict_blocks_action"
+    {"name": "arrival_adoption_mutants_rejected", "kind": "python-marker"},
+    {"name": "chain::tests::chain_cut_guardian_named", "kind": "cargo"},
+    {"name": "chain::tests::chain_cut_supervisor_named", "kind": "cargo"},
+    {"name": "chain::tests::chain_meaning_flip", "kind": "cargo"},
+    {"name": "chain::tests::chain_refusal_eicar", "kind": "cargo"},
+    {"name": "chain::tests::chain_replay_after_restart", "kind": "cargo"},
+    {"name": "chain::tests::chain_shadow_accept_clean", "kind": "cargo"},
+    {"name": "chain::tests::chain_stale_verdict_blocks_action", "kind": "cargo"}
   ]
 }
