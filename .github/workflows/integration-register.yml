@@ -12,6 +12,8 @@ on:
       - "scripts/check-integration-register.py"
       - "scripts/check-arrival-adoption.py"
       - "scripts/check-safety-invariants.py"
+      - "scripts/check-link-mutants.py"
+      - "scripts/check-trust-receipt.py"
       - "crates/**"
       - ".github/workflows/integration-register.yml"
 
@@ -45,3 +47,10 @@ jobs:
           done
       - name: Proven evidence actually executed (Council 245 survivor 10)
         run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
+      - name: Breaking mutant per proven link (Council 247 survivor O2)
+        run: python3 scripts/check-link-mutants.py
+      - name: Per-head trust receipt (Council 247 survivor O3)
+        run: |
+          python3 scripts/check-trust-receipt.py --selftest
+          python3 scripts/check-trust-receipt.py --make trust-receipt.json --head "$GITHUB_SHA" --executed executed.log
+          python3 scripts/check-trust-receipt.py --verify trust-receipt.json --head "$GITHUB_SHA" --executed executed.log
