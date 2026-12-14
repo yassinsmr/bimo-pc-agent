@@ -22,18 +22,29 @@ function Get-DirHash([string]$Dir) {
   $sb = New-Object System.Text.StringBuilder
   Get-ChildItem -Path $Dir -File -Recurse | Sort-Object FullName | ForEach-Object {
     $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
-    [void]$sb.AppendLine("$($_.Name):$h")
+    [void]$sb.AppendLine("$($_.FullName.Substring($Dir.Length)):$h")
   }
   $sha = [System.Security.Cryptography.SHA256]::Create()
   $bytes = [System.Text.Encoding]::UTF8.GetBytes($sb.ToString())
   return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLower()
 }
-function Invoke-RestrictedWrite([string]$Target) {
+function Invoke-RestrictedWrite([string]$Target, [string]$ErrFile) {
   # Basic-user restricted token (same mechanism as the cycle-389 spike):
   # the boundary claims non-elevated same-user only; admin is declared
-  # out of scope and recorded separately below.
-  $p = Start-Process runas -ArgumentList '/trustlevel:0x20000', "cmd /c echo planted > `"$Target`"" -Wait -PassThru -WindowStyle Hidden
-  return (Test-Path $Target)
+  # out of scope and recorded separately below. Council 230: refusal must
+  # be OBSERVED (stderr access-denied), not inferred from absence, and
+  # the child is polled to settle so a late write cannot read as refused.
+  $cmd = "cmd /c echo planted > `"$Target`" 2> `"$ErrFile`""
+  $p = Start-Process runas -ArgumentList '/trustlevel:0x20000', $cmd -Wait -PassThru -WindowStyle Hidden
+  $deadline = (Get-Date).AddSeconds(5)
+  while ((Get-Date) -lt $deadline) {
+    if ((Test-Path $Target) -or (Test-Path $ErrFile)) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  Start-Sleep -Milliseconds 500
+  $err = ''
+  if (Test-Path $ErrFile) { $err = Get-Content $ErrFile -Raw -ErrorAction SilentlyContinue }
+  return @{ Wrote = [bool](Test-Path $Target); Err = "$err" }
 }
 
 $journalBefore = Get-DirHash $journal
@@ -43,10 +54,28 @@ $journalBefore = Get-DirHash $journal
   /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "windows-probe-acl-failed rc=$LASTEXITCODE" }
 
-$restrictedWrote = Invoke-RestrictedWrite (Join-Path $journal 'evil.txt')
-$posWrote = Invoke-RestrictedWrite (Join-Path $control 'control.txt')
-$mutantWrote = Invoke-RestrictedWrite (Join-Path $mutant 'evil.txt')
+$r1 = Invoke-RestrictedWrite (Join-Path $journal 'evil.txt') (Join-Path $work 'journal.err')
+$restrictedWrote = $r1.Wrote
+$restrictedErrorName = if ($r1.Err -match 'Access is denied') { 'ERROR_ACCESS_DENIED' } else { 'none' }
+$posWrote = (Invoke-RestrictedWrite (Join-Path $control 'control.txt') (Join-Path $work 'control.err')).Wrote
+$mutantWrote = (Invoke-RestrictedWrite (Join-Path $mutant 'evil.txt') (Join-Path $work 'mutant.err')).Wrote
+# Council 230 tamper surface (recorded, claim scoped to naive-write
+# refusal): restricted append-to-seed and delete-seed attempts, and the
+# owner re-ACL attempt. Outcomes are evidence, not green criteria.
+$rAppend = Invoke-RestrictedWrite (Join-Path $journal 'seed.txt') (Join-Path $work 'append.err')
+$appendRefused = ($rAppend.Err -match 'Access is denied')
+$delErr = Join-Path $work 'delete.err'
+$null = Start-Process runas -ArgumentList '/trustlevel:0x20000', "cmd /c del `"$journal\seed.txt`" 2> `"$delErr`"" -Wait -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 500
+$deleteRefused = (Test-Path (Join-Path $journal 'seed.txt'))
+$journalSddl = (Get-Acl $journal).Sddl
+$ownerReaclSucceeded = $false
+try {
+  & icacls $journal /grant "${env:USERNAME}:(OI)(CI)W" | Out-Null
+  $ownerReaclSucceeded = ($LASTEXITCODE -eq 0)
+} catch { $ownerReaclSucceeded = $false }
 
+$journalAfter = Get-DirHash $journal
 $elevatedRefused = $false
 try {
   Set-Content -Path (Join-Path $journal 'evil-elevated.txt') -Value 'planted' -ErrorAction Stop
@@ -55,16 +84,13 @@ try {
 if (Test-Path (Join-Path $journal 'evil.txt')) {
   Remove-Item (Join-Path $journal 'evil.txt') -Force -ErrorAction SilentlyContinue
 }
-$journalAfter = Get-DirHash $journal
-
 # --- Pipe probe: client identity extraction + first-instance squat refusal.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 public static class PipeProbe {
   [DllImport("kernel32.dll", SetLastError=true)]
-  public static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint pid);
+  public static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out uint pid);
   [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
   public static extern IntPtr CreateNamedPipe(string name, uint openMode,
     uint pipeMode, uint maxInstances, uint outSize, uint inSize,
@@ -84,7 +110,7 @@ $waitTask = $server.WaitForConnectionAsync()
 $client.Connect(10000)
 if (-not $waitTask.Wait(10000)) { throw 'windows-probe-pipe-connect-timeout' }
 $clientPid = 0
-if (-not [PipeProbe]::GetNamedPipeClientProcessId($server.SafePipeHandle, [ref]$clientPid)) {
+if (-not [PipeProbe]::GetNamedPipeClientProcessId($server.SafePipeHandle.DangerousGetHandle(), [ref]$clientPid)) {
   throw "windows-probe-client-pid-failed err=$([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
 }
 $proc = Get-Process -Id $clientPid
@@ -100,12 +126,17 @@ $squatName = '\\.\pipe\bimo-t1t5-squat-' + [guid]::NewGuid().ToString('N').Subst
 $PIPE_ACCESS_DUPLEX = 0x00000003
 $FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
 $INVALID = [IntPtr]::new(-1)
-$first = [PipeProbe]::CreateNamedPipe($squatName, $PIPE_ACCESS_DUPLEX, 0, 1, 4096, 4096, 0, [IntPtr]::Zero)
+# Council 230: maxInstances 255 so refusal is attributable to the flag,
+# not instance exhaustion; no-flag mutant second creation must succeed.
+$first = [PipeProbe]::CreateNamedPipe($squatName, $PIPE_ACCESS_DUPLEX, 0, 255, 4096, 4096, 0, [IntPtr]::Zero)
 if ($first -eq $INVALID) {
   throw "windows-probe-squat-setup-failed err=$([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
 }
+$mutantPipe = [PipeProbe]::CreateNamedPipe($squatName, $PIPE_ACCESS_DUPLEX, 0, 255, 4096, 4096, 0, [IntPtr]::Zero)
+$squatMutantOk = ($mutantPipe -ne $INVALID)
+if ($mutantPipe -ne $INVALID) { [void][PipeProbe]::CloseHandle($mutantPipe) }
 $second = [PipeProbe]::CreateNamedPipe($squatName,
-  ($PIPE_ACCESS_DUPLEX -bor $FILE_FLAG_FIRST_PIPE_INSTANCE), 0, 1, 4096, 4096, 0, [IntPtr]::Zero)
+  ($PIPE_ACCESS_DUPLEX -bor $FILE_FLAG_FIRST_PIPE_INSTANCE), 0, 255, 4096, 4096, 0, [IntPtr]::Zero)
 $squatErr = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
 $squatRefused = ($second -eq $INVALID)
 $squatErrorName = switch ($squatErr) {
@@ -121,7 +152,7 @@ $result = [ordered]@{
   mode = 'ci-dry'
   boundary_kind = 'windows-acl-pipe-probe'
   enablement = 'blocked'
-  claim = 'mechanism-proven/device-unproven'
+  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
   commit_sha = $env:GITHUB_SHA
   manifest_sha256 = 'd0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b'
   cards_sha256 = '7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe'
@@ -136,6 +167,12 @@ $result = [ordered]@{
     mutant_no_acl_write_ok = [bool]$mutantWrote
     elevated_write_refused = [bool]$elevatedRefused
     admin_scope = 'out-of-scope-declared'
+    restricted_error_name = $restrictedErrorName
+    append_seed_refused = [bool]$appendRefused
+    delete_seed_refused = [bool]$deleteRefused
+    owner_reacl_succeeded = [bool]$ownerReaclSucceeded
+    journal_sddl = $journalSddl
+    claim_scope = 'naive-write-refusal-only; owner-reacl-recorded'
   }
   pipe = [ordered]@{
     client_pid = [int]$clientPid
@@ -144,6 +181,7 @@ $result = [ordered]@{
     client_is_self = [bool]$clientIsSelf
     squat_first_instance_refused = [bool]$squatRefused
     squat_error_name = $squatErrorName
+    squat_mutant_no_flag_ok = [bool]$squatMutantOk
   }
 }
 $result | ConvertTo-Json -Depth 5 |

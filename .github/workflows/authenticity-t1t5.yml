@@ -54,4 +54,10 @@ jobs:
         shell: pwsh
         run: |
           ./tools/authenticity-t1t5/windows/run_windows_probe.ps1 -EvidenceDir "$env:RUNNER_TEMP\t1t5-windows-evidence"
-          python tools/authenticity-t1t5/check_windows_probe.py "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json" --expect-commit "$env:GITHUB_SHA"
+          python tools/authenticity-t1t5/check_windows_probe.py "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json" --expect-commit "$env:GITHUB_SHA" --manifest tools/authenticity-t1t5/manifest.json --cards tools/authenticity-t1t5/cells.json
+      - name: Windows probe diagnostics on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $f = "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json"
+          if (Test-Path $f) { Get-Content $f -Raw } else { Write-Host "no result json produced" }

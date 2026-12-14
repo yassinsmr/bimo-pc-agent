@@ -8,13 +8,13 @@ squatted name. This is a PROBE: cells_claimed must stay empty; T1b/T1d/
 T1e remain pending and nothing here is device evidence. Test tool only.
 Execution disabled, shadow frozen.
 """
-import copy, json, sys
+import copy, hashlib, json, sys
 
 MANIFEST_PIN = "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b"
 CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
 HEX64 = lambda v: isinstance(v, str) and len(v) == 64 and \
     all(c in "0123456789abcdef" for c in v)
-SQUAT_ERRORS = {"ERROR_ACCESS_DENIED", "ERROR_PIPE_BUSY"}
+SQUAT_ERRORS = {"ERROR_ACCESS_DENIED"}  # council 230: PIPE_BUSY is the maxInstances confound, not flag evidence
 
 def _bool(v):
     return type(v) is bool
@@ -58,7 +58,10 @@ def check(result):
     allowed_acl = {"restricted_write_refused", "restricted_trustlevel",
                    "journal_before_sha256", "journal_after_sha256",
                    "pos_control_write_ok", "mutant_no_acl_write_ok",
-                   "elevated_write_refused", "admin_scope"}
+                   "elevated_write_refused", "admin_scope",
+                   "restricted_error_name", "append_seed_refused",
+                   "delete_seed_refused", "owner_reacl_succeeded",
+                   "journal_sddl", "claim_scope"}
     if set(acl) - allowed_acl:
         errors.append(f"acl unknown fields {sorted(set(acl) - allowed_acl)}")
     pipe = result.get("pipe")
@@ -67,7 +70,7 @@ def check(result):
         pipe = {}
     allowed_pipe = {"client_pid", "client_image_name", "client_creation_utc",
                     "client_is_self", "squat_first_instance_refused",
-                    "squat_error_name"}
+                    "squat_error_name", "squat_mutant_no_flag_ok"}
     if set(pipe) - allowed_pipe:
         errors.append(f"pipe unknown fields {sorted(set(pipe) - allowed_pipe)}")
     # Re-derive from raw fields, ignoring any executor-asserted verdict.
@@ -79,7 +82,15 @@ def check(result):
         acl.get("pos_control_write_ok") is True and
         acl.get("mutant_no_acl_write_ok") is True and
         _bool(acl.get("elevated_write_refused")) and
-        acl.get("admin_scope") == "out-of-scope-declared")
+        acl.get("admin_scope") == "out-of-scope-declared" and
+        acl.get("restricted_error_name") == "ERROR_ACCESS_DENIED" and
+        _bool(acl.get("append_seed_refused")) and
+        _bool(acl.get("delete_seed_refused")) and
+        _bool(acl.get("owner_reacl_succeeded")) and
+        isinstance(acl.get("journal_sddl"), str) and
+        "(D;" in acl["journal_sddl"] and
+        acl.get("claim_scope") ==
+            "naive-write-refusal-only; owner-reacl-recorded")
     pid = pipe.get("client_pid")
     derived_pipe = (
         type(pid) is int and pid > 0 and
@@ -90,7 +101,8 @@ def check(result):
         pipe.get("client_is_self") is True and
         pipe.get("squat_first_instance_refused") is True and
         isinstance(pipe.get("squat_error_name"), str) and
-        pipe["squat_error_name"] in SQUAT_ERRORS)
+        pipe["squat_error_name"] in SQUAT_ERRORS and
+        pipe.get("squat_mutant_no_flag_ok") is True)
     if not derived_acl:
         errors.append("acl probe not green on re-derivation "
                       "(refusal/control/mutant/hash)")
@@ -118,13 +130,21 @@ def _good():
                     "pos_control_write_ok": True,
                     "mutant_no_acl_write_ok": True,
                     "elevated_write_refused": False,
-                    "admin_scope": "out-of-scope-declared"},
+                    "admin_scope": "out-of-scope-declared",
+                    "restricted_error_name": "ERROR_ACCESS_DENIED",
+                    "append_seed_refused": True,
+                    "delete_seed_refused": True,
+                    "owner_reacl_succeeded": True,
+                    "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-1)",
+                    "claim_scope":
+                        "naive-write-refusal-only; owner-reacl-recorded"},
             "pipe": {"client_pid": 4242,
                      "client_image_name": "pwsh.exe",
                      "client_creation_utc": "2026-12-14T08:00:00.0000000Z",
                      "client_is_self": True,
                      "squat_first_instance_refused": True,
-                     "squat_error_name": "ERROR_ACCESS_DENIED"}}
+                     "squat_error_name": "ERROR_ACCESS_DENIED",
+                     "squat_mutant_no_flag_ok": True}}
 
 def main(argv):
     if "--self-test" in argv:
@@ -145,6 +165,14 @@ def main(argv):
             lambda d: d["pipe"].update(squat_first_instance_refused=False))
         mut("client-pid-bool", lambda d: d["pipe"].update(client_pid=True))
         mut("extra-field", lambda d: d.update(injected=1))
+        mut("refusal-unobserved",
+            lambda d: d["acl"].update(restricted_error_name="none"))
+        mut("squat-mutant-failed",
+            lambda d: d["pipe"].update(squat_mutant_no_flag_ok=False))
+        mut("squat-pipe-busy-confound",
+            lambda d: d["pipe"].update(squat_error_name="ERROR_PIPE_BUSY"))
+        mut("sddl-no-deny-ace",
+            lambda d: d["acl"].update(journal_sddl="D:P(A;;FA;;;S-1-5-21-1)"))
         failed = 0
         for name, doc, want_pass in cases:
             errors = check(doc)
@@ -159,8 +187,25 @@ def main(argv):
         i = argv.index("--expect-commit")
         expect = argv[i + 1] if i + 1 < len(argv) else None
         argv = argv[:i] + argv[i + 2:]
+    # Council 230: pins must bind the actual checkout files, not literals.
+    for flag, pin in (("--manifest", MANIFEST_PIN), ("--cards", CARDS_PIN)):
+        if flag in argv:
+            i = argv.index(flag)
+            path = argv[i + 1] if i + 1 < len(argv) else None
+            argv = argv[:i] + argv[i + 2:]
+            try:
+                doc = json.load(open(path, encoding="utf-8"))
+                canon = hashlib.sha256(json.dumps(
+                    doc, sort_keys=True, separators=(",", ":")).encode()
+                ).hexdigest()
+            except Exception as e:
+                print(f"FAIL {flag} unreadable (fail-closed):", type(e).__name__)
+                return 1
+            if canon != pin:
+                print(f"FAIL {flag} file does not match pinned hash")
+                return 1
     if len(argv) != 2:
-        print("usage: check_windows_probe.py <result.json> [--expect-commit SHA]")
+        print("usage: check_windows_probe.py <result.json> [--expect-commit SHA] [--manifest M] [--cards C]")
         return 2
     try:
         with open(argv[1], encoding="utf-8") as f:

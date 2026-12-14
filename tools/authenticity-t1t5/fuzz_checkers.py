@@ -120,6 +120,10 @@ ALLOWED_ACCEPTED = {
     ("check_windows_probe", ("acl", "journal_after_sha256")),
     ("check_windows_probe", ("acl", "elevated_write_refused")),
     ("check_windows_probe", ("commit_sha",)),
+    ("check_windows_probe", ("acl", "append_seed_refused")),
+    ("check_windows_probe", ("acl", "delete_seed_refused")),
+    ("check_windows_probe", ("acl", "owner_reacl_succeeded")),
+    ("check_windows_probe", ("acl", "journal_sddl")),
 }
 ACCEPTED_CAP = 40
 
