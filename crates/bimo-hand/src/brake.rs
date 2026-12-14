@@ -1290,7 +1290,10 @@ pub fn inconclusive_reason_codes(baseline: &str, finding: &str) -> Vec<&'static 
     if dup(baseline) || dup(finding) {
         codes.push("DUP_UNSTABLE");
     }
-    if baseline != finding
+    // Council 220: T_ONLY is exclusive — never emitted alongside
+    // U_UNKNOWN/X_OVERFLOW/DUP_UNSTABLE, so it cannot mask them.
+    if codes.is_empty()
+        && baseline != finding
         && field(baseline, "t=") != field(finding, "t=")
         && field(baseline, "a=") == field(finding, "a=")
         && field(baseline, "p=") == field(finding, "p=")
@@ -2426,6 +2429,19 @@ mod tests {
         let t_only_a = "t3:w=aaaaaaaaaaaaaaaa;a=1111111111111111;p=2222222222222222;t=3333333333333333;s=4444444444444444;o=5555555555555555;e=Enabled:6666666666666666;u=0;x=0";
         let t_only_b = "t3:w=bbbbbbbbbbbbbbbb;a=1111111111111111;p=2222222222222222;t=7777777777777777;s=4444444444444444;o=5555555555555555;e=Enabled:6666666666666666;u=0;x=0";
         assert_eq!(inconclusive_reason_codes(t_only_a, t_only_b), vec!["T_ONLY"]);
+        // Council 220 combinations: T_ONLY never masks U/X/DUP, order
+        // is deterministic, malformed input yields no misleading code
+        // and never reads as clean (empty != clean; still_present
+        // below governs blocking, codes are diagnostic only).
+        let t_u = t_only_b.replace(";u=0;", ";u=3;");
+        assert_eq!(inconclusive_reason_codes(t_only_a, &t_u), vec!["U_UNKNOWN"]);
+        let combo = "t3:w=cccccccccccccccc;a=1111111111111111;p=2222222222222222;t=3333333333333333;s=4444444444444444;o=5555555555555555;e=Enabled:6666666666666666,Enabled#2:6666666666666666;u=1;x=2";
+        assert_eq!(
+            inconclusive_reason_codes(t_only_a, combo),
+            vec!["U_UNKNOWN", "X_OVERFLOW", "DUP_UNSTABLE"]
+        );
+        assert!(inconclusive_reason_codes("", "").is_empty());
+        assert!(inconclusive_reason_codes("garbage", "other").is_empty());
         // Third-state / legacy-format still_present: never cleaned.
         let mut snap = PersistenceSnapshot::default();
         snap.tasks.insert(snapshot_entry("T", &fp_a));
