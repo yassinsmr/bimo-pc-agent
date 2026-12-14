@@ -333,7 +333,13 @@ $boundTarget = Join-Path $journal 'bound-evil.txt'
 $boundErr = Join-Path $work 'bound.err'
 $boundPrivFile = Join-Path $work 'bound-priv.txt'
 $boundFpFile = Join-Path $work 'bound-fingerprint.json'
-$boundArg = "/trustlevel:0x20000 \`"cmd /c (echo planted>`\"$boundTarget`\"||echo ACCESS_DENIED>`\"$boundErr`\") & $whoamiExe /priv>`\"$boundPrivFile`\" & $tokenDumpExe>`\"$boundFpFile`\"\`""
+# No nested quotes (CI runs 22/23 ParserError): runner paths have no
+# spaces, so build the runas argument by concatenation.
+$boundCmd = 'cmd /c echo planted>' + $boundTarget +
+  '||echo ACCESS_DENIED>' + $boundErr +
+  ' & ' + $whoamiExe + ' /priv>' + $boundPrivFile +
+  ' & ' + $tokenDumpExe + '>' + $boundFpFile
+$boundArg = '/trustlevel:0x20000 "' + $boundCmd + '"'
 $null = Start-Process runas -ArgumentList $boundArg -Wait -PassThru -WindowStyle Hidden
 $deadline = (Get-Date).AddSeconds(10)
 while ((Get-Date) -lt $deadline -and -not (Test-Path $boundFpFile)) {
