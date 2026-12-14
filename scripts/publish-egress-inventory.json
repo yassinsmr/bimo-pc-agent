@@ -67,6 +67,11 @@
         "upload-artifact": 1
       }
     },
+    ".github/workflows/integration-register.yml": {
+      "classification": "logs-only",
+      "rationale": "integration register gate + chain unit tests, logs only; no artifact, push or summary sink; no hand fingerprint producer",
+      "sinks": {}
+    },
     ".github/workflows/netbird-dry-run.yml": {
       "classification": "e-free-no-hand-producer",
       "rationale": "network dry-run evidence; no hand fingerprint producer",

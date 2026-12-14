@@ -1,5 +1,6 @@
 # Integration gate (Supreme Council 236 law, Council 237 fix order 1):
 # register checked by machine + first live chain tests on exact head.
+# Logs only: no artifact, push or summary sink, no fingerprint producer.
 name: Integration Register
 
 on:
@@ -9,7 +10,7 @@ on:
     paths:
       - "integration/**"
       - "scripts/check-integration-register.py"
-      - "crates/bimo-hand/**"
+      - "crates/**"
       - ".github/workflows/integration-register.yml"
 
 permissions:
@@ -24,5 +25,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Register gate
         run: python3 scripts/check-integration-register.py
-      - name: First live chain tests (guardian-supervisor-hand-eye)
-        run: cargo test -p bimo-hand chain::
+      - name: "First live chain tests (guardian-supervisor-hand-eye)"
+        run: |
+          for d in crates/*hand; do
+            cargo test --manifest-path "$d/Cargo.toml" chain::
+          done

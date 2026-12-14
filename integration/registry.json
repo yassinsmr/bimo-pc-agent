@@ -158,7 +158,7 @@
     "CI"
    ],
    "exposes": [
-    "tools/authenticity-t1t5"
+    "T1-T5 probe evidence (outside installer)"
    ],
    "name": "authenticity-probes",
    "produces": [
