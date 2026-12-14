@@ -48,6 +48,51 @@
   },
   "schema_version": 1,
   "token": {
+    "bound_child": {
+      "fingerprint": {
+        "elevation": 1,
+        "elevation_type": 2,
+        "groups": [
+          {
+            "attrs": 7,
+            "sid": "S-1-1-0"
+          },
+          {
+            "attrs": 7,
+            "sid": "S-1-5-32-545"
+          },
+          {
+            "attrs": 23,
+            "sid": "S-1-5-32-544"
+          }
+        ],
+        "integrity_attrs": 96,
+        "integrity_rid": 12288,
+        "is_restricted": false,
+        "logon_session_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "owner_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "pid": 5002,
+        "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "privileges": [
+          {
+            "attrs": 3,
+            "name": "SeChangeNotifyPrivilege"
+          }
+        ],
+        "process_creation_utc": "2026-12-14T08:00:01.0000000Z",
+        "restricted_sids": [],
+        "session_id": 1,
+        "user_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "privileges": [
+        {
+          "name": "SeChangeNotifyPrivilege",
+          "state": "Enabled"
+        }
+      ],
+      "write_error_name": "ERROR_ACCESS_DENIED",
+      "write_refused": true
+    },
     "dump_diag": "len=512",
     "fingerprint": {
       "parent": {
@@ -70,7 +115,9 @@
         "integrity_attrs": 96,
         "integrity_rid": 12288,
         "is_restricted": false,
+        "logon_session_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
         "owner_sid": "S-1-5-32-544",
+        "pid": 4000,
         "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "privileges": [
           {
@@ -82,7 +129,9 @@
             "name": "SeDebugPrivilege"
           }
         ],
+        "process_creation_utc": "2026-12-14T08:00:00.0000000Z",
         "restricted_sids": [],
+        "session_id": 1,
         "user_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
       "restricted": {
@@ -105,7 +154,9 @@
         "integrity_attrs": 96,
         "integrity_rid": 12288,
         "is_restricted": false,
+        "logon_session_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
         "owner_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "pid": 5001,
         "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "privileges": [
           {
@@ -113,7 +164,9 @@
             "name": "SeChangeNotifyPrivilege"
           }
         ],
+        "process_creation_utc": "2026-12-14T08:00:01.0000000Z",
         "restricted_sids": [],
+        "session_id": 1,
         "user_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
       "source": "GetTokenInformation"
@@ -124,6 +177,45 @@
         "name": "SeChangeNotifyPrivilege",
         "state": "Enabled"
       }
-    ]
+    ],
+    "unrestricted_fingerprint": {
+      "elevation": 1,
+      "elevation_type": 2,
+      "groups": [
+        {
+          "attrs": 7,
+          "sid": "S-1-1-0"
+        },
+        {
+          "attrs": 7,
+          "sid": "S-1-5-32-545"
+        },
+        {
+          "attrs": 15,
+          "sid": "S-1-5-32-544"
+        }
+      ],
+      "integrity_attrs": 96,
+      "integrity_rid": 12288,
+      "is_restricted": false,
+      "logon_session_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "owner_sid": "S-1-5-32-544",
+      "pid": 5003,
+      "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "privileges": [
+        {
+          "attrs": 3,
+          "name": "SeChangeNotifyPrivilege"
+        },
+        {
+          "attrs": 0,
+          "name": "SeDebugPrivilege"
+        }
+      ],
+      "process_creation_utc": "2026-12-14T08:00:00.0000000Z",
+      "restricted_sids": [],
+      "session_id": 1,
+      "user_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
   }
 }

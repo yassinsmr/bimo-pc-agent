@@ -42,6 +42,17 @@ def _bool(v):
 # parent, and the structured child privilege set must exactly match
 # the whoami /priv dump (two independent reads of the same token).
 INTEGRITY_RIDS = {0, 4096, 8192, 8448, 12288, 16384, 20480, 28672}
+# Council 235 ideas O2/O1 (cycle 409): each fingerprint side also binds
+# process identity (pid + creation UTC) and logon session (session_id
+# + SHA-256 of the token AuthenticationId LUID, hashed in-probe: the
+# raw LUID never enters evidence). The three restricted children
+# (write / whoami / fingerprint) were separate runas invocations; a
+# bound_child run does all three in ONE restricted invocation, and
+# logon-hash equality across parent/restricted/bound/unrestricted
+# proves one logon session. O1: an unrestricted child fingerprint is
+# recorded and must be REJECTED by the restricted predicate.
+CREATION_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?Z")
 SID_RE = re.compile(r"account:[0-9a-f]{64}|S-\d+(-\d+){1,15}")
 
 def _sid(v):
@@ -67,7 +78,8 @@ def _fingerprint_side(v):
             "user_sid", "groups", "restricted_sids", "integrity_rid",
             "integrity_attrs", "privileges", "elevation",
             "elevation_type", "is_restricted", "owner_sid",
-            "primary_group_sid"}:
+            "primary_group_sid", "pid", "process_creation_utc",
+            "session_id", "logon_session_hash"}:
         return False
     privs = v["privileges"]
     if not isinstance(privs, list) or not (1 <= len(privs) <= 64):
@@ -87,6 +99,7 @@ def _fingerprint_side(v):
             and _sid(v["primary_group_sid"])
             and _sid_list(v["groups"])
             and _sid_list(v["restricted_sids"])
+            and type(v["integrity_rid"]) is int
             and v["integrity_rid"] in INTEGRITY_RIDS
             and type(v["integrity_attrs"]) is int
             and 0 <= v["integrity_attrs"] <= 0xFFFFFFFF
@@ -94,7 +107,113 @@ def _fingerprint_side(v):
             and type(v["elevation"]) is int
             and v["elevation_type"] in (1, 2, 3)
             and type(v["elevation_type"]) is int
-            and _bool(v["is_restricted"]))
+            and _bool(v["is_restricted"])
+            and type(v["pid"]) is int and v["pid"] > 0
+            and isinstance(v["process_creation_utc"], str)
+            and CREATION_RE.fullmatch(v["process_creation_utc"])
+            and type(v["session_id"]) is int
+            and 0 <= v["session_id"] <= 0xFFFFFFFF
+            and HEX64(v["logon_session_hash"]))
+
+def _restricted_relation(child, parent):
+    """O1 predicate: True only if child reads as the privilege-stripped
+    same-lineage token vs parent. An unrestricted child (privileges not
+    stripped) must return False - that rejection is the negative
+    control, re-derived here, never asserted by the probe."""
+    try:
+        if child["user_sid"] != parent["user_sid"]:
+            return False
+        if child["integrity_rid"] > parent["integrity_rid"]:
+            return False
+        if {e["name"] for e in child["privileges"]} > \
+                {e["name"] for e in parent["privileges"]}:
+            return False
+        return len(child["privileges"]) < len(parent["privileges"])
+    except (KeyError, TypeError):
+        return False
+
+def check_bound_and_negative(token, parent):
+    """O2 bound child + O1 negative control. Returns named reason or
+    None. Bound: one restricted invocation wrote (refused), dumped
+    whoami and fingerprinted itself, so write/privilege/fingerprint
+    evidence share one process lineage + logon session by
+    construction, and logon-hash equality ties it to the standalone
+    restricted fingerprint child. Negative: the unrestricted child's
+    fingerprint must be rejected by _restricted_relation."""
+    bound = token.get("bound_child")
+    if not isinstance(bound, dict) or set(bound) != {
+            "write_refused", "write_error_name", "privileges",
+            "fingerprint"}:
+        return "bound-shape"
+    if bound["write_refused"] is not True or \
+            bound["write_error_name"] != "ERROR_ACCESS_DENIED":
+        return "bound-write-not-refused"
+    bfp = bound["fingerprint"]
+    if not _fingerprint_side(bfp):
+        return "bound-fp-shape"
+    if not _restricted_relation(bfp, parent):
+        return "bound-not-restricted-relation"
+    if bfp["logon_session_hash"] != parent["logon_session_hash"] or \
+            bfp["session_id"] != parent["session_id"]:
+        return "bound-logon-mismatch"
+    if bfp["pid"] == parent["pid"]:
+        return "bound-pid-is-parent"
+    structured = {e["name"]: bool(e["attrs"] & 2)
+                  for e in bfp["privileges"]}
+    dumped = {}
+    if not isinstance(bound["privileges"], list) or \
+            not (1 <= len(bound["privileges"]) <= 64):
+        return "bound-whoami-shape"
+    for e in bound["privileges"]:
+        if not (isinstance(e, dict) and set(e) == {"name", "state"}
+                and isinstance(e["name"], str)
+                and e["name"].startswith("Se")
+                and e["name"][2:].isalpha()
+                and e["state"] in ("Enabled", "Disabled")
+                and e["name"] not in dumped):
+            return "bound-whoami-shape"
+        dumped[e["name"]] = e["state"] == "Enabled"
+        if e["name"] in BYPASS_PRIVILEGES:
+            return "bound-bypass-privilege"
+        if e["state"] == "Enabled" and \
+                e["name"] != "SeChangeNotifyPrivilege":
+            return "bound-enabled-not-allowlisted"
+    if structured != dumped:
+        return "bound-privileges-vs-whoami"
+    unrestr = token.get("unrestricted_fingerprint")
+    if not _fingerprint_side(unrestr):
+        return "negative-shape"
+    if unrestr["pid"] == parent["pid"]:
+        return "negative-pid-is-parent"
+    if unrestr["logon_session_hash"] != parent["logon_session_hash"] or \
+            unrestr["session_id"] != parent["session_id"]:
+        return "negative-logon-mismatch"
+    if _restricted_relation(unrestr, parent):
+        return "negative-control-accepted"
+    # Same unrestricted token lineage: everything but pid/creation
+    # must equal the parent side, else the negative control is not
+    # the same-token witness it claims to be (fuzz case 55).
+    for k in ("user_sid", "groups", "restricted_sids", "integrity_rid",
+              "integrity_attrs", "elevation", "elevation_type",
+              "is_restricted", "owner_sid", "primary_group_sid"):
+        if unrestr[k] != parent[k]:
+            return "negative-lineage-mismatch"
+    if {e["name"] for e in unrestr["privileges"]} != \
+            {e["name"] for e in parent["privileges"]}:
+        return "negative-privilege-set-mismatch"
+    # Bound restricted child: same lineage as parent by the same
+    # relation check_fingerprint uses (SID sets equal, no enabled
+    # bit gained) - attrs like deny-only legitimately differ.
+    if {e["sid"] for e in bfp["groups"]} != \
+            {e["sid"] for e in parent["groups"]} or \
+            {e["sid"] for e in bfp["restricted_sids"]} != \
+            {e["sid"] for e in parent["restricted_sids"]}:
+        return "bound-lineage-mismatch"
+    pg = {e["sid"]: e["attrs"] for e in parent["groups"]}
+    if any(e["attrs"] & 4 and not pg[e["sid"]] & 4
+           for e in bfp["groups"]):
+        return "bound-group-enabled-gained"
+    return None
 
 def check_fingerprint(fp, whoami_privs):
     """Returns None only on a fully re-derived fingerprint, else a
@@ -113,6 +232,11 @@ def check_fingerprint(fp, whoami_privs):
         return "fp-user-mismatch"
     if child["integrity_rid"] > parent["integrity_rid"]:
         return "fp-integrity-above"
+    if child["logon_session_hash"] != parent["logon_session_hash"] or \
+            child["session_id"] != parent["session_id"]:
+        return "fp-logon-mismatch"
+    if child["pid"] == parent["pid"]:
+        return "fp-pid-is-parent"
     # Observed on windows-latest run15 (99ac31e): trustlevel 0x20000
     # strips PRIVILEGES only - child kept parent integrity (12288),
     # elevation=1, is_restricted=False, same 14 groups. So the checked
@@ -157,7 +281,8 @@ def check_fingerprint(fp, whoami_privs):
                   for e in child["privileges"]}
     dumped = {}
     for e in whoami_privs:
-        if isinstance(e, dict) and "name" in e and "state" in e:
+        if isinstance(e, dict) and isinstance(e.get("name"), str) \
+                and "state" in e:
             dumped[e["name"]] = e["state"] == "Enabled"
     return None if structured == dumped else "fp-privileges-vs-whoami"
 
@@ -297,7 +422,8 @@ def check(result):
         errors.append("token is not an object (fail-closed)")
         token = {}
     if set(token) - {"restricted_privileges", "parent_privilege_count",
-                     "dump_diag", "fingerprint"}:
+                     "dump_diag", "fingerprint", "bound_child",
+                     "unrestricted_fingerprint"}:
         errors.append("token unknown fields (closed schema)")
     privs = token.get("restricted_privileges")
     priv_ok = isinstance(privs, list) and 1 <= len(privs) <= 64
@@ -327,6 +453,13 @@ def check(result):
         re.fullmatch(r"absent|len=\d+( err)?", diag) is not None)
     fp_reason = check_fingerprint(token.get("fingerprint"), privs)
     fp_ok = fp_reason is None
+    bound_reason = None
+    if fp_ok:
+        bound_reason = check_bound_and_negative(
+            token, token["fingerprint"]["parent"])
+        if bound_reason is not None:
+            fp_ok = False
+            fp_reason = bound_reason
     derived_token = priv_ok and type(ppc) is int and ppc > 0 \
         and diag_ok and fp_ok
     if not derived_token:
@@ -363,7 +496,7 @@ def check(result):
     return errors
 
 def _good():
-    return {"schema_version": 1, "mode": "ci-dry",
+    doc = {"schema_version": 1, "mode": "ci-dry",
             "boundary_kind": "windows-acl-pipe-probe",
             "enablement": "blocked",
             "claim": "mechanism-proven/device-unproven",
@@ -420,7 +553,12 @@ def _good():
                               "is_restricted": False,
                               "owner_sid": "account:" + "c" * 64,
                               "primary_group_sid":
-                                  "account:" + "d" * 64},
+                                  "account:" + "d" * 64,
+                              "pid": 5001,
+                              "process_creation_utc":
+                                  "2026-12-14T08:00:01.0000000Z",
+                              "session_id": 1,
+                              "logon_session_hash": "f" * 64},
                           "parent": {
                               "user_sid": "account:" + "c" * 64,
                               "groups": [
@@ -441,9 +579,32 @@ def _good():
                               "is_restricted": False,
                               "owner_sid": "S-1-5-32-544",
                               "primary_group_sid":
-                                  "account:" + "d" * 64}}},
+                                  "account:" + "d" * 64,
+                              "pid": 4000,
+                              "process_creation_utc":
+                                  "2026-12-14T08:00:00.0000000Z",
+                              "session_id": 1,
+                              "logon_session_hash": "f" * 64}},
+                      "bound_child": {
+                          "write_refused": True,
+                          "write_error_name": "ERROR_ACCESS_DENIED",
+                          "privileges": [
+                              {"name": "SeChangeNotifyPrivilege",
+                               "state": "Enabled"}],
+                          "fingerprint": None},
+                      "unrestricted_fingerprint": None},
             "runner": {"image_os": "win25", "image_version": "20261201.1",
                        "runner_os": "Windows", "runner_arch": "X64"}}
+    # Bound child = same restricted shape, own pid; unrestricted =
+    # parent shape, own pid (must be rejected by the O1 predicate).
+    import copy as _copy
+    _r = doc["token"]["fingerprint"]["restricted"]
+    _p = doc["token"]["fingerprint"]["parent"]
+    _b = _copy.deepcopy(_r); _b["pid"] = 5002
+    doc["token"]["bound_child"]["fingerprint"] = _b
+    _u = _copy.deepcopy(_p); _u["pid"] = 5003
+    doc["token"]["unrestricted_fingerprint"] = _u
+    return doc
 
 def check_receipt(receipt, result_bytes, expect_commit=None):
     """Council 231 idea M5: hash-bound evidence receipt. The receipt
@@ -548,6 +709,35 @@ def main(argv):
         mut("group-enabled-gained",
             lambda d: d["token"]["fingerprint"]["parent"][
                 "groups"][2].update(attrs=11))
+        mut("logon-hash-mismatch",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                logon_session_hash="0" * 64))
+        mut("session-id-mismatch",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                session_id=2))
+        mut("child-pid-zero",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                pid=0))
+        mut("child-pid-is-parent",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                pid=4000))
+        mut("creation-malformed",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                process_creation_utc="yesterday"))
+        mut("bound-write-ok",
+            lambda d: d["token"]["bound_child"].update(
+                write_refused=False))
+        mut("bound-logon-mismatch",
+            lambda d: d["token"]["bound_child"]["fingerprint"].update(
+                logon_session_hash="0" * 64))
+        mut("bound-bypass-privilege",
+            lambda d: d["token"]["bound_child"]["privileges"].append(
+                {"name": "SeBackupPrivilege", "state": "Disabled"}))
+        mut("negative-control-accepted",
+            lambda d: d["token"].update(unrestricted_fingerprint={
+                **d["token"]["fingerprint"]["restricted"], "pid": 5003}))
+        mut("bound-missing",
+            lambda d: d["token"].pop("bound_child"))
         mut("fingerprint-enabled-bit-vs-whoami",
             lambda d: d["token"]["fingerprint"]["restricted"][
                 "privileges"][0].update(attrs=1))

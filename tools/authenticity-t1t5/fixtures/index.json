@@ -4,7 +4,7 @@
       "checker": "check_windows_probe",
       "expected": "pass",
       "file": "windows-probe-good.json",
-      "sha256": "c956dfa1b545da1fade54749f96a05482c4f20aef4ecfca958979db144209379"
+      "sha256": "487ee245105e5ebbfce6a9f4ccd1786c12124b3b026b91723f503f76219c5458"
     },
     {
       "checker": "check_windows_probe",
@@ -47,6 +47,12 @@
       "expected": "fail",
       "file": "windows-probe-fingerprint-integrity-above.json",
       "sha256": "c0d12c3b9fd7324446b6b04d1891acf37916344f8ba744e9f0a85b89abcd9e16"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-negative-control-accepted.json",
+      "sha256": "5afecea7b1900045ddf9db2fc88f1c836db2c411f90b51d6defd8ea34c20160d"
     }
   ],
   "schema_version": 1

@@ -156,11 +156,16 @@ $bypassEnabled = @($restrictedPrivs | Where-Object {
 # integrity <= parent, and structured privileges == whoami dump.
 $tokenDumpSrc = @'
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 public static class TokenDump {
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+  [DllImport("kernel32.dll", SetLastError=true)]
+  static extern bool GetProcessTimes(IntPtr p, out long creation,
+    out long exit, out long kernel, out long user);
   [DllImport("advapi32.dll", SetLastError=true)]
   static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr t);
   [DllImport("advapi32.dll", SetLastError=true)]
@@ -251,7 +256,32 @@ public static class TokenDump {
     o.Append("\"owner_sid\":\"")
      .Append(Sid(Marshal.ReadIntPtr(Info(tok, 4)))).Append("\",");
     o.Append("\"primary_group_sid\":\"")
-     .Append(Sid(Marshal.ReadIntPtr(Info(tok, 5)))).Append("\"}");
+     .Append(Sid(Marshal.ReadIntPtr(Info(tok, 5)))).Append("\",");
+    // Council 235 idea O2: bind process identity + logon session.
+    // AuthenticationId LUID (TOKEN_STATISTICS offset 8) is hashed
+    // in-probe; the raw LUID never enters evidence.
+    long creation, exitT, kernelT, userT;
+    if (!GetProcessTimes(GetCurrentProcess(), out creation, out exitT,
+          out kernelT, out userT))
+      throw new Exception("GetProcessTimes err " +
+        Marshal.GetLastWin32Error());
+    string creationUtc = DateTime.FromFileTimeUtc(creation).ToString(
+      "yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture);
+    IntPtr stats = Info(tok, 10);
+    byte[] authId = new byte[8];
+    Marshal.Copy(IntPtr.Add(stats, 8), authId, 0, 8);
+    string logonHash;
+    using (SHA256 h = SHA256.Create()) {
+      StringBuilder sb = new StringBuilder();
+      foreach (byte b in h.ComputeHash(authId)) sb.Append(b.ToString("x2"));
+      logonHash = sb.ToString();
+    }
+    o.Append("\"pid\":").Append(GetCurrentProcessId()).Append(",");
+    o.Append("\"process_creation_utc\":\"").Append(creationUtc)
+     .Append("\",");
+    o.Append("\"session_id\":")
+     .Append((uint)Marshal.ReadInt32(Info(tok, 12))).Append(",");
+    o.Append("\"logon_session_hash\":\"").Append(logonHash).Append("\"}");
     Console.WriteLine(o.ToString());
     CloseHandle(tok);
     return 0;
@@ -292,6 +322,45 @@ if ($parentFp -and $childFp) {
   $fpOk = ($childFp.user_sid -eq $parentFp.user_sid) -and
     ($childFp.integrity_rid -le $parentFp.integrity_rid)
 }
+
+# --- Bound child + negative control (council 235 ideas O2/O1):
+# ONE restricted invocation attempts the journal write, dumps whoami
+# /priv and fingerprints itself, so the three evidence kinds share
+# one process lineage + logon session by construction. The
+# unrestricted fingerprint is the O1 negative control: same token as
+# parent, must be REJECTED by the checker's restricted predicate.
+$boundTarget = Join-Path $journal 'bound-evil.txt'
+$boundErr = Join-Path $work 'bound.err'
+$boundPrivFile = Join-Path $work 'bound-priv.txt'
+$boundFpFile = Join-Path $work 'bound-fingerprint.json'
+$boundArg = "/trustlevel:0x20000 `"cmd /c (echo planted>`\"$boundTarget`\"||echo ACCESS_DENIED>`\"$boundErr`\") & $whoamiExe /priv>`\"$boundPrivFile`\" & $tokenDumpExe>`\"$boundFpFile`\"`""
+$null = Start-Process runas -ArgumentList $boundArg -Wait -PassThru -WindowStyle Hidden
+$deadline = (Get-Date).AddSeconds(10)
+while ((Get-Date) -lt $deadline -and -not (Test-Path $boundFpFile)) {
+  Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 500
+$boundChild = $null
+try {
+  $boundErrText = ''
+  if (Test-Path $boundErr) { $boundErrText = Get-Content $boundErr -Raw }
+  $boundChild = [ordered]@{
+    write_refused = (-not (Test-Path $boundTarget))
+    write_error_name = if ($boundErrText -match 'ACCESS_DENIED') {
+      'ERROR_ACCESS_DENIED' } else { 'none' }
+    privileges = @(Parse-Privileges (Get-Content $boundPrivFile -Raw))
+    fingerprint = (Get-Content $boundFpFile -Raw | ConvertFrom-Json)
+  }
+} catch { $boundChild = $null }
+$unrestrictedFp = $null
+try {
+  $unrestrFile = Join-Path $work 'unrestricted-fingerprint.json'
+  $null = Start-Process $tokenDumpExe -RedirectStandardOutput $unrestrFile `
+    -Wait -PassThru -WindowStyle Hidden
+  $unrestrictedFp = (Get-Content $unrestrFile -Raw | ConvertFrom-Json)
+} catch { $unrestrictedFp = $null }
+$boundOk = ($null -ne $boundChild) -and ($null -ne $unrestrictedFp) -and
+  $boundChild.write_refused
 
 # --- Pipe probe: client identity extraction + first-instance squat refusal.
 Add-Type -TypeDefinition @'
@@ -361,7 +430,7 @@ $result = [ordered]@{
   mode = 'ci-dry'
   boundary_kind = 'windows-acl-pipe-probe'
   enablement = 'blocked'
-  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $fpOk -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
+  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $fpOk -and $boundOk -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
   commit_sha = $env:GITHUB_SHA
   manifest_sha256 = 'd0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b'
   cards_sha256 = '7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe'
@@ -400,6 +469,8 @@ $result = [ordered]@{
     parent_privilege_count = [int]$parentPrivs.Count
     dump_diag = $privDiag
     fingerprint = $fingerprint
+    bound_child = $boundChild
+    unrestricted_fingerprint = $unrestrictedFp
   }
   runner = [ordered]@{
     image_os = "$env:ImageOS"
