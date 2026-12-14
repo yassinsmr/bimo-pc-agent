@@ -1,0 +1,14 @@
+{
+  "claim_ceiling": "exact set of tests the Integration Register job must execute on the exact head; equality proves nothing ran extra, missing, duplicated or renamed in that job log - not device authenticity, not arrival",
+  "consumer": "councils re-presenting integration closure; arrival package regeneration on the Legion",
+  "executed_tests": [
+    "arrival_adoption_mutants_rejected",
+    "chain_cut_guardian_named",
+    "chain_cut_supervisor_named",
+    "chain_meaning_flip",
+    "chain_refusal_eicar",
+    "chain_replay_after_restart",
+    "chain_shadow_accept_clean",
+    "chain_stale_verdict_blocks_action"
+  ]
+}

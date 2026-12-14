@@ -37,7 +37,13 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
         rel = rs.relative_to(root)
         if "exec_enabled: true" in text or "EXEC_ENABLED: bool = true" in text:
             errors.append(f"{rel}: execution enabled literal")
-        if ".enable_execution()" in text and rs.name not in ("self_test.rs", "executor.rs"):  # executor: cfg(test) unit tests
+        code = "\n".join(ln for ln in text.splitlines() if not ln.strip().startswith("//"))
+        assigns = re.findall(r"exec_enabled\s*=\s*true|EXEC_ENABLED\s*=\s*true", code)
+        # exactly one assignment exists: inside the cfg-gated enable_execution in executor.rs
+        if assigns and not (rs.name == "executor.rs" and len(assigns) == 1
+                            and "self.exec_enabled = true;" in code):
+            errors.append(f"{rel}: execution enabled by assignment (council 249 survivor 4)")
+        if re.search(r"\.\s*enable_execution\s*\(", text) and rs.name not in ("self_test.rs", "executor.rs"):  # executor: cfg(test) unit tests
             errors.append(f"{rel}: enable_execution called outside self-test binary")
     cargo = read(hand / "Cargo.toml")
     if re.search(r"^default\s*=.*self-test", cargo, re.M):
@@ -56,6 +62,12 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     for toml in sorted((root / "crates").glob("*/Cargo.toml")):
         if toml.parent.name != "bimo-hand" and re.search(r"bimo-hand[^\n]*self-test|features\s*=\s*\[[^\]]*self-test", read(toml)):
             errors.append(f"{toml.relative_to(root)}: feature unification enabling self-test")
+    if re.search(r"bimo-hand[^\n]*self-test|features\s*=\s*\[[^\]]*self-test", read(root / "Cargo.toml")):
+        errors.append("Cargo.toml (workspace root): feature unification enabling self-test")
+    defs = sum(read(rs).count("pub fn enable_execution")
+               for rs in (hand / "src").rglob("*.rs"))
+    if defs != 1:
+        errors.append(f"enable_execution defined {defs} times across bimo-hand src, must be exactly 1")
     if executor.count("pub fn enable_execution") != 1:
         errors.append("executor: enable_execution must exist exactly once")
     caller = read(hand / "src" / "caller.rs")
@@ -85,6 +97,26 @@ def cross_executed(log_text: str, root: pathlib.Path = ROOT, expect_sha: str = "
         bad = any(name in ln and re.search(r"FAILED|ignored|failures:", ln) for ln in lines)
         if not name or not passed or bad:
             errors.append(f"link {link.get('id')}: evidence test {name!r} has no exact pass record")
+    # Council 249 survivor 9: exact executed-test manifest set-equality.
+    manifest_path = root / "integration" / "executed-manifest.json"
+    if not manifest_path.is_file():
+        errors.append("executed manifest missing (fail closed, council 249 survivor 9)")
+        return errors
+    expected = json.loads(read(manifest_path)).get("executed_tests", [])
+    if len(expected) != len(set(expected)) or not expected:
+        errors.append("executed manifest has duplicates or is empty")
+    executed: list[str] = []
+    for ln in lines:
+        s = ln.strip()
+        m = re.match(r"test (?:\S+::)?(\w+) \.\.\. ok$", s) or re.match(r"(\w+): True$", s)
+        if m:
+            executed.append(m.group(1))
+    dupes = sorted({n for n in executed if executed.count(n) > 1})
+    if dupes:
+        errors.append(f"executed log duplicates tests: {dupes}")
+    if set(executed) != set(expected):
+        errors.append(f"executed set != manifest: missing={sorted(set(expected)-set(executed))} "
+                      f"extra={sorted(set(executed)-set(expected))}")
     return errors
 
 
@@ -97,6 +129,7 @@ def selftest() -> bool:
                         ignore=shutil.ignore_patterns("target"))
         (fake / "integration").mkdir()
         shutil.copy(ROOT / "integration" / "registry.json", fake / "integration")
+        shutil.copy(ROOT / "integration" / "executed-manifest.json", fake / "integration")
         mutants = []
         ex = fake / "crates/bimo-hand/src/executor.rs"
         orig = read(ex)
@@ -120,15 +153,22 @@ def selftest() -> bool:
         for name, errs in mutants:
             print(f"mutant {name}: {'rejected' if errs else 'ACCEPTED'}")
             ok = ok and bool(errs)
+        ca.write_text(read(HAND / "src" / "caller.rs"))  # restore after mint-enabled mutant
+        ok = ok and check(fake) == []  # restored tree must be clean before negative mutants
         ok = ok and bool(cross_executed("", fake))  # empty log must fail
-        names = [(l.get("test") or {}).get("name", "")
-                 for l in json.loads(read(fake / "integration/registry.json"))["links"]
-                 if l.get("status") == "proven"]
-        full = "executed-log sha=abc\n" + "\n".join(f"test x::{n} ... ok" for n in names)
+        manifest = json.loads(read(fake / "integration/executed-manifest.json"))["executed_tests"]
+        full = "executed-log sha=abc\n" + "\n".join(f"test x::{n} ... ok" for n in manifest)
         ok = ok and cross_executed(full, fake, "abc") == []
         ok = ok and bool(cross_executed(full, fake, "different-sha"))
-        mention = "\n".join(f"warning: {n} mentioned" for n in names)
+        mention = "\n".join(f"warning: {n} mentioned" for n in manifest)
         ok = ok and bool(cross_executed(mention, fake))
+        for label, log in [("extra-test", full + "\ntest x::evil_extra ... ok"),
+                           ("duplicate-test", full + f"\ntest x::{manifest[0]} ... ok"),
+                           ("missing-test", "\n".join(full.splitlines()[:-1])),
+                           ("renamed-test", full.replace(manifest[0], manifest[0] + "_x"))]:
+            errs = cross_executed(log, fake, "abc")
+            print(f"mutant {label}:", "rejected" if errs else "ACCEPTED")
+            ok = ok and bool(errs)
         (fake / "crates/bimo-hand/build.rs").write_text("fn main(){}")
         print("mutant build-rs:", "rejected" if check(fake) else "ACCEPTED")
         ok = ok and bool(check(fake))
@@ -136,6 +176,26 @@ def selftest() -> bool:
         sup.write_text(read(sup) + "\nuse crate::executor::enable_execution;\n")
         print("mutant alias:", "rejected" if check(fake) else "ACCEPTED")
         ok = ok and bool(check(fake))
+        sup.write_text(read(sup).split("\nuse crate::executor::enable_execution;")[0])
+        # Council 249 survivor 4: negative-claim mutants (each was ACCEPTED before the fix).
+        neg = []
+        sup.write_text(read(sup) + "\nfn y(c:&mut HandConfig){c.exec_enabled = true;}\n")
+        neg.append(("assign-true", check(fake)))
+        sup.write_text(read(sup).split("\nfn y(")[0] + "\nfn y(c:&mut HandConfig){c . enable_execution ();}\n")
+        neg.append(("spaced-call", check(fake)))
+        sup.write_text(read(sup).split("\nfn y(")[0])
+        (fake / "Cargo.toml").write_text('[workspace.dependencies]\nbimo-hand={features=["self-test"]}\n')
+        neg.append(("root-cargo-unify", check(fake)))
+        (fake / "Cargo.toml").unlink()
+        ca.write_text(read(ca) + "\npub fn enable_execution(){}\n")
+        neg.append(("second-def", check(fake)))
+        ca.write_text(read(ca).split("\npub fn enable_execution(){}")[0])
+        drill = fake / "crates/bimo-hand/src/bin/brakes_drill.rs"
+        drill.write_text(read(drill).replace("assert!(!EXEC_ENABLED", "assert!(EXEC_ENABLED || !EXEC_ENABLED"))
+        neg.append(("drill-assert-gutted", check(fake)))
+        for name, errs in neg:
+            print(f"mutant {name}:", "rejected" if errs else "ACCEPTED")
+            ok = ok and bool(errs)
     print("safety invariants selftest:", ok)
     return ok
 
