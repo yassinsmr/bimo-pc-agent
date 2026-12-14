@@ -124,6 +124,9 @@ ALLOWED_ACCEPTED = {
     ("check_windows_probe", ("acl", "delete_seed_refused")),
     ("check_windows_probe", ("acl", "owner_reacl_succeeded")),
     ("check_windows_probe", ("acl", "journal_sddl")),
+    ("check_windows_probe", ("acl", "restricted_err_text")),
+    ("check_windows_probe", ("acl", "pos_err_text")),
+    ("check_windows_probe", ("acl", "mutant_err_text")),
 }
 ACCEPTED_CAP = 40
 

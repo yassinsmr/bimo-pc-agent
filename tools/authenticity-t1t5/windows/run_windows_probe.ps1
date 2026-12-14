@@ -41,8 +41,11 @@ function Invoke-RestrictedWrite([string]$Target, [string]$ErrFile) {
   # out of scope and recorded separately below. Council 230: refusal must
   # be OBSERVED (stderr access-denied), not inferred from absence, and
   # the child is polled to settle so a late write cannot read as refused.
-  $cmd = "cmd /c echo planted > `"$Target`" 2> `"$ErrFile`""
-  $p = Start-Process runas -ArgumentList '/trustlevel:0x20000', $cmd -Wait -PassThru -WindowStyle Hidden
+  # One pre-quoted argument string: array joining mangles the program
+  # string for runas (CI run 8: pos/mutant both false = launch failure
+  # masquerading as refusal, exactly council 230's named harm).
+  $argLine = "/trustlevel:0x20000 `"cmd /c echo planted > \`"$Target\`" 2> \`"$ErrFile\`"`""
+  $p = Start-Process runas -ArgumentList $argLine -Wait -PassThru -WindowStyle Hidden
   $deadline = (Get-Date).AddSeconds(5)
   while ((Get-Date) -lt $deadline) {
     if ((Test-Path $Target) -or (Test-Path $ErrFile)) { break }
@@ -64,15 +67,18 @@ if ($LASTEXITCODE -ne 0) { throw "windows-probe-acl-failed rc=$LASTEXITCODE" }
 $r1 = Invoke-RestrictedWrite (Join-Path $journal 'evil.txt') (Join-Path $work 'journal.err')
 $restrictedWrote = $r1.Wrote
 $restrictedErrorName = if ($r1.Err -match 'Access is denied') { 'ERROR_ACCESS_DENIED' } else { 'none' }
-$posWrote = (Invoke-RestrictedWrite (Join-Path $control 'control.txt') (Join-Path $work 'control.err')).Wrote
-$mutantWrote = (Invoke-RestrictedWrite (Join-Path $mutant 'evil.txt') (Join-Path $work 'mutant.err')).Wrote
+$rPos = Invoke-RestrictedWrite (Join-Path $control 'control.txt') (Join-Path $work 'control.err')
+$posWrote = $rPos.Wrote
+$rMut = Invoke-RestrictedWrite (Join-Path $mutant 'evil.txt') (Join-Path $work 'mutant.err')
+$mutantWrote = $rMut.Wrote
 # Council 230 tamper surface (recorded, claim scoped to naive-write
 # refusal): restricted append-to-seed and delete-seed attempts, and the
 # owner re-ACL attempt. Outcomes are evidence, not green criteria.
 $rAppend = Invoke-RestrictedWrite (Join-Path $journal 'seed.txt') (Join-Path $work 'append.err')
 $appendRefused = ($rAppend.Err -match 'Access is denied')
 $delErr = Join-Path $work 'delete.err'
-$null = Start-Process runas -ArgumentList '/trustlevel:0x20000', "cmd /c del `"$journal\seed.txt`" 2> `"$delErr`"" -Wait -PassThru -WindowStyle Hidden
+$delArg = "/trustlevel:0x20000 `"cmd /c del \`"$journal\seed.txt\`" 2> \`"$delErr\`"`""
+$null = Start-Process runas -ArgumentList $delArg -Wait -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 500
 $deleteRefused = (Test-Path (Join-Path $journal 'seed.txt'))
 $journalSddl = (Get-Acl $journal).Sddl
@@ -180,6 +186,9 @@ $result = [ordered]@{
     owner_reacl_succeeded = [bool]$ownerReaclSucceeded
     journal_sddl = $journalSddl
     claim_scope = 'naive-write-refusal-only; owner-reacl-recorded'
+    restricted_err_text = "$($r1.Err)".Trim()
+    pos_err_text = "$($rPos.Err)".Trim()
+    mutant_err_text = "$($rMut.Err)".Trim()
   }
   pipe = [ordered]@{
     client_pid = [int]$clientPid

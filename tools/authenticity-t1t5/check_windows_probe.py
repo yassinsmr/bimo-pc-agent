@@ -61,7 +61,8 @@ def check(result):
                    "elevated_write_refused", "admin_scope",
                    "restricted_error_name", "append_seed_refused",
                    "delete_seed_refused", "owner_reacl_succeeded",
-                   "journal_sddl", "claim_scope"}
+                   "journal_sddl", "claim_scope", "restricted_err_text",
+                   "pos_err_text", "mutant_err_text"}
     if set(acl) - allowed_acl:
         errors.append(f"acl unknown fields {sorted(set(acl) - allowed_acl)}")
     pipe = result.get("pipe")
@@ -137,7 +138,9 @@ def _good():
                     "owner_reacl_succeeded": True,
                     "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-1)",
                     "claim_scope":
-                        "naive-write-refusal-only; owner-reacl-recorded"},
+                        "naive-write-refusal-only; owner-reacl-recorded",
+                    "restricted_err_text": "Access is denied.",
+                    "pos_err_text": "", "mutant_err_text": ""},
             "pipe": {"client_pid": 4242,
                      "client_image_name": "pwsh.exe",
                      "client_creation_utc": "2026-12-14T08:00:00.0000000Z",
