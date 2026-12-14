@@ -256,8 +256,14 @@ public static class TokenDump {
 }
 '@
 $tokenDumpExe = Join-Path $work 'token-dump.exe'
-Add-Type -TypeDefinition $tokenDumpSrc -OutputAssembly $tokenDumpExe `
-  -OutputType ConsoleApplication
+# pwsh Add-Type cannot emit ConsoleApplication (CI run14 named failure);
+# compile with the .NET Framework csc shipped with Windows instead.
+$tokenDumpCs = Join-Path $work 'token-dump.cs'
+Set-Content -Path $tokenDumpCs -Value $tokenDumpSrc -Encoding ascii
+$csc = Join-Path $env:SystemRoot `
+  'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo "/out:$tokenDumpExe" $tokenDumpCs | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "windows-probe-token-dump-compile-failed rc=$LASTEXITCODE" }
 $parentFp = $null; $childFp = $null
 try { $parentFp = (& $tokenDumpExe | Out-String | ConvertFrom-Json) } catch {}
 $fpFile = Join-Path $work 'restricted-fingerprint.json'
