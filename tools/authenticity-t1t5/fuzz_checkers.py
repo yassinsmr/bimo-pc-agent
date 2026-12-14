@@ -133,6 +133,7 @@ ALLOWED_ACCEPTED = {
     ("check_windows_probe", ("runner", "image_os")),
     ("check_windows_probe", ("runner", "image_version")),
     ("check_windows_probe", ("runner", "runner_arch")),
+    ("check_windows_probe", ("token", "dump_diag")),
 }
 ACCEPTED_CAP = 40
 

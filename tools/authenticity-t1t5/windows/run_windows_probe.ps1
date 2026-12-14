@@ -105,7 +105,9 @@ if (Test-Path (Join-Path $journal 'evil.txt')) {
 # the checker invalidates the ACL evidence if it does. whoami /priv
 # runs inside the same trustlevel child; parent dump is contrast only.
 $privFile = Join-Path $work 'restricted-priv.txt'
-$privArg = "/trustlevel:0x20000 `"cmd /c whoami /priv>\`"$privFile\`"`""
+$privErr = Join-Path $work 'restricted-priv.err'
+$whoamiExe = Join-Path $env:SystemRoot 'System32\whoami.exe'
+$privArg = "/trustlevel:0x20000 `"cmd /c $whoamiExe /priv>\`"$privFile\`" 2>\`"$privErr\`"`""
 $null = Start-Process runas -ArgumentList $privArg -Wait -PassThru -WindowStyle Hidden
 $deadline = (Get-Date).AddSeconds(5)
 while ((Get-Date) -lt $deadline -and -not (Test-Path $privFile)) {
@@ -115,7 +117,7 @@ Start-Sleep -Milliseconds 500
 function Parse-Privileges([string]$Text) {
   $out = @()
   foreach ($line in ($Text -split "`r?`n")) {
-    if ($line -match '^(Se[A-Za-z]+)\s{2,}.*\s(Enabled|Disabled)\s*$') {
+    if ($line -match '^(Se[A-Za-z]+)\b.*\b(Enabled|Disabled)\s*$') {
       $out += [ordered]@{ name = $Matches[1]; state = $Matches[2] }
     }
   }
@@ -125,7 +127,20 @@ $restrictedPrivs = @()
 if (Test-Path $privFile) {
   $restrictedPrivs = @(Parse-Privileges (Get-Content $privFile -Raw))
 }
-$parentPrivs = @(Parse-Privileges ((& whoami /priv) -join "`n"))
+$parentPrivs = @(Parse-Privileges ((& $whoamiExe /priv) -join "`n"))
+# CI run11: restricted dump parsed 0 privileges. Record named diag
+# (existence/size/head + stderr head) so the next failure classifies
+# itself from the log instead of guessing.
+$privDiag = 'absent'
+if (Test-Path $privFile) {
+  $rawPriv = Get-Content $privFile -Raw -ErrorAction SilentlyContinue
+  $head = if ($rawPriv) { ($rawPriv -replace '\s+', ' ').Substring(0, [Math]::Min(160, $rawPriv.Length)) } else { '' }
+  $privDiag = "len=$($rawPriv.Length) head=$head"
+}
+if (Test-Path $privErr) {
+  $errPriv = Get-Content $privErr -Raw -ErrorAction SilentlyContinue
+  if ($errPriv) { $privDiag += " err=" + ($errPriv -replace '\s+', ' ').Substring(0, [Math]::Min(120, $errPriv.Length)) }
+}
 $bypassNames = @('SeBackupPrivilege','SeRestorePrivilege',
   'SeTakeOwnershipPrivilege','SeDebugPrivilege','SeLoadDriverPrivilege',
   'SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege',
@@ -238,6 +253,7 @@ $result = [ordered]@{
   token = [ordered]@{
     restricted_privileges = $restrictedPrivs
     parent_privilege_count = [int]$parentPrivs.Count
+    dump_diag = $privDiag
   }
   runner = [ordered]@{
     image_os = "$env:ImageOS"

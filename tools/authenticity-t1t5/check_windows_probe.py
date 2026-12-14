@@ -118,7 +118,8 @@ def check(result):
     if not isinstance(token, dict):
         errors.append("token is not an object (fail-closed)")
         token = {}
-    if set(token) - {"restricted_privileges", "parent_privilege_count"}:
+    if set(token) - {"restricted_privileges", "parent_privilege_count",
+                     "dump_diag"}:
         errors.append("token unknown fields (closed schema)")
     privs = token.get("restricted_privileges")
     priv_ok = isinstance(privs, list) and 1 <= len(privs) <= 64
@@ -203,7 +204,8 @@ def _good():
                            "state": "Enabled"},
                           {"name": "SeBackupPrivilege",
                            "state": "Disabled"}],
-                      "parent_privilege_count": 24},
+                      "parent_privilege_count": 24,
+                      "dump_diag": "len=512 head=Privilege Name"},
             "runner": {"image_os": "win25", "image_version": "20261201.1",
                        "runner_os": "Windows", "runner_arch": "X64"}}
 
