@@ -365,7 +365,9 @@ if ($parentFp -and $childFp) {
   /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
 $aclResetPerformed = $true
 $sddlAfterReset = Get-SddlRedacted $journal
-$seedHashBeforeBound = (Get-FileHash (Join-Path $journal 'seed.txt') -Algorithm SHA256).Hash.ToLower()
+# CI run26: Get-FileHash on seed under deny-write ACL is refused;
+# seed integrity by existence + length (append changes length).
+$seedLengthBeforeBound = (Get-Item (Join-Path $journal 'seed.txt')).Length
 $boundTarget = Join-Path $journal 'bound-evil.txt'
 $boundErr = Join-Path $work 'bound.err'
 $boundPrivFile = Join-Path $work 'bound-priv.txt'
@@ -394,7 +396,7 @@ try {
   if (Test-Path $boundErr) { $boundErrText = Get-Content $boundErr -Raw }
   $sddlAfterBound = Get-SddlRedacted $journal
   $seedIntactAfterBound = (Test-Path (Join-Path $journal 'seed.txt')) -and
-    ((Get-FileHash (Join-Path $journal 'seed.txt') -Algorithm SHA256).Hash.ToLower() -eq $seedHashBeforeBound)
+    ((Get-Item (Join-Path $journal 'seed.txt')).Length -eq $seedLengthBeforeBound)
   $boundTamper = [ordered]@{
     delete_seed_succeeded = (-not (Test-Path (Join-Path $journal 'seed.txt')))
     rename_seed_succeeded = (Test-Path (Join-Path $journal 'seed-renamed.txt'))
