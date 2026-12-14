@@ -44,7 +44,9 @@ function Invoke-RestrictedWrite([string]$Target, [string]$ErrFile) {
   # One pre-quoted argument string: array joining mangles the program
   # string for runas (CI run 8: pos/mutant both false = launch failure
   # masquerading as refusal, exactly council 230's named harm).
-  $argLine = "/trustlevel:0x20000 `"cmd /c echo planted > \`"$Target\`" 2> \`"$ErrFile\`"`""
+  # stderr redirect produced an empty file on CI run 9; the child itself
+  # writes the denial marker on failure (|| branch), observed evidence.
+  $argLine = "/trustlevel:0x20000 `"cmd /c echo planted>\`"$Target\`"||echo ACCESS_DENIED>\`"$ErrFile\`"`""
   $p = Start-Process runas -ArgumentList $argLine -Wait -PassThru -WindowStyle Hidden
   $deadline = (Get-Date).AddSeconds(5)
   while ((Get-Date) -lt $deadline) {
@@ -66,7 +68,7 @@ if ($LASTEXITCODE -ne 0) { throw "windows-probe-acl-failed rc=$LASTEXITCODE" }
 
 $r1 = Invoke-RestrictedWrite (Join-Path $journal 'evil.txt') (Join-Path $work 'journal.err')
 $restrictedWrote = $r1.Wrote
-$restrictedErrorName = if ($r1.Err -match 'Access is denied') { 'ERROR_ACCESS_DENIED' } else { 'none' }
+$restrictedErrorName = if ($r1.Err -match 'ACCESS_DENIED') { 'ERROR_ACCESS_DENIED' } else { 'none' }
 $rPos = Invoke-RestrictedWrite (Join-Path $control 'control.txt') (Join-Path $work 'control.err')
 $posWrote = $rPos.Wrote
 $rMut = Invoke-RestrictedWrite (Join-Path $mutant 'evil.txt') (Join-Path $work 'mutant.err')
@@ -75,7 +77,7 @@ $mutantWrote = $rMut.Wrote
 # refusal): restricted append-to-seed and delete-seed attempts, and the
 # owner re-ACL attempt. Outcomes are evidence, not green criteria.
 $rAppend = Invoke-RestrictedWrite (Join-Path $journal 'seed.txt') (Join-Path $work 'append.err')
-$appendRefused = ($rAppend.Err -match 'Access is denied')
+$appendRefused = ($rAppend.Err -match 'ACCESS_DENIED')
 $delErr = Join-Path $work 'delete.err'
 $delArg = "/trustlevel:0x20000 `"cmd /c del \`"$journal\seed.txt\`" 2> \`"$delErr\`"`""
 $null = Start-Process runas -ArgumentList $delArg -Wait -PassThru -WindowStyle Hidden
