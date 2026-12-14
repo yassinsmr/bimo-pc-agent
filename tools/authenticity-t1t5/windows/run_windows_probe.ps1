@@ -329,6 +329,13 @@ if ($parentFp -and $childFp) {
 # one process lineage + logon session by construction. The
 # unrestricted fingerprint is the O1 negative control: same token as
 # parent, must be REJECTED by the checker's restricted predicate.
+# CI run24: bound write was not refused - the recorded owner re-ACL
+# grant (above) had already loosened the journal. Reset the exact
+# initial ACL before the bound attempt; the re-ACL outcome stays
+# recorded as evidence.
+& icacls $journal /inheritance:r `
+  /grant "${env:USERNAME}:(OI)(CI)R" `
+  /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
 $boundTarget = Join-Path $journal 'bound-evil.txt'
 $boundErr = Join-Path $work 'bound.err'
 $boundPrivFile = Join-Path $work 'bound-priv.txt'
