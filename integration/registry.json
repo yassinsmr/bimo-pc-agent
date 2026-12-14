@@ -64,18 +64,21 @@
   {
    "from": "authenticity-probes",
    "id": "authenticity-probes->arrival-package",
-   "status": "unproven",
-   "test": null,
+   "status": "proven",
+   "test": {
+    "file": "scripts/check-arrival-adoption.py",
+    "name": "arrival_adoption_mutants_rejected"
+   },
    "to": "arrival-package",
-   "what": "no adoption without re-derived evidence"
+   "what": "no adoption without re-derived evidence: arrival-adoption gate + mutants (planned/semi-orphan/missing-evidence/silent all rejected)"
   },
   {
-   "id": "supervisor-contract->supervisor",
    "from": "supervisor-contract",
-   "to": "supervisor",
-   "what": "refusal names consumed by production call sites; zero production calls today",
+   "id": "supervisor-contract->supervisor",
    "status": "unproven",
-   "test": null
+   "test": null,
+   "to": "supervisor",
+   "what": "refusal names consumed by production call sites; zero production calls today"
   }
  ],
  "parts": [

@@ -10,6 +10,7 @@ on:
     paths:
       - "integration/**"
       - "scripts/check-integration-register.py"
+      - "scripts/check-arrival-adoption.py"
       - "crates/**"
       - ".github/workflows/integration-register.yml"
 
@@ -25,6 +26,10 @@ jobs:
         uses: actions/checkout@v4
       - name: Register gate
         run: python3 scripts/check-integration-register.py
+      - name: Arrival adoption gate
+        run: |
+          python3 scripts/check-arrival-adoption.py
+          python3 scripts/check-arrival-adoption.py --selftest
       - name: "First live chain tests (guardian-supervisor-hand-eye)"
         run: |
           for d in crates/*hand; do
