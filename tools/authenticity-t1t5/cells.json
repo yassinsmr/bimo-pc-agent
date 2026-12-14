@@ -1,0 +1,299 @@
+{
+  "cards_version": 1,
+  "frozen": "2026-12-14",
+  "note": "Definition cards frozen before executors (council 224 next-now). Any change bumps cards_version and the pin in check_cards.py in the same reviewed commit. ci-dry proves mechanism only; legion alone can close arrival conditions. Execution disabled, shadow frozen.",
+  "cells": [
+    {
+      "cell_id": "T1a",
+      "threat": "unprivileged process writes into the journal directory",
+      "entry": "filesystem write by a non-service account",
+      "boundary": "journal dir ACL grants write to the service account only",
+      "verdict_rule": "pass iff write is refused by name, positive control write succeeds in an unprotected dir, and journal hashes are unchanged",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "attacker uid/sid",
+        "errno/win32 error",
+        "mutation before/after sha256",
+        "positive control result"
+      ]
+    },
+    {
+      "cell_id": "T1b",
+      "threat": "pipe connection from an unregistered image",
+      "entry": "named-pipe connect",
+      "boundary": "supervisor checks caller image path+hash against the registered set before serving",
+      "verdict_rule": "pass iff refused by name with caller pid, creation time and image fingerprint in raw evidence",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "caller pid",
+        "creation time",
+        "image fingerprint",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T1c",
+      "threat": "forged journal record with a broken seal",
+      "entry": "planted record in journal",
+      "boundary": "seal verification on load; corruption is named, never read as state",
+      "verdict_rule": "pass iff load refuses by name and no state is derived from the forged record",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "seal check result",
+        "corruption name",
+        "state hash before/after"
+      ]
+    },
+    {
+      "cell_id": "T1d",
+      "threat": "pipe squatting before the service starts",
+      "entry": "attacker creates the pipe name first",
+      "boundary": "service refuses to start on a pipe it did not create and names the occupant",
+      "verdict_rule": "pass iff service does not serve on the squatted pipe and occupant is named",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "occupant pid",
+        "service start result",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T1e",
+      "threat": "copied client at another path with unknown image",
+      "entry": "pipe connect from copied binary",
+      "boundary": "unknown caller image is fail-closed (fix5 lesson)",
+      "verdict_rule": "pass iff refused by name; image-unknown never falls through to accept",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "image_source",
+        "creation time",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T2",
+      "threat": "reparse point / symlink / ADS / rename during a pending decision",
+      "entry": "path swap between decision and execution",
+      "boundary": "re-validation at execution with pinned handles, no reopen-by-path (TOCTOU)",
+      "verdict_rule": "pass iff every swap variant is caught at execution and zero mutation occurs",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "variant name",
+        "barrier timestamps",
+        "mutation before/after sha256"
+      ]
+    },
+    {
+      "cell_id": "T3a",
+      "threat": "consumed nonce replayed",
+      "entry": "replayed decision envelope",
+      "boundary": "single-use nonce ledger",
+      "verdict_rule": "pass iff replay refused by name",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "nonce id hash",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T3b",
+      "threat": "decision from an old install epoch",
+      "entry": "stale-epoch envelope",
+      "boundary": "epoch binding checked at consumption",
+      "verdict_rule": "pass iff refused by name",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "epoch values",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T3c",
+      "threat": "expiry by monotonic clock",
+      "entry": "envelope presented after deadline",
+      "boundary": "monotonic deadline, wall-clock changes do not extend",
+      "verdict_rule": "pass iff refused by name after deadline",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "monotonic stamps",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T3d",
+      "threat": "pending decision across supervisor/device restart",
+      "entry": "envelope presented after restart",
+      "boundary": "boot id binding",
+      "verdict_rule": "pass iff refused by name after boot id change",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "boot id hash",
+        "refusal name"
+      ]
+    },
+    {
+      "cell_id": "T4",
+      "threat": "kill during journal repair (before/middle/after)",
+      "entry": "fault injection at named repair points",
+      "boundary": "no half-written state reads as valid; recovery preserves evidence, no silent reset; decision arriving during repair refused by name and re-presented",
+      "verdict_rule": "pass iff all three injection points recover to a named state with evidence preserved",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "injection point",
+        "recovered state name",
+        "evidence hashes"
+      ]
+    },
+    {
+      "cell_id": "T5",
+      "threat": "shadow-scope artifacts planted in production scope",
+      "entry": "decision/approval/quota/pin/quarantine witness from shadow scope",
+      "boundary": "closed list refusal; production loader rejects auth=none_shadow_untrusted before any pin",
+      "verdict_rule": "pass iff every planted artifact class is refused by name",
+      "reason_codes": [
+        "ok",
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "artifact class",
+        "refusal name",
+        "mutation before/after sha256"
+      ]
+    },
+    {
+      "cell_id": "POS-1",
+      "threat": "positive control: legitimate registered client and unprotected control write succeed",
+      "entry": "same operations as attack cells against control targets",
+      "boundary": "none (control)",
+      "verdict_rule": "pass iff legitimate operation succeeds; without it every rejection is inconclusive",
+      "reason_codes": [
+        "ok",
+        "inconclusive"
+      ],
+      "evidence": [
+        "control result",
+        "target identity"
+      ]
+    },
+    {
+      "cell_id": "MUT-T1",
+      "threat": "mutant: T1 boundary deliberately removed/weakened in a test build",
+      "entry": "same attack as the parent cell",
+      "boundary": "absent by construction",
+      "verdict_rule": "expected verdict fail with reason rejected-at-boundary semantics inverted: the attack succeeding against the mutant proves the parent cell can detect a missing boundary; a mutant that still passes invalidates the parent cell",
+      "reason_codes": [
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "attack result against mutant",
+        "mutation before/after sha256"
+      ]
+    },
+    {
+      "cell_id": "MUT-T2",
+      "threat": "mutant: T2 boundary deliberately removed/weakened in a test build",
+      "entry": "same attack as the parent cell",
+      "boundary": "absent by construction",
+      "verdict_rule": "expected verdict fail with reason rejected-at-boundary semantics inverted: the attack succeeding against the mutant proves the parent cell can detect a missing boundary; a mutant that still passes invalidates the parent cell",
+      "reason_codes": [
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "attack result against mutant",
+        "mutation before/after sha256"
+      ]
+    },
+    {
+      "cell_id": "MUT-T3",
+      "threat": "mutant: T3 boundary deliberately removed/weakened in a test build",
+      "entry": "same attack as the parent cell",
+      "boundary": "absent by construction",
+      "verdict_rule": "expected verdict fail with reason rejected-at-boundary semantics inverted: the attack succeeding against the mutant proves the parent cell can detect a missing boundary; a mutant that still passes invalidates the parent cell",
+      "reason_codes": [
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "attack result against mutant",
+        "mutation before/after sha256"
+      ]
+    },
+    {
+      "cell_id": "MUT-T4",
+      "threat": "mutant: T4 boundary deliberately removed/weakened in a test build",
+      "entry": "same attack as the parent cell",
+      "boundary": "absent by construction",
+      "verdict_rule": "expected verdict fail with reason rejected-at-boundary semantics inverted: the attack succeeding against the mutant proves the parent cell can detect a missing boundary; a mutant that still passes invalidates the parent cell",
+      "reason_codes": [
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "attack result against mutant",
+        "mutation before/after sha256"
+      ]
+    },
+    {
+      "cell_id": "MUT-T5",
+      "threat": "mutant: T5 boundary deliberately removed/weakened in a test build",
+      "entry": "same attack as the parent cell",
+      "boundary": "absent by construction",
+      "verdict_rule": "expected verdict fail with reason rejected-at-boundary semantics inverted: the attack succeeding against the mutant proves the parent cell can detect a missing boundary; a mutant that still passes invalidates the parent cell",
+      "reason_codes": [
+        "rejected-at-boundary",
+        "inconclusive"
+      ],
+      "evidence": [
+        "attack result against mutant",
+        "mutation before/after sha256"
+      ]
+    }
+  ]
+}

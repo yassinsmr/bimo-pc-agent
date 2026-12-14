@@ -1,0 +1,35 @@
+# Council 224 idea I1 (cycle 403): every push touching the T1-T5 test tool
+# runs its selftest, frozen-card pin check, installer-exclusion check and
+# the POS-1/T1a/MUT-T1 slice. Logs only: no artifact, no push, no summary
+# sink. ci-dry proves mechanism only; enablement stays blocked.
+name: Authenticity T1-T5
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/authenticity-t1t5/**"
+      - ".github/workflows/authenticity-t1t5.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  t1t5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Selftest + frozen cards + installer exclusion
+        shell: bash
+        run: |
+          python3 tools/authenticity-t1t5/selftest.py
+          python3 tools/authenticity-t1t5/check_cards.py --self-test
+          python3 tools/authenticity-t1t5/check_installer_exclusion.py
+      - name: Slice POS-1/T1a/MUT-T1 (evidence outside repo)
+        shell: bash
+        run: |
+          python3 tools/authenticity-t1t5/run_slice.py --mode ci-dry --evidence-dir "$RUNNER_TEMP/t1t5-evidence"
+          cat "$RUNNER_TEMP/t1t5-evidence/slice-result.json"

@@ -14,6 +14,11 @@
         "upload-artifact": 1
       }
     },
+    ".github/workflows/authenticity-t1t5.yml": {
+      "classification": "logs-only",
+      "rationale": "T1-T5 test-tool checks and slice log only; no artifact, push or summary sink; no hand fingerprint producer",
+      "sinks": {}
+    },
     ".github/workflows/eye-shot-spike.yml": {
       "classification": "e-free-no-hand-producer",
       "rationale": "eye/shot spike evidence; no hand fingerprint producer",
