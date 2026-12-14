@@ -587,6 +587,27 @@ def check(result):
                 acl.get("owner_kind_initial")),
             ("claim-scope", acl.get("claim_scope") ==
                 "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded"),
+            ("trustlevel", acl.get("restricted_trustlevel") == "0x20000"),
+            ("elevated-bool", _bool(acl.get("elevated_write_refused"))),
+            ("admin-scope", acl.get("admin_scope") == "out-of-scope-declared"),
+            ("append-bool", _bool(acl.get("append_seed_refused"))),
+            ("delete-bool", _bool(acl.get("delete_seed_refused"))),
+            ("owner-reacl-bool", _bool(acl.get("owner_reacl_succeeded"))),
+            ("sddl-stages-deny", all(
+                isinstance(acl.get(k), str) and "(D;" in acl[k]
+                for k in ("journal_sddl_initial",
+                          "journal_sddl_after_owner_reacl",
+                          "journal_sddl_after_reset",
+                          "journal_sddl_after_bound",
+                          "journal_sddl_final"))),
+            ("reset-performed", acl.get("acl_reset_performed") is True),
+            ("reset-reason", acl.get("acl_reset_reason") ==
+                "owner-reacl-drift-explicit-reset"),
+            ("err-texts", all(
+                isinstance(acl.get(k), str) and len(acl[k]) <= 64
+                for k in ("restricted_err_text", "pos_err_text",
+                          "mutant_err_text"))),
+            ("journal-hash-hex", HEX64(acl.get("journal_before_sha256"))),
         ) if not ok]
         errors.append("acl probe not green on re-derivation: "
                       + ",".join(named or ["other"]))
