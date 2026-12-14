@@ -4,7 +4,7 @@
       "checker": "check_windows_probe",
       "expected": "pass",
       "file": "windows-probe-good.json",
-      "sha256": "487ee245105e5ebbfce6a9f4ccd1786c12124b3b026b91723f503f76219c5458"
+      "sha256": "da0f1ae2e88a81c0ad9fe0d84772e162c6145a6cb2b462bd9e5111b7edf48de2"
     },
     {
       "checker": "check_windows_probe",
@@ -52,7 +52,19 @@
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-negative-control-accepted.json",
-      "sha256": "5afecea7b1900045ddf9db2fc88f1c836db2c411f90b51d6defd8ea34c20160d"
+      "sha256": "bf10086f2edc58d5576a379db381e98bd7da9733049c0e81e36eaf4362ce90bf"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-nonce-replay.json",
+      "sha256": "61be75a754aeecefb17dcca5f3bd5611cfe839035a13307a87d01870920bd827"
+    },
+    {
+      "checker": "check_windows_probe",
+      "expected": "fail",
+      "file": "windows-probe-acl-drift-unrecorded.json",
+      "sha256": "4a10c2a605ff4c96ddd063eb775db724d98b33dcd7efecacaf5831dad675ce08"
     }
   ],
   "schema_version": 1

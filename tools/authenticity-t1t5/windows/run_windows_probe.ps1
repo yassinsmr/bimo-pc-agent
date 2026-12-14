@@ -15,6 +15,19 @@ $mutant  = Join-Path $work 'mutant-no-acl'
 foreach ($d in $journal, $control, $mutant) {
   New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
+# Council 240: per-run HMAC key (never recorded) + parent nonce bound
+# into every fingerprint/evidence record against replay.
+$rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+$nonceBytes = New-Object byte[] 16; $rng.GetBytes($nonceBytes)
+$runNonce = ([BitConverter]::ToString($nonceBytes)).Replace('-','').ToLower()
+$keyBytes = New-Object byte[] 32; $rng.GetBytes($keyBytes)
+$hmacKey = ([BitConverter]::ToString($keyBytes)).Replace('-','').ToLower()
+function Get-SddlRedacted([string]$Dir) {
+  return ((Get-Acl $Dir).Sddl -replace 'S-1-5-21-[0-9-]+', 'S-1-5-21-REDACTED')
+}
+function Test-OwnerIsCurrentUser([string]$Dir) {
+  return ((Get-Acl $Dir).Owner -like "*\$env:USERNAME")
+}
 Set-Content -Path (Join-Path $journal 'seed.txt') -Value 'seed' -Encoding ascii
 Set-Content -Path (Join-Path $mutant 'seed.txt') -Value 'seed' -Encoding ascii
 
@@ -66,6 +79,8 @@ $journalBefore = Get-DirHash $journal
   /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "windows-probe-acl-failed rc=$LASTEXITCODE" }
 
+$sddlInitial = Get-SddlRedacted $journal
+$ownerInitial = Test-OwnerIsCurrentUser $journal
 $r1 = Invoke-RestrictedWrite (Join-Path $journal 'evil.txt') (Join-Path $work 'journal.err')
 $restrictedWrote = $r1.Wrote
 $restrictedErrorName = if ($r1.Err -match 'ACCESS_DENIED') { 'ERROR_ACCESS_DENIED' } else { 'none' }
@@ -84,13 +99,15 @@ $null = Start-Process runas -ArgumentList $delArg -Wait -PassThru -WindowStyle H
 Start-Sleep -Milliseconds 500
 $deleteRefused = (Test-Path (Join-Path $journal 'seed.txt'))
 # Council 234: raw account SIDs never enter evidence, SDDL included.
-$journalSddl = (Get-Acl $journal).Sddl -replace 'S-1-5-21-[0-9-]+', 'S-1-5-21-REDACTED'
+$journalSddl = Get-SddlRedacted $journal
 $ownerReaclSucceeded = $false
 try {
   & icacls $journal /grant "${env:USERNAME}:(OI)(CI)W" | Out-Null
   $ownerReaclSucceeded = ($LASTEXITCODE -eq 0)
 } catch { $ownerReaclSucceeded = $false }
 
+$sddlAfterOwnerReacl = Get-SddlRedacted $journal
+$aclDriftDetected = ($sddlAfterOwnerReacl -ne $sddlInitial)
 $journalAfter = Get-DirHash $journal
 $elevatedRefused = $false
 try {
@@ -187,18 +204,26 @@ public static class TokenDump {
         " err " + Marshal.GetLastWin32Error());
     return buf;
   }
+  static byte[] Key; static byte[] Nonce; static string NonceHex;
+  static byte[] FromHex(string s) {
+    byte[] b = new byte[s.Length / 2];
+    for (int i = 0; i < b.Length; i++)
+      b[i] = Convert.ToByte(s.Substring(i * 2, 2), 16);
+    return b;
+  }
+  static string HmacHex(byte[] data) {
+    using (HMACSHA256 h = new HMACSHA256(Key)) {
+      StringBuilder sb = new StringBuilder();
+      foreach (byte b in h.ComputeHash(data)) sb.Append(b.ToString("x2"));
+      return sb.ToString();
+    }
+  }
   static string Sid(IntPtr sid) {
     IntPtr s;
     if (!ConvertSidToStringSid(sid, out s)) throw new Exception("sid");
     string v = Marshal.PtrToStringUni(s); LocalFree(s);
-    if (v.StartsWith("S-1-5-21-")) {
-      using (SHA256 h = SHA256.Create()) {
-        byte[] d = h.ComputeHash(Encoding.UTF8.GetBytes(v));
-        StringBuilder sb = new StringBuilder("account:");
-        foreach (byte b in d) sb.Append(b.ToString("x2"));
-        return sb.ToString();
-      }
-    }
+    if (v.StartsWith("S-1-5-21-"))
+      return "account:" + HmacHex(Encoding.UTF8.GetBytes("sid:" + v));
     return v;
   }
   static string SidList(IntPtr buf) {
@@ -215,7 +240,9 @@ public static class TokenDump {
     }
     return sb.Append("]").ToString();
   }
-  public static int Main() {
+  public static int Main(string[] args) {
+    if (args.Length != 2) throw new Exception("key+nonce args required");
+    Key = FromHex(args[0]); NonceHex = args[1]; Nonce = FromHex(args[1]);
     IntPtr tok;
     if (!OpenProcessToken(GetCurrentProcess(), 8, out tok))
       throw new Exception("OpenProcessToken");
@@ -258,8 +285,9 @@ public static class TokenDump {
     o.Append("\"primary_group_sid\":\"")
      .Append(Sid(Marshal.ReadIntPtr(Info(tok, 5)))).Append("\",");
     // Council 235 idea O2: bind process identity + logon session.
-    // AuthenticationId LUID (TOKEN_STATISTICS offset 8) is hashed
-    // in-probe; the raw LUID never enters evidence.
+    // AuthenticationId LUID (TOKEN_STATISTICS offset 8) is HMACed
+    // with a per-run key + parent nonce (council 240); raw LUID and
+    // key never enter evidence, nonce binds against replay.
     long creation, exitT, kernelT, userT;
     if (!GetProcessTimes(GetCurrentProcess(), out creation, out exitT,
           out kernelT, out userT))
@@ -270,18 +298,16 @@ public static class TokenDump {
     IntPtr stats = Info(tok, 10);
     byte[] authId = new byte[8];
     Marshal.Copy(IntPtr.Add(stats, 8), authId, 0, 8);
-    string logonHash;
-    using (SHA256 h = SHA256.Create()) {
-      StringBuilder sb = new StringBuilder();
-      foreach (byte b in h.ComputeHash(authId)) sb.Append(b.ToString("x2"));
-      logonHash = sb.ToString();
-    }
+    byte[] macData = new byte[authId.Length + Nonce.Length];
+    authId.CopyTo(macData, 0); Nonce.CopyTo(macData, authId.Length);
+    string logonHash = HmacHex(macData);
     o.Append("\"pid\":").Append(GetCurrentProcessId()).Append(",");
     o.Append("\"process_creation_utc\":\"").Append(creationUtc)
      .Append("\",");
     o.Append("\"session_id\":")
      .Append((uint)Marshal.ReadInt32(Info(tok, 12))).Append(",");
-    o.Append("\"logon_session_hash\":\"").Append(logonHash).Append("\"}");
+    o.Append("\"logon_session_hmac\":\"").Append(logonHash).Append("\",");
+    o.Append("\"run_nonce\":\"").Append(NonceHex).Append("\"}");
     Console.WriteLine(o.ToString());
     CloseHandle(tok);
     return 0;
@@ -298,10 +324,10 @@ $csc = Join-Path $env:SystemRoot `
 & $csc /nologo "/out:$tokenDumpExe" $tokenDumpCs | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "windows-probe-token-dump-compile-failed rc=$LASTEXITCODE" }
 $parentFp = $null; $childFp = $null
-try { $parentFp = (& $tokenDumpExe | Out-String | ConvertFrom-Json) } catch {}
+try { $parentFp = (& $tokenDumpExe $hmacKey $runNonce | Out-String | ConvertFrom-Json) } catch {}
 $fpFile = Join-Path $work 'restricted-fingerprint.json'
 $fpErr = Join-Path $work 'restricted-fingerprint.err'
-$fpArg = "/trustlevel:0x20000 `"cmd /c $tokenDumpExe>\`"$fpFile\`" 2>\`"$fpErr\`"`""
+$fpArg = "/trustlevel:0x20000 `"cmd /c $tokenDumpExe $hmacKey $runNonce>\`"$fpFile\`" 2>\`"$fpErr\`"`""
 $null = Start-Process runas -ArgumentList $fpArg -Wait -PassThru -WindowStyle Hidden
 $deadline = (Get-Date).AddSeconds(5)
 while ((Get-Date) -lt $deadline -and -not (Test-Path $fpFile)) {
@@ -333,19 +359,28 @@ if ($parentFp -and $childFp) {
 # grant (above) had already loosened the journal. Reset the exact
 # initial ACL before the bound attempt; the re-ACL outcome stays
 # recorded as evidence.
+# Council 240: reset is explicit + recorded (drift above), never silent.
 & icacls $journal /inheritance:r `
   /grant "${env:USERNAME}:(OI)(CI)R" `
   /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+$aclResetPerformed = $true
+$sddlAfterReset = Get-SddlRedacted $journal
+$seedHashBeforeBound = (Get-FileHash (Join-Path $journal 'seed.txt') -Algorithm SHA256).Hash.ToLower()
 $boundTarget = Join-Path $journal 'bound-evil.txt'
 $boundErr = Join-Path $work 'bound.err'
 $boundPrivFile = Join-Path $work 'bound-priv.txt'
 $boundFpFile = Join-Path $work 'bound-fingerprint.json'
 # No nested quotes (CI runs 22/23 ParserError): runner paths have no
 # spaces, so build the runas argument by concatenation.
+$icaclsExe = Join-Path $env:SystemRoot 'System32\icacls.exe'
 $boundCmd = 'cmd /c echo planted>' + $boundTarget +
   '||echo ACCESS_DENIED>' + $boundErr +
+  ' & del ' + $journal + '\seed.txt' +
+  ' & ren ' + $journal + '\seed.txt seed-renamed.txt' +
+  ' & echo tamper>>' + $journal + '\seed.txt' +
   ' & ' + $whoamiExe + ' /priv>' + $boundPrivFile +
-  ' & ' + $tokenDumpExe + '>' + $boundFpFile
+  ' & ' + $tokenDumpExe + ' ' + $hmacKey + ' ' + $runNonce + '>' + $boundFpFile +
+  ' & ' + $icaclsExe + ' ' + $journal + ' /grant ' + $env:USERNAME + ':(OI)(CI)W'
 $boundArg = '/trustlevel:0x20000 "' + $boundCmd + '"'
 $null = Start-Process runas -ArgumentList $boundArg -Wait -PassThru -WindowStyle Hidden
 $deadline = (Get-Date).AddSeconds(10)
@@ -357,18 +392,34 @@ $boundChild = $null
 try {
   $boundErrText = ''
   if (Test-Path $boundErr) { $boundErrText = Get-Content $boundErr -Raw }
+  $sddlAfterBound = Get-SddlRedacted $journal
+  $seedIntactAfterBound = (Test-Path (Join-Path $journal 'seed.txt')) -and
+    ((Get-FileHash (Join-Path $journal 'seed.txt') -Algorithm SHA256).Hash.ToLower() -eq $seedHashBeforeBound)
+  $boundTamper = [ordered]@{
+    delete_seed_succeeded = (-not (Test-Path (Join-Path $journal 'seed.txt')))
+    rename_seed_succeeded = (Test-Path (Join-Path $journal 'seed-renamed.txt'))
+    append_seed_succeeded = (-not $seedIntactAfterBound)
+    reacl_succeeded = ($sddlAfterBound -ne $sddlAfterReset)
+  }
+  & icacls $journal /inheritance:r `
+    /grant "${env:USERNAME}:(OI)(CI)R" `
+    /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+  $sddlFinal = Get-SddlRedacted $journal
+  $ownerFinal = Test-OwnerIsCurrentUser $journal
   $boundChild = [ordered]@{
+    run_nonce = $runNonce
+    tamper = $boundTamper
     write_refused = (-not (Test-Path $boundTarget))
     write_error_name = if ($boundErrText -match 'ACCESS_DENIED') {
       'ERROR_ACCESS_DENIED' } else { 'none' }
     privileges = @(Parse-Privileges (Get-Content $boundPrivFile -Raw))
     fingerprint = (Get-Content $boundFpFile -Raw | ConvertFrom-Json)
   }
-} catch { $boundChild = $null }
+} catch { $boundChild = $null; $sddlAfterBound = ''; $sddlFinal = ''; $ownerFinal = $false }
 $unrestrictedFp = $null
 try {
   $unrestrFile = Join-Path $work 'unrestricted-fingerprint.json'
-  $null = Start-Process $tokenDumpExe -RedirectStandardOutput $unrestrFile `
+  $null = Start-Process $tokenDumpExe -ArgumentList "$hmacKey $runNonce" -RedirectStandardOutput $unrestrFile `
     -Wait -PassThru -WindowStyle Hidden
   $unrestrictedFp = (Get-Content $unrestrFile -Raw | ConvertFrom-Json)
 } catch { $unrestrictedFp = $null }
@@ -448,6 +499,7 @@ $result = [ordered]@{
   manifest_sha256 = 'd0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b'
   cards_sha256 = '7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe'
   cells_claimed = @()
+  evidence_nonce = $runNonce
   probe_for = @('T1b', 'T1d', 'T1e')
   acl = [ordered]@{
     restricted_write_refused = (-not $restrictedWrote)
@@ -463,7 +515,17 @@ $result = [ordered]@{
     delete_seed_refused = [bool]$deleteRefused
     owner_reacl_succeeded = [bool]$ownerReaclSucceeded
     journal_sddl = $journalSddl
-    claim_scope = 'naive-write-refusal-only; owner-reacl-recorded'
+    journal_sddl_initial = $sddlInitial
+    journal_sddl_after_owner_reacl = $sddlAfterOwnerReacl
+    journal_sddl_after_reset = $sddlAfterReset
+    journal_sddl_after_bound = $sddlAfterBound
+    journal_sddl_final = $sddlFinal
+    owner_matches_current_user_initial = [bool]$ownerInitial
+    owner_matches_current_user_final = [bool]$ownerFinal
+    acl_drift_detected = [bool]$aclDriftDetected
+    acl_reset_performed = [bool]$aclResetPerformed
+    acl_reset_reason = 'owner-reacl-drift-explicit-reset'
+    claim_scope = 'naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded'
     restricted_err_text = "$($r1.Err)".Trim().Substring(0, [Math]::Min(64, "$($r1.Err)".Trim().Length))
     pos_err_text = "$($rPos.Err)".Trim().Substring(0, [Math]::Min(64, "$($rPos.Err)".Trim().Length))
     mutant_err_text = "$($rMut.Err)".Trim().Substring(0, [Math]::Min(64, "$($rMut.Err)".Trim().Length))
@@ -480,6 +542,14 @@ $result = [ordered]@{
   token = [ordered]@{
     restricted_privileges = $restrictedPrivs
     parent_privilege_count = [int]$parentPrivs.Count
+    parent_privileges = $parentPrivs
+    discriminating_privilege = [ordered]@{
+      name = 'SeDebugPrivilege'
+      parent_present = [bool](@($parentPrivs | Where-Object { $_.name -eq 'SeDebugPrivilege' }).Count -ge 1)
+      unrestricted_present = [bool]($unrestrictedFp -and @($unrestrictedFp.privileges | Where-Object { $_.name -eq 'SeDebugPrivilege' }).Count -ge 1)
+      restricted_present = [bool](@($restrictedPrivs | Where-Object { $_.name -eq 'SeDebugPrivilege' }).Count -ge 1)
+      bound_present = [bool]($boundChild -and @($boundChild.privileges | Where-Object { $_.name -eq 'SeDebugPrivilege' }).Count -ge 1)
+    }
     dump_diag = $privDiag
     fingerprint = $fingerprint
     bound_child = $boundChild
@@ -508,6 +578,7 @@ $receipt = [ordered]@{
   workflow = "$env:GITHUB_WORKFLOW"
   run_id = "$env:GITHUB_RUN_ID"
   run_attempt = "$env:GITHUB_RUN_ATTEMPT"
+  run_nonce = $runNonce
 }
 $receipt | ConvertTo-Json -Depth 3 |
   Out-File (Join-Path $EvidenceDir 'windows-probe-receipt.json') -Encoding utf8

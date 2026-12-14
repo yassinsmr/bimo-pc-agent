@@ -17,6 +17,8 @@ import copy, hashlib, json, re, sys
 
 MANIFEST_PIN = "d0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b"
 CARDS_PIN = "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe"
+HEX32 = lambda v: isinstance(v, str) and len(v) == 32 and \
+    all(c in "0123456789abcdef" for c in v)
 HEX64 = lambda v: isinstance(v, str) and len(v) == 64 and \
     all(c in "0123456789abcdef" for c in v)
 SQUAT_ERRORS = {"ERROR_ACCESS_DENIED"}  # council 230: PIPE_BUSY is the maxInstances confound, not flag evidence
@@ -44,7 +46,8 @@ def _bool(v):
 INTEGRITY_RIDS = {0, 4096, 8192, 8448, 12288, 16384, 20480, 28672}
 # Council 235 ideas O2/O1 (cycle 409): each fingerprint side also binds
 # process identity (pid + creation UTC) and logon session (session_id
-# + SHA-256 of the token AuthenticationId LUID, hashed in-probe: the
+# + per-run-key HMAC of the token AuthenticationId LUID + parent
+# nonce (council 240), MACed in-probe: the
 # raw LUID never enters evidence). The three restricted children
 # (write / whoami / fingerprint) were separate runas invocations; a
 # bound_child run does all three in ONE restricted invocation, and
@@ -79,7 +82,7 @@ def _fingerprint_side(v):
             "integrity_attrs", "privileges", "elevation",
             "elevation_type", "is_restricted", "owner_sid",
             "primary_group_sid", "pid", "process_creation_utc",
-            "session_id", "logon_session_hash"}:
+            "session_id", "logon_session_hmac", "run_nonce"}:
         return False
     privs = v["privileges"]
     if not isinstance(privs, list) or not (1 <= len(privs) <= 64):
@@ -113,7 +116,8 @@ def _fingerprint_side(v):
             and CREATION_RE.fullmatch(v["process_creation_utc"])
             and type(v["session_id"]) is int
             and 0 <= v["session_id"] <= 0xFFFFFFFF
-            and HEX64(v["logon_session_hash"]))
+            and HEX64(v["logon_session_hmac"])
+            and HEX32(v["run_nonce"]))
 
 def _restricted_relation(child, parent):
     """O1 predicate: True only if child reads as the privilege-stripped
@@ -142,9 +146,24 @@ def check_bound_and_negative(token, parent):
     fingerprint must be rejected by _restricted_relation."""
     bound = token.get("bound_child")
     if not isinstance(bound, dict) or set(bound) != {
-            "write_refused", "write_error_name", "privileges",
-            "fingerprint"}:
+            "run_nonce", "tamper", "write_refused", "write_error_name",
+            "privileges", "fingerprint"}:
         return "bound-shape"
+    if not HEX32(bound["run_nonce"]) or \
+            bound["run_nonce"] != parent["run_nonce"]:
+        return "bound-nonce-mismatch"
+    tamper = bound["tamper"]
+    if not isinstance(tamper, dict) or set(tamper) != {
+            "delete_seed_succeeded", "rename_seed_succeeded",
+            "append_seed_succeeded", "reacl_succeeded"} or \
+            not all(_bool(tamper[k]) for k in tamper):
+        return "bound-tamper-shape"
+    # Delete/rename/append success breaks seed integrity (fail);
+    # owner re-ACL is the recorded naive-write claim limit.
+    if tamper["delete_seed_succeeded"] or \
+            tamper["rename_seed_succeeded"] or \
+            tamper["append_seed_succeeded"]:
+        return "bound-tamper-seed-broken"
     if bound["write_refused"] is not True or \
             bound["write_error_name"] != "ERROR_ACCESS_DENIED":
         return "bound-write-not-refused"
@@ -153,7 +172,7 @@ def check_bound_and_negative(token, parent):
         return "bound-fp-shape"
     if not _restricted_relation(bfp, parent):
         return "bound-not-restricted-relation"
-    if bfp["logon_session_hash"] != parent["logon_session_hash"] or \
+    if bfp["logon_session_hmac"] != parent["logon_session_hmac"] or \
             bfp["session_id"] != parent["session_id"]:
         return "bound-logon-mismatch"
     if bfp["pid"] == parent["pid"]:
@@ -185,9 +204,11 @@ def check_bound_and_negative(token, parent):
         return "negative-shape"
     if unrestr["pid"] == parent["pid"]:
         return "negative-pid-is-parent"
-    if unrestr["logon_session_hash"] != parent["logon_session_hash"] or \
+    if unrestr["logon_session_hmac"] != parent["logon_session_hmac"] or \
             unrestr["session_id"] != parent["session_id"]:
         return "negative-logon-mismatch"
+    if unrestr["run_nonce"] != parent["run_nonce"]:
+        return "negative-nonce-mismatch"
     if _restricted_relation(unrestr, parent):
         return "negative-control-accepted"
     # Same unrestricted token lineage: everything but pid/creation
@@ -232,9 +253,11 @@ def check_fingerprint(fp, whoami_privs):
         return "fp-user-mismatch"
     if child["integrity_rid"] > parent["integrity_rid"]:
         return "fp-integrity-above"
-    if child["logon_session_hash"] != parent["logon_session_hash"] or \
+    if child["logon_session_hmac"] != parent["logon_session_hmac"] or \
             child["session_id"] != parent["session_id"]:
         return "fp-logon-mismatch"
+    if child["run_nonce"] != parent["run_nonce"]:
+        return "fp-nonce-mismatch"
     if child["pid"] == parent["pid"]:
         return "fp-pid-is-parent"
     # Observed on windows-latest run15 (99ac31e): trustlevel 0x20000
@@ -330,7 +353,7 @@ def check(result):
     errors = []
     allowed_top = {"schema_version", "mode", "boundary_kind", "enablement",
                    "claim", "commit_sha", "manifest_sha256", "cards_sha256",
-                   "cells_claimed", "probe_for", "acl", "pipe", "token",
+                   "cells_claimed", "probe_for", "evidence_nonce", "acl", "pipe", "token",
                    "runner"}
     extra = set(result) - allowed_top
     if extra:
@@ -359,6 +382,8 @@ def check(result):
     # Probe, not cells: claiming any pending cell here is inflation.
     if result.get("cells_claimed") != []:
         errors.append("cells_claimed must be [] (probe claims no cell)")
+    if not HEX32(result.get("evidence_nonce")):
+        errors.append("evidence_nonce missing/malformed (replay binding)")
     if result.get("probe_for") != ["T1b", "T1d", "T1e"]:
         errors.append("probe_for != [T1b,T1d,T1e]")
     acl = result.get("acl")
@@ -371,7 +396,14 @@ def check(result):
                    "elevated_write_refused", "admin_scope",
                    "restricted_error_name", "append_seed_refused",
                    "delete_seed_refused", "owner_reacl_succeeded",
-                   "journal_sddl", "claim_scope", "restricted_err_text",
+                   "journal_sddl", "journal_sddl_initial",
+                   "journal_sddl_after_owner_reacl",
+                   "journal_sddl_after_reset", "journal_sddl_after_bound",
+                   "journal_sddl_final",
+                   "owner_matches_current_user_initial",
+                   "owner_matches_current_user_final", "acl_drift_detected",
+                   "acl_reset_performed", "acl_reset_reason",
+                   "claim_scope", "restricted_err_text",
                    "pos_err_text", "mutant_err_text"}
     if set(acl) - allowed_acl:
         errors.append(f"acl unknown fields {sorted(set(acl) - allowed_acl)}")
@@ -401,7 +433,23 @@ def check(result):
         isinstance(acl.get("journal_sddl"), str) and
         "(D;" in acl["journal_sddl"] and
         acl.get("claim_scope") ==
-            "naive-write-refusal-only; owner-reacl-recorded" and
+            "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded" and
+        all(isinstance(acl.get(k), str) and "(D;" in acl[k]
+            for k in ("journal_sddl_initial",
+                      "journal_sddl_after_owner_reacl",
+                      "journal_sddl_after_reset",
+                      "journal_sddl_after_bound", "journal_sddl_final")) and
+        acl.get("journal_sddl_after_reset") ==
+            acl.get("journal_sddl_initial") and
+        acl.get("journal_sddl_final") == acl.get("journal_sddl_initial") and
+        acl.get("acl_drift_detected") is
+            (acl.get("journal_sddl_after_owner_reacl") !=
+             acl.get("journal_sddl_initial")) and
+        acl.get("acl_reset_performed") is True and
+        acl.get("acl_reset_reason") ==
+            "owner-reacl-drift-explicit-reset" and
+        acl.get("owner_matches_current_user_initial") is True and
+        acl.get("owner_matches_current_user_final") is True and
         all(isinstance(acl.get(k), str) and len(acl[k]) <= 64
             for k in ("restricted_err_text", "pos_err_text",
                       "mutant_err_text")))
@@ -422,6 +470,7 @@ def check(result):
         errors.append("token is not an object (fail-closed)")
         token = {}
     if set(token) - {"restricted_privileges", "parent_privilege_count",
+                     "parent_privileges", "discriminating_privilege",
                      "dump_diag", "fingerprint", "bound_child",
                      "unrestricted_fingerprint"}:
         errors.append("token unknown fields (closed schema)")
@@ -460,6 +509,38 @@ def check(result):
         if bound_reason is not None:
             fp_ok = False
             fp_reason = bound_reason
+    if fp_ok:
+        # Council 240-4: structured attrs are primary; whoami is a
+        # cross-check on BOTH sides, and the negative control is
+        # valid only if a named discriminating privilege is present
+        # in parent/unrestricted and absent in restricted/bound.
+        parent_side = token["fingerprint"]["parent"]
+        if parent_side["run_nonce"] != result.get("evidence_nonce"):
+            fp_ok, fp_reason = False, "evidence-nonce-mismatch"
+        pw = token.get("parent_privileges")
+        structured_p = {e["name"]: bool(e["attrs"] & 2)
+                        for e in parent_side["privileges"]}
+        dumped_p = {}
+        if isinstance(pw, list) and 1 <= len(pw) <= 64:
+            for e in pw:
+                if isinstance(e, dict) and set(e) == {"name", "state"} \
+                        and isinstance(e["name"], str) \
+                        and e["state"] in ("Enabled", "Disabled") \
+                        and e["name"] not in dumped_p:
+                    dumped_p[e["name"]] = e["state"] == "Enabled"
+        if fp_ok and (not dumped_p or structured_p != dumped_p or
+                      token.get("parent_privilege_count") != len(pw or [])):
+            fp_ok, fp_reason = False, "parent-privileges-vs-whoami"
+        disc = token.get("discriminating_privilege")
+        if fp_ok and not (isinstance(disc, dict) and set(disc) == {
+                "name", "parent_present", "unrestricted_present",
+                "restricted_present", "bound_present"} and
+                disc["name"] == "SeDebugPrivilege" and
+                disc["parent_present"] is True and
+                disc["unrestricted_present"] is True and
+                disc["restricted_present"] is False and
+                disc["bound_present"] is False):
+            fp_ok, fp_reason = False, "negative-control-validity"
     derived_token = priv_ok and type(ppc) is int and ppc > 0 \
         and diag_ok and fp_ok
     if not derived_token:
@@ -503,6 +584,7 @@ def _good():
             "commit_sha": None,
             "manifest_sha256": MANIFEST_PIN, "cards_sha256": CARDS_PIN,
             "cells_claimed": [], "probe_for": ["T1b", "T1d", "T1e"],
+            "evidence_nonce": "1" * 32,
             "acl": {"restricted_write_refused": True,
                     "restricted_trustlevel": "0x20000",
                     "journal_before_sha256": "a" * 64,
@@ -516,8 +598,23 @@ def _good():
                     "delete_seed_refused": True,
                     "owner_reacl_succeeded": True,
                     "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
+                    "journal_sddl_initial":
+                        "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
+                    "journal_sddl_after_owner_reacl":
+                        "D:P(D;;0x100116;;;S-1-5-21-REDACTED)(A;;0x2;;;S-1-5-21-REDACTED)",
+                    "journal_sddl_after_reset":
+                        "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
+                    "journal_sddl_after_bound":
+                        "D:P(D;;0x100116;;;S-1-5-21-REDACTED)(A;;0x2;;;S-1-5-21-REDACTED)",
+                    "journal_sddl_final":
+                        "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
+                    "owner_matches_current_user_initial": True,
+                    "owner_matches_current_user_final": True,
+                    "acl_drift_detected": True,
+                    "acl_reset_performed": True,
+                    "acl_reset_reason": "owner-reacl-drift-explicit-reset",
                     "claim_scope":
-                        "naive-write-refusal-only; owner-reacl-recorded",
+                        "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded",
                     "restricted_err_text": "Access is denied.",
                     "pos_err_text": "", "mutant_err_text": ""},
             "pipe": {"client_pid": 4242,
@@ -531,7 +628,18 @@ def _good():
                           {"name": "SeChangeNotifyPrivilege",
                            "state": "Enabled"},
                       ],
-                      "parent_privilege_count": 24,
+                      "parent_privilege_count": 2,
+                      "parent_privileges": [
+                          {"name": "SeChangeNotifyPrivilege",
+                           "state": "Enabled"},
+                          {"name": "SeDebugPrivilege",
+                           "state": "Disabled"}],
+                      "discriminating_privilege": {
+                          "name": "SeDebugPrivilege",
+                          "parent_present": True,
+                          "unrestricted_present": True,
+                          "restricted_present": False,
+                          "bound_present": False},
                       "dump_diag": "len=512",
                       "fingerprint": {
                           "source": "GetTokenInformation",
@@ -558,7 +666,8 @@ def _good():
                               "process_creation_utc":
                                   "2026-12-14T08:00:01.0000000Z",
                               "session_id": 1,
-                              "logon_session_hash": "f" * 64},
+                              "logon_session_hmac": "f" * 64,
+                              "run_nonce": "1" * 32},
                           "parent": {
                               "user_sid": "account:" + "c" * 64,
                               "groups": [
@@ -584,8 +693,14 @@ def _good():
                               "process_creation_utc":
                                   "2026-12-14T08:00:00.0000000Z",
                               "session_id": 1,
-                              "logon_session_hash": "f" * 64}},
+                              "logon_session_hmac": "f" * 64,
+                              "run_nonce": "1" * 32}},
                       "bound_child": {
+                          "run_nonce": "1" * 32,
+                          "tamper": {"delete_seed_succeeded": False,
+                                     "rename_seed_succeeded": False,
+                                     "append_seed_succeeded": False,
+                                     "reacl_succeeded": True},
                           "write_refused": True,
                           "write_error_name": "ERROR_ACCESS_DENIED",
                           "privileges": [
@@ -616,7 +731,8 @@ def check_receipt(receipt, result_bytes, expect_commit=None):
     if set(receipt) != {"schema_version", "result_file", "result_sha256",
                         "commit_sha", "runner_image_os",
                         "runner_image_version", "generated_utc",
-                        "repository", "workflow", "run_id", "run_attempt"}:
+                        "repository", "workflow", "run_id", "run_attempt",
+                        "run_nonce"}:
         errors.append("receipt fields != closed schema")
     if type(receipt.get("schema_version")) is not int or \
             receipt.get("schema_version") != 1:
@@ -633,6 +749,8 @@ def check_receipt(receipt, result_bytes, expect_commit=None):
               "repository", "workflow"):
         if not (isinstance(receipt.get(k), str) and receipt[k]):
             errors.append(f"receipt {k} missing")
+    if not HEX32(receipt.get("run_nonce")):
+        errors.append("receipt run_nonce missing/malformed")
     for k in ("run_id", "run_attempt"):
         v = receipt.get(k)
         if not (isinstance(v, str) and v.isdigit() and int(v) > 0):
@@ -711,7 +829,7 @@ def main(argv):
                 "groups"][2].update(attrs=11))
         mut("logon-hash-mismatch",
             lambda d: d["token"]["fingerprint"]["restricted"].update(
-                logon_session_hash="0" * 64))
+                logon_session_hmac="0" * 64))
         mut("session-id-mismatch",
             lambda d: d["token"]["fingerprint"]["restricted"].update(
                 session_id=2))
@@ -729,7 +847,7 @@ def main(argv):
                 write_refused=False))
         mut("bound-logon-mismatch",
             lambda d: d["token"]["bound_child"]["fingerprint"].update(
-                logon_session_hash="0" * 64))
+                logon_session_hmac="0" * 64))
         mut("bound-bypass-privilege",
             lambda d: d["token"]["bound_child"]["privileges"].append(
                 {"name": "SeBackupPrivilege", "state": "Disabled"}))
@@ -738,6 +856,29 @@ def main(argv):
                 **d["token"]["fingerprint"]["restricted"], "pid": 5003}))
         mut("bound-missing",
             lambda d: d["token"].pop("bound_child"))
+        mut("bound-nonce-replay",
+            lambda d: d["token"]["bound_child"].update(
+                run_nonce="2" * 32))
+        mut("evidence-nonce-mismatch",
+            lambda d: d.update(evidence_nonce="2" * 32))
+        mut("old-unsalted-logon-hash-field",
+            lambda d: d["token"]["fingerprint"]["restricted"].update(
+                logon_session_hash="f" * 64))
+        mut("acl-drift-unrecorded",
+            lambda d: d["acl"].update(acl_drift_detected=False))
+        mut("acl-reset-sddl-mismatch",
+            lambda d: d["acl"].update(
+                journal_sddl_after_reset=d["acl"][
+                    "journal_sddl_after_owner_reacl"]))
+        mut("bound-tamper-delete-succeeded",
+            lambda d: d["token"]["bound_child"]["tamper"].update(
+                delete_seed_succeeded=True))
+        mut("negative-validity-no-discriminator",
+            lambda d: d["token"]["discriminating_privilege"].update(
+                parent_present=False))
+        mut("parent-whoami-mismatch",
+            lambda d: d["token"]["parent_privileges"][1].update(
+                state="Enabled"))
         mut("fingerprint-enabled-bit-vs-whoami",
             lambda d: d["token"]["fingerprint"]["restricted"][
                 "privileges"][0].update(attrs=1))
@@ -756,7 +897,7 @@ def main(argv):
                 "generated_utc": "2026-12-14T09:00:00Z",
                 "repository": "yassinsmr/bimo-pc-agent",
                 "workflow": "Authenticity T1-T5",
-                "run_id": "49253445932", "run_attempt": "1"}
+                "run_id": "49253445932", "run_attempt": "1", "run_nonce": "1" * 32}
         if check_receipt(rcpt, raw, "a" * 40):
             print("FAIL receipt-good rejected"); failed += 1
         bad = dict(rcpt, result_sha256="b" * 64)
@@ -833,6 +974,9 @@ def main(argv):
         else:
             errors += check_receipt(receipt, raw, expect)
             r = result.get("runner") if isinstance(result, dict) else None
+            if isinstance(result, dict) and \
+                    receipt.get("run_nonce") != result.get("evidence_nonce"):
+                errors.append("receipt run_nonce != result evidence_nonce")
             if isinstance(r, dict) and (
                     receipt.get("runner_image_os") != r.get("image_os") or
                     receipt.get("runner_image_version") !=
