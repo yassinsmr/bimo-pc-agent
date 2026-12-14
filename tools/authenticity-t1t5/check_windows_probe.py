@@ -92,19 +92,22 @@ def _fingerprint_side(v):
             and _bool(v["is_restricted"]))
 
 def check_fingerprint(fp, whoami_privs):
-    """Returns True only on a fully re-derived fingerprint."""
+    """Returns None only on a fully re-derived fingerprint, else a
+    named reason code (bounded enum, no raw values)."""
     if not isinstance(fp, dict) or set(fp) != {
             "source", "restricted", "parent"}:
-        return False
+        return "fp-shape"
     if fp["source"] != "GetTokenInformation":
-        return False
+        return "fp-source"
     child, parent = fp["restricted"], fp["parent"]
-    if not (_fingerprint_side(child) and _fingerprint_side(parent)):
-        return False
+    if not _fingerprint_side(child):
+        return "fp-child-shape"
+    if not _fingerprint_side(parent):
+        return "fp-parent-shape"
     if child["user_sid"] != parent["user_sid"]:
-        return False
+        return "fp-user-mismatch"
     if child["integrity_rid"] > parent["integrity_rid"]:
-        return False
+        return "fp-integrity-above"
     # Observed on windows-latest run15 (99ac31e): trustlevel 0x20000
     # strips PRIVILEGES only - child kept parent integrity (12288),
     # elevation=1, is_restricted=False, same 14 groups. So the checked
@@ -113,34 +116,34 @@ def check_fingerprint(fp, whoami_privs):
     # Anything else is named drift, not absorbed.
     for k in ("elevation", "elevation_type", "is_restricted"):
         if child[k] != parent[k]:
-            return False
+            return "fp-lineage-" + k
     if {e["sid"] for e in child["groups"]} != \
             {e["sid"] for e in parent["groups"]}:
-        return False
+        return "fp-groups-set"
     if {e["sid"] for e in child["restricted_sids"]} != \
             {e["sid"] for e in parent["restricted_sids"]}:
-        return False
+        return "fp-restricted-sids-set"
     if not {e["name"] for e in child["privileges"]} <= \
             {e["name"] for e in parent["privileges"]}:
-        return False
+        return "fp-privileges-not-subset"
     if len(child["privileges"]) >= len(parent["privileges"]):
-        return False
+        return "fp-privileges-not-stripped"
     if child["primary_group_sid"] != parent["primary_group_sid"]:
-        return False
+        return "fp-primary-group"
     if not (child["integrity_attrs"] & 0x20
             and parent["integrity_attrs"] & 0x20):
-        return False
+        return "fp-integrity-attrs"
     # Structured privileges must match the whoami dump exactly
     # (name set + enabled bit SE_PRIVILEGE_ENABLED=0x2).
     if not isinstance(whoami_privs, list):
-        return False
+        return "fp-whoami-shape"
     structured = {e["name"]: bool(e["attrs"] & 2)
                   for e in child["privileges"]}
     dumped = {}
     for e in whoami_privs:
         if isinstance(e, dict) and "name" in e and "state" in e:
             dumped[e["name"]] = e["state"] == "Enabled"
-    return structured == dumped
+    return None if structured == dumped else "fp-privileges-vs-whoami"
 
 def check_atlas(atlas, result):
     """Council 233 idea I6 (cycle 407): privilege atlas per runner
@@ -291,7 +294,8 @@ def check(result):
     diag = token.get("dump_diag")
     diag_ok = diag is None or (isinstance(diag, str) and
         re.fullmatch(r"absent|len=\d+( err)?", diag) is not None)
-    fp_ok = check_fingerprint(token.get("fingerprint"), privs)
+    fp_reason = check_fingerprint(token.get("fingerprint"), privs)
+    fp_ok = fp_reason is None
     derived_token = priv_ok and type(ppc) is int and ppc > 0 \
         and diag_ok and fp_ok
     if not derived_token:
@@ -299,10 +303,8 @@ def check(result):
                       "bypass privilege present / non-allowlisted "
                       "enabled privilege invalidates ACL evidence")
     if not fp_ok:
-        errors.append("token fingerprint missing/malformed or "
-                      "parent/child comparison failed (user mismatch, "
-                      "child integrity above parent, or structured "
-                      "privileges != whoami dump)")
+        errors.append("token fingerprint re-derivation failed: "
+                      + str(fp_reason))
     runner = result.get("runner")
     if not isinstance(runner, dict):
         errors.append("runner is not an object (fail-closed)")
