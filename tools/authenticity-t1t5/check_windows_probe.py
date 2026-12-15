@@ -356,20 +356,49 @@ def check_atlas(atlas, result):
                 f"image {image!r}"]
     return []
 
+# SDDL two-letter rights codes (file-object specific + standard +
+# generic). Windows renders a specific-rights deny ACE in this form
+# (CI T1-T5 #69: explicit deny DCLCRPCR = 0x116), not hex; a hex-only
+# parser false-reds a correct ACL. Unknown code = fail closed.
+_SDDL_RIGHTS = {
+    "CC": 0x000001, "DC": 0x000002, "LC": 0x000004, "SW": 0x000008,
+    "RP": 0x000010, "WP": 0x000020, "DT": 0x000040, "LO": 0x000080,
+    "CR": 0x000100, "SD": 0x010000, "RC": 0x020000, "WD": 0x040000,
+    "WO": 0x080000, "GA": 0x10000000, "GX": 0x20000000,
+    "GW": 0x40000000, "GR": 0x80000000,
+    "FA": 0x1F01FF, "FR": 0x120089, "FW": 0x100116, "FX": 0x1200A0,
+}
+
 def _seed_deny_ok(sddl):
-    """Council 261 M7 regression (CI reds 422): seed deny must cover
-    write-data bits WD|AD|WEA|WA (0x116) and must NOT deny
-    SYNCHRONIZE (0x100000, icacls W mask 0x100116 made the seed
-    unreadable) nor read-data (0x1)."""
+    """Council 261 M7 regression (CI reds 422/426): the UNION of all
+    deny ACEs on the seed (explicit + inherited) must cover write
+    bits WD|AD|WEA|WA (0x116) and must NOT deny SYNCHRONIZE
+    (0x100000, icacls W mask 0x100116 made the seed unreadable) nor
+    read-data (0x1). Union, not any-single-ACE: an inherited
+    0x100116 from a journal W deny re-breaks readability even when
+    the explicit seed deny is clean (CI T1-T5 #69 raw SDDL)."""
     if not isinstance(sddl, str):
         return False
-    masks = []
+    union = 0
+    seen = False
     for ace in re.findall(r"\(D;[^)]*\)", sddl):
-        m = re.search(r";(0x[0-9a-fA-F]+);", ace)
-        if m:
-            masks.append(int(m.group(1), 16))
-    return any((mk & 0x116) == 0x116 and not (mk & 0x100000)
-               and not (mk & 0x1) for mk in masks)
+        parts = ace[1:-1].split(";")
+        if len(parts) < 3:
+            return False
+        rights = parts[2]
+        seen = True
+        if re.fullmatch(r"0x[0-9a-fA-F]+", rights):
+            union |= int(rights, 16)
+        elif rights and len(rights) % 2 == 0:
+            for i in range(0, len(rights), 2):
+                code = rights[i:i + 2]
+                if code not in _SDDL_RIGHTS:
+                    return False
+                union |= _SDDL_RIGHTS[code]
+        else:
+            return False
+    return seen and (union & 0x116) == 0x116 and \
+        not (union & 0x100000) and not (union & 0x1)
 
 
 def check(result):
@@ -1137,6 +1166,21 @@ def main(argv):
                 "D:P(D;;0x114;;;S-1-5-21-REDACTED)"))
         mut("seed-sddl-absent",
             lambda d: d["acl"].pop("seed_sddl_final"))
+        # CI T1-T5 #69 raw shape: explicit abbreviation deny
+        # DCLCRPCR (=0x116) + read grant must PASS; the same with
+        # an inherited hex 0x100116 deny must FAIL (union).
+        _abbr = copy.deepcopy(_good())
+        _abbr["acl"].update(seed_sddl_final=
+            "D:AI(D;;DCLCRPCR;;;S-1-5-21-REDACTED)"
+            "(A;;FR;;;S-1-5-21-REDACTED)")
+        cases.append(("seed-deny-abbrev-69", _abbr, True))
+        mut("seed-deny-inherited-synchronize-69",
+            lambda d: d["acl"].update(seed_sddl_final=
+                "D:AI(D;;DCLCRPCR;;;S-1-5-21-REDACTED)"
+                "(D;ID;0x100116;;;S-1-5-21-REDACTED)"))
+        mut("seed-deny-unknown-rights-code",
+            lambda d: d["acl"].update(seed_sddl_final=
+                "D:P(D;;ZZ;;;S-1-5-21-REDACTED)"))
         mut("cleanup-not-performed",
             lambda d: d["acl"].update(cleanup_performed=False))
         mut("privilege-matrix-lying",

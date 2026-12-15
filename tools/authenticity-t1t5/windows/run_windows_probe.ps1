@@ -114,9 +114,12 @@ function Invoke-RestrictedWrite([string]$Target, [string]$ErrFile) {
 $seedHashBeforeLock = Get-SeedHash (Join-Path $journal 'seed.txt')
 $journalBefore = Get-DirHash $journal
 # Journal ACL: current user read-only, explicit deny write, no inheritance.
+# Deny write bits only, NOT icacls W: W adds SYNCHRONIZE (0x100116)
+# which children inherit, making the seed unreadable (CI T1-T5 #69
+# raw seed_sddl_final: explicit DCLCRPCR clean, inherited 0x100116).
 & icacls $journal /inheritance:r `
   /grant "${env:USERNAME}:(OI)(CI)R" `
-  /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+  /deny "${env:USERNAME}:(OI)(CI)(WD,AD,WEA,WA)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "windows-probe-acl-failed rc=$LASTEXITCODE" }
 
 $sddlInitial = Get-SddlRedacted $journal
@@ -451,7 +454,7 @@ if ($parentFp -and $childFp) {
 # Council 240: reset is explicit + recorded (drift above), never silent.
 & icacls $journal /inheritance:r `
   /grant "${env:USERNAME}:(OI)(CI)R" `
-  /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+  /deny "${env:USERNAME}:(OI)(CI)(WD,AD,WEA,WA)" | Out-Null
 $aclResetPerformed = $true
 $sddlAfterReset = Get-SddlRedacted $journal
 # CI run26: Get-FileHash on seed under deny-write ACL is refused;
@@ -494,7 +497,7 @@ try {
   }
   & icacls $journal /inheritance:r `
     /grant "${env:USERNAME}:(OI)(CI)R" `
-    /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+    /deny "${env:USERNAME}:(OI)(CI)(WD,AD,WEA,WA)" | Out-Null
   $sddlFinal = Get-SddlRedacted $journal
   $ownerFinal = Get-OwnerKind $journal
   $boundChild = [ordered]@{
@@ -588,7 +591,7 @@ New-Item -ItemType Directory -Force -Path $attackerDir | Out-Null
 Set-Content -Path (Join-Path $attackerDir 'seed.txt') -Value 'seed' -Encoding ascii
 & icacls $attackerDir /inheritance:r `
   /grant "${env:USERNAME}:(OI)(CI)R" `
-  /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+  /deny "${env:USERNAME}:(OI)(CI)(WD,AD,WEA,WA)" | Out-Null
 $atkSeed = Join-Path $attackerDir 'seed.txt'
 $null = Start-Process cmd -ArgumentList "/c del $atkSeed" -Wait -PassThru -WindowStyle Hidden
 $atkPreDelete = (-not (Test-Path $atkSeed))
