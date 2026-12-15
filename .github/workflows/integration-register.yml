@@ -16,6 +16,8 @@ on:
       - "scripts/check-trust-receipt.py"
       - "scripts/check-production-symbols.py"
       - "scripts/check-checker-mutant-fuzz.py"
+      - "scripts/check-rule-mutant-ledger.py"
+      - "scripts/check-feature-receipt.py"
       - "crates/**"
       - "apps/**"
       - "tools/**"
@@ -41,6 +43,12 @@ jobs:
           python3 scripts/check-safety-invariants.py --selftest
       - name: Checker mutant fuzz kill rate (Council 251 survivor S2)
         run: python3 scripts/check-checker-mutant-fuzz.py
+      - name: Rule-mutant coverage ledger (Council 253 survivor S2)
+        run: python3 scripts/check-rule-mutant-ledger.py
+      - name: Feature-resolution receipt per shipped bin (Council 253 survivor S1)
+        run: |
+          python3 scripts/check-feature-receipt.py --selftest
+          python3 scripts/check-feature-receipt.py
       - name: Production symbol truth (Council 251 survivor S1)
         run: |
           python3 scripts/check-production-symbols.py --selftest

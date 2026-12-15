@@ -30,7 +30,7 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     executor = read(hand / "src" / "executor.rs")
     if "exec_enabled: false" not in executor:
         errors.append("executor: HandConfig default is not exec_enabled=false")
-    if not re.search(r'#\[cfg\(any\(test, feature = "self-test"\)\)\]\s*\n\s*pub fn enable_execution', executor):
+    if not re.search(r'#\[cfg\(any\(test, feature = "self-test"\)\)\]\s*\n\s*pub fn enable_execution\b', executor):
         errors.append("executor: enable_execution not gated cfg(test|self-test)")
     for rs in sorted((hand / "src").rglob("*.rs")):
         text = read(rs)
@@ -64,11 +64,11 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
             errors.append(f"{toml.relative_to(root)}: feature unification enabling self-test")
     if re.search(r"bimo-hand[^\n]*self-test|features\s*=\s*\[[^\]]*self-test", read(root / "Cargo.toml")):
         errors.append("Cargo.toml (workspace root): feature unification enabling self-test")
-    defs = sum(read(rs).count("pub fn enable_execution")
+    defs = sum(len(re.findall(r"pub fn enable_execution\b", read(rs)))
                for rs in (hand / "src").rglob("*.rs"))
     if defs != 1:
         errors.append(f"enable_execution defined {defs} times across bimo-hand src, must be exactly 1")
-    if executor.count("pub fn enable_execution") != 1:
+    if len(re.findall(r"pub fn enable_execution\b", executor)) != 1:
         errors.append("executor: enable_execution must exist exactly once")
     caller = read(hand / "src" / "caller.rs")
     if "attempt_production_lease()" not in caller or "lease_minted" not in caller:
@@ -105,7 +105,7 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
         if rs.name not in ("enable.rs", "self_test.rs") and "enabled_for_self_test" in code:
             errors.append(f"{rel}: enabled_for_self_test reference outside enable/self-test (council 250)")
     enable_rs = code_of(read(hand / "src" / "enable.rs"))
-    if not re.search(r'#\[cfg\(any\(test, feature = "self-test"\)\)\]\s*\n\s*pub fn enabled_for_self_test', enable_rs):
+    if not re.search(r'#\[cfg\(any\(test, feature = "self-test"\)\)\]\s*\n\s*pub fn enabled_for_self_test\b', enable_rs):
         errors.append("enable.rs: enabled_for_self_test not cfg-gated (council 250)")
     if ".store(true" in enable_rs and enable_rs.count(".store(true") > 0:
         # gate may only be born enabled in the gated constructor, never stored true later

@@ -83,6 +83,28 @@ def variants():
                 '{"exec_enabled": true}\n'))
     out.append(("all-features-extra", ".github/workflows/windows-hand.yml",
                 "        run: cargo build --all-features --bin bimo-hand-supervisor\n"))
+    # 7. presence-removal / structural mutants (Council 253 survivor S2:
+    # every checker rule must have a mutant family that triggers it)
+    R=lambda old,new: ("replace-all",old,new)
+    out += [
+      ("remove-default","crates/bimo-hand/src/executor.rs",R("exec_enabled: false","exec_enabled: fals")),
+      ("ungate-enable","crates/bimo-hand/src/executor.rs",R('#[cfg(any(test, feature = "self-test"))]\n    pub fn enable_execution','pub fn enable_execution')),
+      ("rename-enable-def","crates/bimo-hand/src/executor.rs",R("pub fn enable_execution","pub fn enable_execution_x")),
+      ("second-enable-def","crates/bimo-hand/src/caller.rs","\npub fn enable_execution() {}\n"),
+      ("brakes-assert-remove","crates/bimo-hand/src/bin/brakes_drill.rs",R("assert!(!EXEC_ENABLED","assert!(EXEC_ENABLED")),
+      ("build-rs","crates/bimo-hand/build.rs","fn main() {}\n"),
+      ("workspace-unify","Cargo.toml",'bimo-hand = { path = "crates/bimo-hand", features = ["self-test"] }\n'),
+      ("crate-unify","crates/bimo-eye/Cargo.toml",'[dependencies]\nbimo-hand = { path = "../bimo-hand", features = ["self-test"] }\n'),
+      ("caller-test-remove","crates/bimo-hand/src/caller.rs",R("attempt_production_lease()","attempt_production_lease_x()")),
+      ("lease-value","crates/bimo-hand/src/caller.rs",R('"production_lease_minting": "disabled_shadow_only"','"production_lease_minting": "enabled_shadow"')),
+      ("mint-refusal-remove","crates/bimo-hand/src/caller.rs",R("production_mint_disabled_shadow_only_council182","production_mint_x")),
+      ("ungate-enabled-for","crates/bimo-hand/src/enable.rs",R('#[cfg(any(test, feature = "self-test"))]\n    pub fn enabled_for_self_test','pub fn enabled_for_self_test')),
+      ("gate-store-true","crates/bimo-hand/src/enable.rs","\nfn fuzz_store(g:&EnableGate){ g.enabled.store(true, std::sync::atomic::Ordering::SeqCst); }\n"),
+      ("cargo-config-cfg",".cargo/config.toml",'[build]\nrustflags = ["--cfg", "feature=\\"self-test\\""]\n'),
+      ("cfg-attr","crates/bimo-hand/src/caller.rs",'\n#[cfg_attr(feature = "self-test", path = "x.rs")]\nmod fuzz_m;\n'),
+      ("include-escape","crates/bimo-hand/src/caller.rs",'\ninclude!("fuzz_escape.rs");\n'),
+      ("outside-hand-ref","crates/bimo-eye/src/lib.rs","pub fn fuzz(){ let _ = enable_execution; }\n"),
+    ]
     rng.shuffle(out)
     return out
 
@@ -90,7 +112,12 @@ def variants():
 def apply(fake: pathlib.Path, kind: str, rel: str, payload):
     p = fake / rel
     p.parent.mkdir(parents=True, exist_ok=True)
-    if kind == "comment-decoy-default":
+    if isinstance(payload, tuple) and payload[0] == "replace-all":
+        text = p.read_text()
+        if payload[1] not in text:
+            raise AssertionError(f"mutant {kind}: anchor {payload[1]!r} absent in {rel} (stale mutant, fail loud)")
+        p.write_text(text.replace(payload[1], payload[2]))
+    elif kind == "comment-decoy-default":
         text = p.read_text()
         p.write_text(text.replace("exec_enabled: false",
                                   "exec_enabled: true // exec_enabled: false", 1))
