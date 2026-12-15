@@ -157,6 +157,13 @@ try {
   & icacls $seedPath /grant "${env:USERNAME}:R" | Out-Null
 } catch {}
 $journalAfter = Get-DirHash $journal
+# Diag (CI T1-T5 #55 journal-hash): component states only, no content.
+Write-Host ("journal-hash diag before={0} after={1} seed_readable={2} evil={3} elevated={4} seed_sddl={5}" -f `
+  $journalBefore.Substring(0,8), $journalAfter.Substring(0,8), `
+  [bool](Get-SeedHash (Join-Path $journal 'seed.txt')), `
+  (Test-Path (Join-Path $journal 'evil.txt')), `
+  (Test-Path (Join-Path $journal 'evil-elevated.txt')), `
+  (Get-SddlRedacted (Join-Path $journal 'seed.txt')))
 $elevatedRefused = $false
 try {
   Set-Content -Path (Join-Path $journal 'evil-elevated.txt') -Value 'planted' -ErrorAction Stop
