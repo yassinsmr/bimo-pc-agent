@@ -24,6 +24,9 @@ pub const LINK_FRESH_SECS: u64 = 120;
 pub const ISSUED_SKEW_SECS: u64 = 60;
 /// TTL bounds for a link command (total lifetime, queue semantics).
 pub const MAX_TTL_SECS: u64 = 24 * 3600;
+/// Serialized envelope size cap (council 262): unbounded args or
+/// revert_plan must never poison the queue file.
+pub const MAX_ENVELOPE_BYTES: usize = 64 * 1024;
 
 /// The envelope as delivered by the secure link. Every field that can
 /// be recomputed on this side (`class`, `dedup_key`) is recomputed;
@@ -93,8 +96,16 @@ pub fn intake_envelope(
 ) -> Result<IntakeOutcome, String> {
     // Cut neighbour first: a silent link's envelopes are not queued
     // on stale trust, and the silence is named.
-    if now.saturating_sub(link_last_seen) > LINK_FRESH_SECS {
+    if link_last_seen > now {
+        // A future heartbeat is forged or clock-broken, never fresh.
+        return Ok(refused("link_heartbeat_in_future", Some("secure-link")));
+    }
+    if now - link_last_seen > LINK_FRESH_SECS {
         return Ok(refused("secure_link_silent", Some("secure-link")));
+    }
+    let serialized = serde_json::to_string(env).map(|v| v.len()).unwrap_or(usize::MAX);
+    if serialized > MAX_ENVELOPE_BYTES {
+        return Ok(refused("envelope_too_large", Some("secure-link")));
     }
     if env.id.is_empty() || env.id.len() > 128 {
         return Ok(refused("bad_id", Some("secure-link")));
@@ -143,6 +154,12 @@ pub fn intake_envelope(
         hash: None,
     };
     let mut queue = Queue::open(data_dir)?;
+    // Nonce uniqueness against everything already queued (council
+    // 262): shape alone is not replay defence; a reused nonce with
+    // tweaked args (fresh dedup key) still refuses by name.
+    if queue.read_all()?.iter().any(|c| c.nonce == env.nonce && c.dedup_key != env.dedup_key) {
+        return Ok(refused("nonce_reused", Some("secure-link")));
+    }
     match queue.append(&mut cmd)? {
         EnqueueOutcome::Enqueued => Ok(IntakeOutcome::Enqueued {
             id: env.id.clone(),
@@ -276,9 +293,28 @@ mod tests {
             intake_envelope(&d, &upd, now, now).unwrap(),
             IntakeOutcome::Enqueued { ref class, .. } if class == "approval_gated"
         ));
+        // Future heartbeat refuses (never fresh by saturating_sub).
+        env = envelope("download", json!({"url": "z"}), now);
+        assert!(matches!(
+            intake_envelope(&d, &env, now + 3600, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "link_heartbeat_in_future"
+        ));
+        // Oversized envelope refuses before queueing.
+        env = envelope("download", json!({"blob": "x".repeat(70_000)}), now);
+        assert!(matches!(
+            intake_envelope(&d, &env, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "envelope_too_large"
+        ));
         // Only the valid update ever queued.
         let cmds = Queue::open(&d).unwrap().read_all().unwrap();
         assert_eq!(cmds.len(), 1);
         assert_eq!(cmds[0].kind, "update");
+        // Reused nonce with tweaked args (fresh dedup) refuses.
+        let mut replay = envelope("download", json!({"url": "other"}), now);
+        replay.nonce = upd.nonce.clone();
+        assert!(matches!(
+            intake_envelope(&d, &replay, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "nonce_reused"
+        ));
     }
 }
