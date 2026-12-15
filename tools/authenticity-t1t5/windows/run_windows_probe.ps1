@@ -129,6 +129,10 @@ $seedRestoredHash = ''
 try {
   & icacls $journal /remove:d $env:USERNAME | Out-Null
   $seedPath = Join-Path $journal 'seed.txt'
+  # Deny ACE inherited by seed.txt may survive the directory
+  # removal; remove it on the file itself too (cycle 421 CI).
+  & icacls $seedPath /remove:d $env:USERNAME | Out-Null
+  & icacls $seedPath /grant "${env:USERNAME}:W" | Out-Null
   $origBytes = [System.IO.File]::ReadAllBytes($seedPath)
   $tamperBytes = [byte[]]$origBytes.Clone()
   $tamperBytes[0] = $tamperBytes[0] -bxor 0x20

@@ -75,4 +75,4 @@ jobs:
         run: |
           # Council 234: never print raw evidence to the public log.
           $f = "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-result.json"
-          if (Test-Path $f) { Write-Host "result json exists, size=$((Get-Item $f).Length) (contents withheld)" } else { Write-Host "no result json produced" }
+          if (Test-Path $f) { Write-Host "result json exists, size=$((Get-Item $f).Length) (contents withheld)"; $diag = python tools/authenticity-t1t5/check_windows_probe.py $f --expect-commit "$env:GITHUB_SHA" --manifest tools/authenticity-t1t5/manifest.json --cards tools/authenticity-t1t5/cells.json --receipt "$env:RUNNER_TEMP\t1t5-windows-evidence\windows-probe-receipt.json" --atlas tools/authenticity-t1t5/privilege-atlas.json 2>&1 | Select-Object -First 3; Write-Host "::error::windows-probe checker: $diag" } else { Write-Host "::error::no result json produced" }
