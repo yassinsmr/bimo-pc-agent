@@ -54,7 +54,7 @@
    "what": "decision explained as simple title/cause/fix-button data; island rendering unproven; production caller wired cycle 436 (agent main loop, demo smoke supervisor_silent named refusal; real FileChanged producer = Windows hooks arrival)"
   },
   {
-   "caller": "none: contract/test only, transport authentication arrival",
+   "caller": "production: apps/bimo-agent/src/main.rs::intake_envelope_json (cycle 438 LinkEnvelope in agent loop; heartbeat producer demo-only, transport authentication arrival; execution disabled, enqueue only)",
    "class": "intake",
    "from": "secure-link",
    "id": "secure-link->hand",
@@ -64,7 +64,7 @@
     "name": "link_envelope_classified_expiry_dedup"
    },
    "to": "hand",
-   "what": "classified envelope intake: class+dedup recomputed locally, expiry/nonce/ttl checked, silent link refused named, enqueued via production Queue::append; transport authentication unproven (arrival)"
+   "what": "classified envelope intake: class+dedup recomputed locally, expiry/nonce/ttl checked, silent link refused named, enqueued via production Queue::append; transport authentication unproven (arrival) Production caller wired cycle 438 in agent loop; no heartbeat = secure_link_silent named refusal, journaled link.intake, visible Alert."
   },
   {
    "caller": "production: apps/bimo-agent/src/main.rs::SummaryGate (EyeProducer per bus event)",

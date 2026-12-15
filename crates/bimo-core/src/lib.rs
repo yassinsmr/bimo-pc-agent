@@ -26,6 +26,18 @@ pub enum Event {
     AgentSpeaking { speaking: bool },
     /// A toast/alert worth popping the island open.
     Alert { text: String },
+    /// Secure-link transport proved liveness (cycle 438). The
+    /// producer is the link transport (arrival); until then only
+    /// the demo producer sends it, labelled as such. Heartbeat
+    /// alone grants nothing: envelopes still pass full intake.
+    LinkHeartbeat,
+    /// One raw secure-link envelope (JSON) delivered to the Hand
+    /// intake in the agent loop (cycle 438, secure-link->hand
+    /// production caller). Raw bytes stay unparsed until intake:
+    /// classification/expiry/dedup are recomputed there, never
+    /// trusted from the wire. Execution stays disabled; a valid
+    /// envelope only enqueues.
+    LinkEnvelope { raw_json: String },
     /// Graceful shutdown (Yassin can stop the agent any time).
     Shutdown,
 }
@@ -170,6 +182,8 @@ impl EyeProducer {
             Event::AgentSpeaking { speaking: true } => "agent.speaking",
             Event::AgentSpeaking { speaking: false } => "agent.silent",
             Event::Alert { .. } => "eye.warning",
+            Event::LinkHeartbeat => "link.heartbeat",
+            Event::LinkEnvelope { .. } => "link.envelope",
             Event::Shutdown => "agent.stop",
         }
     }

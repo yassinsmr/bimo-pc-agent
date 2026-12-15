@@ -37,6 +37,11 @@ fn main() {
                 Event::AgentSpeaking { speaking: false },
                 // Exercises the guardian-chain production caller.
                 Event::FileChanged { path: "Cargo.toml".into() },
+                // Exercises the secure-link intake caller (cycle
+                // 438): heartbeat, then a malformed envelope that
+                // intake must refuse by name, queueing nothing.
+                Event::LinkHeartbeat,
+                Event::LinkEnvelope { raw_json: "{}".into() },
                 Event::Shutdown,
             ];
             for ev in seq {
@@ -98,6 +103,18 @@ fn main() {
     // clear can never overwrite a newer refusal on the island.
     // Display only; glass rendering stays unproven (Council 128).
     let mut surface_gate = bimo_island::SurfaceGate::new();
+    // Secure-link -> Hand production caller (cycle 438, integration
+    // law): LinkEnvelope bus events run the full Hand intake in
+    // this loop (classification/expiry/dedup recomputed, execution
+    // DISABLED — a valid envelope only enqueues, approval-gated
+    // kinds still need approval). Link liveness comes only from
+    // LinkHeartbeat events (transport producer = arrival; demo
+    // producer until then, labelled): no heartbeat ever seen
+    // means intake refuses secure_link_silent, never stale trust.
+    // Every outcome is journaled; a refusal is presented as an
+    // Alert the generic present cannot overwrite (council 284
+    // condition 2, visible intake refusal).
+    let mut link_last_seen: Option<u64> = None;
 
     let chain_data_dir = data_dir.clone();
     run(bus.rx, move |state, ev| {
@@ -113,6 +130,49 @@ fn main() {
             }
         }
         let mut surface_presented = false;
+        if matches!(ev, Event::LinkHeartbeat) {
+            link_last_seen = Some(now_secs);
+            if log {
+                let _ = writeln!(std::io::stderr(), "[link] heartbeat");
+            }
+        }
+        if let Event::LinkEnvelope { raw_json } = ev {
+            let outcome = bimo_hand::link::intake_envelope_json(
+                &chain_data_dir,
+                raw_json.as_bytes(),
+                link_last_seen.unwrap_or(0),
+                now_secs,
+            );
+            let (name, detail) = match &outcome {
+                Ok(bimo_hand::link::IntakeOutcome::Enqueued { id, class }) => (
+                    "enqueued_execution_disabled",
+                    format!("id={id} class={class}"),
+                ),
+                Ok(bimo_hand::link::IntakeOutcome::Duplicate { id }) => {
+                    ("duplicate", format!("id={id}"))
+                }
+                Ok(bimo_hand::link::IntakeOutcome::Refused { reason, .. }) => {
+                    ("refused", reason.clone())
+                }
+                Err(e) => ("refused", format!("intake_error:{e}")),
+            };
+            bimo_hand::append_log_line(
+                &chain_data_dir,
+                "hand.log.jsonl",
+                &serde_json::json!({"ts": now_secs,
+                    "event": "link.intake",
+                    "outcome": name, "detail": detail}),
+            );
+            if log {
+                let _ = writeln!(std::io::stderr(), "[link] intake {name} {detail}");
+            }
+            if name == "refused" {
+                // Visible refusal (council 284-2): Alert surface,
+                // generic present must not overwrite it.
+                bimo_island::present(bimo_core::IslandState::Alert, ev);
+                surface_presented = true;
+            }
+        }
         if let Event::FileChanged { path } = ev {
             chain_seq += 1;
             let trace_id = format!("chain-{}-{}", boot_epoch, chain_seq);
