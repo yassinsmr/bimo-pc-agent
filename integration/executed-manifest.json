@@ -1,7 +1,7 @@
 {
   "claim_ceiling": "exact set of tests the Integration Register job must execute on the exact head, by full module path; equality proves nothing ran extra, missing, duplicated or renamed in that job log - not device authenticity, not arrival",
   "consumer": "councils re-presenting integration closure; arrival package regeneration on the Legion",
-  "floor": 9,
+  "floor": 12,
   "executed_tests": [
     {
       "name": "arrival_adoption_mutants_rejected",
@@ -33,6 +33,18 @@
     },
     {
       "name": "chain::tests::chain_stale_verdict_blocks_action",
+      "kind": "cargo"
+    },
+    {
+      "name": "link::tests::link_cut_silent_named",
+      "kind": "cargo"
+    },
+    {
+      "name": "link::tests::link_envelope_classified_expiry_dedup",
+      "kind": "cargo"
+    },
+    {
+      "name": "link::tests::link_refusals_named_and_nothing_queued",
       "kind": "cargo"
     },
     {
