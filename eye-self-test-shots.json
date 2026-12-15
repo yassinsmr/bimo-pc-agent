@@ -47,7 +47,7 @@
       "status": "pass"
     },
     {
-      "detail": "227 lines verified",
+      "detail": "240 lines verified",
       "name": "hash chain valid",
       "status": "pass"
     },
@@ -82,7 +82,7 @@
       "status": "pass"
     },
     {
-      "detail": "227 events checked",
+      "detail": "240 events checked",
       "name": "every log line carries schema 1",
       "status": "pass"
     },
@@ -147,20 +147,18 @@
       "status": "skip"
     }
   ],
-  "crypto": "plain",
-  "events_total": 227,
+  "crypto": "dpapi",
+  "events_total": 240,
   "honest_limits": [
     "runner numbers do not prove device performance (flawhunt 11-z)",
     "no real fullscreen game on the runner; game capture is decided on the Legion (second gate)",
     "Defender realtime was off on the runner in the spike; no Defender check runs here"
   ],
-  "notes": [
-    "crypto is plain: explicit opt-in BIMO_EYE_PLAINTEXT_OK=1 recorded in the log (council condition 2); DPAPI stays an arrival-day item"
-  ],
+  "notes": [],
   "resources": {
-    "cpu_seconds": 0.296875,
-    "elapsed_seconds": 67.1849714,
-    "rss_kb": 22864
+    "cpu_seconds": 0.25,
+    "elapsed_seconds": 67.3051341,
+    "rss_kb": 22960
   },
   "verdict": "pass"
 }
