@@ -1,120 +1,120 @@
 {
-  "verdict": "pass",
-  "runner_note": "runner measurements do not prove device performance",
-  "measurements": {
-    "live_agents_after_hblock": [],
-    "live_agents_after_S4": [
-      {
-        "pid": 1640,
-        "scenario": "S4"
-      }
-    ],
-    "live_agents_after_S2": [],
-    "live_agents_after_S8": [],
-    "session_launch_works": false,
-    "live_agents_after_S3": [],
-    "note": "detect latency is bounded by silence_secs (6s in CI) + poll (1s); the production 90s silence is the same code path",
-    "live_agents_after_S7": [],
-    "live_agents_after_S1": [],
-    "watchdog_idle_cpu_pct": 0.07,
-    "stray_dummies_killed_before_s6": [
-      1640
-    ],
-    "live_agents_after_mutex": [],
-    "watchdog_restart_latency_ms": 10613,
-    "watchdog_idle_ram_mb": 5.9,
-    "live_agents_after_S6": [],
-    "live_agents_after_S5": [
-      {
-        "pid": 1640,
-        "scenario": "S5"
-      }
-    ]
-  },
+  "schema": 1,
   "scenarios": {
-    "session_spike": {
-      "pass": true,
-      "fallback_needed": true,
-      "launched": false,
-      "token_acquired": false,
-      "note": "token acquisition failed in this session; autostart fallback applies",
-      "active_session": 2
-    },
-    "S8_snapshot_unknown_alert": {
-      "restart_attempts": 0,
-      "pass": true,
-      "alert_files": 5,
-      "alert_logged": true
-    },
-    "hb_lock_spike": {
-      "pass": true,
-      "recommendation": "complement",
-      "alive_probe": "held",
-      "verdict": "viable",
-      "stale_probe": "free",
-      "dead_probe": "free"
-    },
-    "S7_second_opinion": {
-      "second_opinion_used": true,
-      "restart_ok": true,
-      "pid_check_failed_unknown_seen": true,
-      "relaunched_pid": 9820,
-      "failed_pid": 4,
-      "pass": true,
-      "restart_attempts": 1,
-      "reason_literal": true
-    },
-    "S5_corrupt_heartbeat": {
-      "exit_code": 0,
+    "S6_idle": {
+      "idle_ram_mb": 5.9,
+      "idle_cpu_pct": 0.08,
       "pass": true
     },
-    "S3_intended_stop": {
-      "stopped_flag": true,
+    "S4_canary": {
+      "stale_blocks": true,
+      "missing_blocks": true,
+      "token_ok": true,
+      "fresh_ok": true,
+      "mismatch_blocks": true,
+      "pass": true
+    },
+    "S5_corrupt_heartbeat": {
       "pass": true,
-      "no_restart_after_flag": true,
-      "restart_attempts": 1,
-      "attempts_after_flag": 0
+      "exit_code": 0
     },
     "S1_restart": {
-      "restart_latency_ms": 10613,
+      "restart_latency_ms": 9636,
       "pass": true,
       "relaunched": true
     },
     "S2_cap": {
-      "cap_hit": true,
+      "launch_failed": 0,
       "stop_requested": 0,
+      "cap_hit": true,
+      "exit_file_exists": true,
       "alerts": 1,
-      "restart_attempts": 3,
+      "pass": true,
+      "bundle_le_64kb": true,
       "waiting_reasons": [
         "exit_file_stale_beat_fresh"
       ],
-      "pass": true,
-      "dummy_processes_alive": 0,
-      "exit_file_exists": true,
-      "bundle_le_64kb": true,
-      "launch_failed": 0,
-      "kill_failed": 0
+      "kill_failed": 0,
+      "restart_attempts": 3,
+      "dummy_processes_alive": 0
     },
-    "S6_idle": {
+    "hb_lock_spike": {
+      "alive_probe": "held",
+      "recommendation": "complement",
+      "stale_probe": "free",
+      "verdict": "viable",
+      "dead_probe": "free",
+      "pass": true
+    },
+    "S8_snapshot_unknown_alert": {
+      "alert_logged": true,
+      "restart_attempts": 0,
       "pass": true,
-      "idle_cpu_pct": 0.07,
-      "idle_ram_mb": 5.9
+      "alert_files": 5
     },
     "agent_singleton_mutex": {
       "second_exit_code": 3,
-      "pass": true,
-      "heartbeat_pid_unchanged": true,
       "no_exit_file": true,
-      "first_still_alive": true
-    },
-    "S4_canary": {
+      "first_still_alive": true,
       "pass": true,
-      "fresh_ok": true,
-      "mismatch_blocks": true,
-      "token_ok": true,
-      "stale_blocks": true,
-      "missing_blocks": true
+      "heartbeat_pid_unchanged": true
+    },
+    "session_spike": {
+      "launched": false,
+      "note": "token acquisition failed in this session; autostart fallback applies",
+      "active_session": 2,
+      "fallback_needed": true,
+      "token_acquired": false,
+      "pass": true
+    },
+    "S7_second_opinion": {
+      "failed_pid": 4,
+      "restart_attempts": 1,
+      "restart_ok": true,
+      "second_opinion_used": true,
+      "pid_check_failed_unknown_seen": true,
+      "pass": true,
+      "relaunched_pid": 2148,
+      "reason_literal": true
+    },
+    "S3_intended_stop": {
+      "no_restart_after_flag": true,
+      "restart_attempts": 1,
+      "attempts_after_flag": 0,
+      "pass": true,
+      "stopped_flag": true
     }
   },
-  "schema": 1
+  "measurements": {
+    "session_launch_works": false,
+    "watchdog_idle_cpu_pct": 0.08,
+    "live_agents_after_hblock": [],
+    "live_agents_after_mutex": [],
+    "live_agents_after_S4": [
+      {
+        "scenario": "S4",
+        "pid": 1804
+      }
+    ],
+    "live_agents_after_S6": [],
+    "live_agents_after_S1": [],
+    "watchdog_idle_ram_mb": 5.9,
+    "note": "detect latency is bounded by silence_secs (6s in CI) + poll (1s); the production 90s silence is the same code path",
+    "live_agents_after_S8": [],
+    "live_agents_after_S2": [],
+    "live_agents_after_S7": [],
+    "live_agents_after_S5": [
+      {
+        "scenario": "S5",
+        "pid": 1804
+      }
+    ],
+    "watchdog_restart_latency_ms": 9636,
+    "live_agents_after_S3": [],
+    "stray_dummies_killed_before_s6": [
+      1804
+    ]
+  },
+  "runner_note": "runner measurements do not prove device performance",
+  "verdict": "pass"
 }
