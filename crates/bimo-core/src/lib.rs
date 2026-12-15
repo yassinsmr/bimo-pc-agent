@@ -111,7 +111,9 @@ pub struct EyeSummary {
     pub produced_at_secs: u64,
     pub events_total: u64,
     pub warnings: u64,
-    pub gaps: u64,
+    /// None = gap signal unknown (council 276: never a lying 0);
+    /// Some(n) = measured by a real gap source (eye log.gap).
+    pub gaps: Option<u64>,
     pub last_event_type: String,
 }
 impl EyeSummary {
@@ -123,7 +125,7 @@ impl EyeSummary {
         Ok(())
     }
     pub fn island_state(&self) -> IslandState {
-        if self.warnings > 0 || self.gaps > 0 { IslandState::Alert } else { IslandState::Resting }
+        if self.warnings > 0 || self.gaps.map_or(false, |g| g > 0) { IslandState::Alert } else { IslandState::Resting }
     }
 }
 
@@ -192,7 +194,7 @@ impl EyeProducer {
             produced_at_secs: now_secs,
             events_total: self.window.len() as u64,
             warnings: self.window.iter().filter(|w| **w).count() as u64,
-            gaps: 0,
+            gaps: None, // bus has no gap signal: unknown, not zero (276)
             last_event_type: self.last_event_type.to_string(),
         }
     }
@@ -209,6 +211,27 @@ impl EyeProducer {
 /// A missing file is a first boot (epoch 1); a present but
 /// unparsable file is corruption, not a first boot.
 pub fn mint_boot_epoch(counter_path: &std::path::Path) -> u64 {
+    // Exclusive mint lock (council 276): two agents sharing one
+    // counter must never hand out the same epoch. A lock that
+    // cannot be taken (stale or contended) fails closed to 0.
+    let lock_path = counter_path.with_extension("lock");
+    let mut lock = None;
+    for _ in 0..100 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+            Ok(f) => { lock = Some(f); break; }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(_) => return 0,
+        }
+    }
+    let _lock = match lock { Some(f) => f, None => return 0 };
+    let minted = mint_boot_epoch_locked(counter_path);
+    let _ = std::fs::remove_file(&lock_path);
+    minted
+}
+
+fn mint_boot_epoch_locked(counter_path: &std::path::Path) -> u64 {
     let current: u64 = match std::fs::read_to_string(counter_path) {
         Ok(text) => match text.trim().parse() {
             Ok(n) => n,
@@ -221,9 +244,24 @@ pub fn mint_boot_epoch(counter_path: &std::path::Path) -> u64 {
         Some(n) if n > 0 => n,
         _ => return 0,
     };
-    let tmp = counter_path.with_extension("tmp");
-    let write = std::fs::write(&tmp, format!("{next}\n"))
-        .and_then(|()| std::fs::rename(&tmp, counter_path));
+    let tmp = counter_path.with_extension(format!("tmp{}", std::process::id()));
+    // fsync before rename (council 276): a crash must not resurrect
+    // the old counter and reissue this epoch.
+    let write = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        write!(f, "{next}\n")?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, counter_path)?;
+        #[cfg(unix)]
+        if let Some(dir) = counter_path.parent() {
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
+        }
+        Ok(())
+    })();
     match write {
         Ok(()) => next,
         Err(_) => {
@@ -307,6 +345,7 @@ mod tests {
         let s1 = p.observe(&Event::Alert { text: "x".into() }, 1_000);
         assert_eq!((s1.boot_epoch, s1.seq, s1.events_total, s1.warnings), (7, 1, 1, 1));
         assert_eq!(s1.last_event_type, "eye.warning");
+        assert_eq!(s1.gaps, None); // unknown, never a lying zero (276)
         assert_eq!(s1.island_state(), IslandState::Alert);
         let s2 = p.observe(&Event::ScanResult { path: "p".into(), clean: false }, 1_001);
         assert_eq!((s2.seq, s2.warnings, s2.last_event_type.as_str()), (2, 2, "guard.scan_dirty"));
@@ -338,6 +377,15 @@ mod tests {
         // Overflow refuses instead of wrapping to a reused epoch.
         std::fs::write(&counter, u64::MAX.to_string()).unwrap();
         assert_eq!(mint_boot_epoch(&counter), 0);
+        // Concurrent mints never duplicate an epoch (276).
+        std::fs::write(&counter, "10").unwrap();
+        let handles: Vec<_> = (0..8).map(|_| {
+            let c = counter.clone();
+            std::thread::spawn(move || mint_boot_epoch(&c))
+        }).collect();
+        let mut minted: Vec<u64> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        minted.sort_unstable();
+        assert_eq!(minted, vec![11, 12, 13, 14, 15, 16, 17, 18]);
         // Unwritable location refuses.
         assert_eq!(mint_boot_epoch(&dir.join("missing").join("boot-epoch")), 0);
         let _ = std::fs::remove_dir_all(&dir);

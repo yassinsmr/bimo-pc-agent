@@ -539,6 +539,6 @@ pub fn summarize_window(events: &[EyeEvent], window: usize, boot_epoch: u64, seq
     let events = &events[events.len().saturating_sub(window)..];
     let warnings = events.iter().filter(|e| matches!(e, EyeEvent::Warning{..}|EyeEvent::HookRecoveryFailed{..}|EyeEvent::ShotFailed{..})).count() as u64;
     let gaps = events.iter().filter(|e| matches!(e, EyeEvent::LogGap{..})).count() as u64;
-    bimo_core::EyeSummary { boot_epoch, seq, produced_at_secs, events_total: events.len() as u64, warnings, gaps,
+    bimo_core::EyeSummary { boot_epoch, seq, produced_at_secs, events_total: events.len() as u64, warnings, gaps: Some(gaps),
         last_event_type: events.last().map(|e| e.type_str().to_string()).unwrap_or_else(|| "none".into()) }
 }
