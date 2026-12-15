@@ -1,0 +1,284 @@
+//! Secure-link ingress (integration law, Supreme Council 236): the
+//! classified-command envelope the link delivers to the Hand, and the
+//! Hand-side intake that validates it before it may enter the queue.
+//!
+//! Honest scope: this proves the envelope contract between the link
+//! and the Hand — classification recomputed locally (never trusted
+//! from the envelope), expiry, dedup key recomputed (never trusted),
+//! nonce shape, and a silent link named as a neighbour. It does NOT
+//! prove transport authentication (Tailscale identity / signing):
+//! that stays unproven until the arrival device exists, and nothing
+//! here claims it. Execution stays DISABLED; intake only enqueues
+//! through the production queue entrance (`Queue::append`).
+
+use crate::queue::{dedup_key_for, Command, EnqueueOutcome, Queue};
+use crate::update::update_dedup_key;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+
+/// A link heartbeat older than this means the neighbour is silent:
+/// envelopes are refused by name, never queued on stale trust.
+pub const LINK_FRESH_SECS: u64 = 120;
+/// Clock-skew allowance for `issued_ts` from the sender.
+pub const ISSUED_SKEW_SECS: u64 = 60;
+/// TTL bounds for a link command (total lifetime, queue semantics).
+pub const MAX_TTL_SECS: u64 = 24 * 3600;
+
+/// The envelope as delivered by the secure link. Every field that can
+/// be recomputed on this side (`class`, `dedup_key`) is recomputed;
+/// a mismatch is a named refusal, not a silent correction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkEnvelope {
+    pub id: String,
+    pub kind: String,
+    pub args: Value,
+    pub ttl_secs: u64,
+    pub issued_ts: u64,
+    pub nonce: String,
+    pub dedup_key: String,
+    /// Claimed class; must equal [`classify_kind`] or intake refuses.
+    pub class: String,
+    pub revert_plan: Value,
+}
+
+/// Local classification of a command kind. `None` = unknown kind:
+/// refused at intake, never queued. Test-only kinds
+/// (`probe-grandchild`) are deliberately absent.
+pub fn classify_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        "download" | "transfer" => Some("reversible"),
+        "organize" | "install" | "update" => Some("approval_gated"),
+        "hand.stop" => Some("control"),
+        _ => None,
+    }
+}
+
+fn expected_dedup_key(env: &LinkEnvelope) -> Option<String> {
+    if env.kind == "update" {
+        let package = env.args.get("package")?.as_str()?;
+        let frozen = env.args.get("frozen_version")?.as_str()?;
+        Some(update_dedup_key(package, frozen))
+    } else {
+        Some(dedup_key_for(&env.kind, &env.args))
+    }
+}
+
+/// Outcome of one intake attempt. Refusals name the neighbour/cause;
+/// nothing is queued on a refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IntakeOutcome {
+    Enqueued { id: String, class: String },
+    Duplicate { id: String },
+    Refused { reason: String, named_neighbour: Option<String> },
+}
+
+fn refused(reason: &str, neighbour: Option<&str>) -> IntakeOutcome {
+    IntakeOutcome::Refused {
+        reason: reason.to_string(),
+        named_neighbour: neighbour.map(|s| s.to_string()),
+    }
+}
+
+/// Validate one envelope from the link and, only if every check
+/// passes, enqueue it through the production queue. `link_last_seen`
+/// is when the link last proved liveness; `now` is injected so
+/// freshness/expiry are testable. Pure validation failures never
+/// touch the queue file.
+pub fn intake_envelope(
+    data_dir: &Path,
+    env: &LinkEnvelope,
+    link_last_seen: u64,
+    now: u64,
+) -> Result<IntakeOutcome, String> {
+    // Cut neighbour first: a silent link's envelopes are not queued
+    // on stale trust, and the silence is named.
+    if now.saturating_sub(link_last_seen) > LINK_FRESH_SECS {
+        return Ok(refused("secure_link_silent", Some("secure-link")));
+    }
+    if env.id.is_empty() || env.id.len() > 128 {
+        return Ok(refused("bad_id", Some("secure-link")));
+    }
+    let class = match classify_kind(&env.kind) {
+        Some(c) => c,
+        None => return Ok(refused("unknown_kind", Some("secure-link"))),
+    };
+    // Meaning, not arrival: the claimed class must match the locally
+    // recomputed one (a relabelled approval-gated command refuses).
+    if env.class != class {
+        return Ok(refused("class_mismatch", Some("secure-link")));
+    }
+    if env.ttl_secs == 0 || env.ttl_secs > MAX_TTL_SECS {
+        return Ok(refused("bad_ttl", Some("secure-link")));
+    }
+    if env.issued_ts > now.saturating_add(ISSUED_SKEW_SECS) {
+        return Ok(refused("issued_in_future", Some("secure-link")));
+    }
+    if now > env.issued_ts.saturating_add(env.ttl_secs) {
+        return Ok(refused("expired_before_acceptance", Some("secure-link")));
+    }
+    if env.nonce.len() != 32 || !env.nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(refused("bad_nonce", Some("secure-link")));
+    }
+    // Dedup key is recomputed, never trusted: a forged key that
+    // would dodge the replay window refuses by name.
+    match expected_dedup_key(env) {
+        Some(expected) if expected == env.dedup_key => {}
+        _ => return Ok(refused("dedup_key_mismatch", Some("secure-link"))),
+    }
+
+    let mut cmd = Command {
+        id: env.id.clone(),
+        kind: env.kind.clone(),
+        args: env.args.clone(),
+        ttl_secs: env.ttl_secs,
+        dedup_key: env.dedup_key.clone(),
+        nonce: env.nonce.clone(),
+        issued_ts: env.issued_ts,
+        state: "queued".to_string(),
+        revert_plan: env.revert_plan.clone(),
+        needs_approval: class == "approval_gated",
+        approved: false,
+        reason: None,
+        hash: None,
+    };
+    let mut queue = Queue::open(data_dir)?;
+    match queue.append(&mut cmd)? {
+        EnqueueOutcome::Enqueued => Ok(IntakeOutcome::Enqueued {
+            id: env.id.clone(),
+            class: class.to_string(),
+        }),
+        EnqueueOutcome::Duplicate => Ok(IntakeOutcome::Duplicate { id: env.id.clone() }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::new_nonce;
+    use crate::test_env::PlaintextEnvGuard;
+    use crate::utc_now_secs;
+    use serde_json::json;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "bimo-link-{}-{}-{}",
+            tag,
+            std::process::id(),
+            utc_now_secs()
+        ));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn envelope(kind: &str, args: Value, now: u64) -> LinkEnvelope {
+        LinkEnvelope {
+            id: format!("cmd-{}", kind),
+            kind: kind.to_string(),
+            dedup_key: dedup_key_for(kind, &args),
+            args,
+            ttl_secs: 3600,
+            issued_ts: now,
+            nonce: new_nonce(),
+            class: classify_kind(kind).unwrap_or("reversible").to_string(),
+            revert_plan: json!({}),
+        }
+    }
+
+    #[test]
+    // proves: secure-link->hand
+    fn link_envelope_classified_expiry_dedup() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("ok");
+        let now = utc_now_secs();
+        let env = envelope("download", json!({"url": "https://example.invalid/x"}), now);
+        let out = intake_envelope(&d, &env, now, now).unwrap();
+        assert_eq!(
+            out,
+            IntakeOutcome::Enqueued { id: "cmd-download".into(), class: "reversible".into() }
+        );
+        // The command really entered through the production queue.
+        let q = Queue::open(&d).unwrap();
+        let cmds = q.read_all().unwrap();
+        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds[0].state, "queued");
+        assert!(!cmds[0].needs_approval);
+        // Replay of the same envelope: duplicate, never re-queued.
+        let again = intake_envelope(&d, &env, now, now).unwrap();
+        assert_eq!(again, IntakeOutcome::Duplicate { id: "cmd-download".into() });
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 1);
+        // Approval-gated kind arrives marked needs_approval, unapproved.
+        let org = envelope("organize", json!({"moves": []}), now);
+        let out = intake_envelope(&d, &org, now, now).unwrap();
+        assert!(matches!(out, IntakeOutcome::Enqueued { ref class, .. } if class == "approval_gated"));
+        let cmds = Queue::open(&d).unwrap().read_all().unwrap();
+        let org_cmd = cmds.iter().find(|c| c.kind == "organize").unwrap();
+        assert!(org_cmd.needs_approval && !org_cmd.approved);
+    }
+
+    #[test]
+    fn link_cut_silent_named() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("cut");
+        let now = utc_now_secs();
+        let env = envelope("download", json!({}), now);
+        let out = intake_envelope(&d, &env, now - LINK_FRESH_SECS - 1, now).unwrap();
+        assert_eq!(
+            out,
+            IntakeOutcome::Refused {
+                reason: "secure_link_silent".into(),
+                named_neighbour: Some("secure-link".into()),
+            }
+        );
+        // Nothing queued on stale trust.
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn link_refusals_named_and_nothing_queued() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("refuse");
+        let now = utc_now_secs();
+        // Expired before acceptance.
+        let mut env = envelope("download", json!({}), now - 7200);
+        assert!(matches!(
+            intake_envelope(&d, &env, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "expired_before_acceptance"
+        ));
+        // Unknown / test-only kind.
+        env = envelope("probe-grandchild", json!({}), now);
+        assert!(matches!(
+            intake_envelope(&d, &env, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "unknown_kind"
+        ));
+        // Relabelled class: approval-gated kind claiming reversible.
+        env = envelope("install", json!({"msi": "x.msi"}), now);
+        env.class = "reversible".into();
+        assert!(matches!(
+            intake_envelope(&d, &env, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "class_mismatch"
+        ));
+        // Forged dedup key (replay-window dodge).
+        env = envelope("download", json!({"url": "y"}), now);
+        env.dedup_key = "v1:download:forged".into();
+        assert!(matches!(
+            intake_envelope(&d, &env, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "dedup_key_mismatch"
+        ));
+        // Update with the design-form dedup key is accepted as gated.
+        let args = json!({"package": "Pkg", "frozen_version": "1.2.3"});
+        let mut upd = envelope("update", args, now);
+        upd.dedup_key = update_dedup_key("Pkg", "1.2.3");
+        assert!(matches!(
+            intake_envelope(&d, &upd, now, now).unwrap(),
+            IntakeOutcome::Enqueued { ref class, .. } if class == "approval_gated"
+        ));
+        // Only the valid update ever queued.
+        let cmds = Queue::open(&d).unwrap().read_all().unwrap();
+        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds[0].kind, "update");
+    }
+}

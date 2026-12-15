@@ -6,6 +6,7 @@
   "guardian->hand",
   "guardian->supervisor",
   "hand->eye",
+  "secure-link->hand",
   "supervisor->hand"
  ]
 }

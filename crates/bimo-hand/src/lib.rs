@@ -17,6 +17,7 @@ pub mod crypto;
 pub mod enable;
 pub mod executor;
 pub mod guardian;
+pub mod link;
 pub mod organize;
 pub mod queue;
 pub mod revert;

@@ -48,10 +48,13 @@
   {
    "from": "secure-link",
    "id": "secure-link->hand",
-   "status": "unproven",
-   "test": null,
+   "status": "proven",
+   "test": {
+    "file": "crates/bimo-hand/src/link.rs",
+    "name": "link_envelope_classified_expiry_dedup"
+   },
    "to": "hand",
-   "what": "classified command with expiry and dedup key"
+   "what": "classified envelope intake: class+dedup recomputed locally, expiry/nonce/ttl checked, silent link refused named, enqueued via production Queue::append; transport authentication unproven (arrival)"
   },
   {
    "from": "eye",
@@ -186,11 +189,12 @@
     "BIMO commands"
    ],
    "exposes": [
-    "decision only: Tailscale primary, NetBird dry-tested"
+    "decision only: Tailscale primary, NetBird dry-tested",
+    "LinkEnvelope + intake_envelope (hand-side contract)"
    ],
    "name": "secure-link",
    "produces": [
-    "signed commands (planned route)"
+    "classified command envelopes (contract proven; transport/auth unproven until arrival)"
    ],
    "status": "semi-orphan"
   },
