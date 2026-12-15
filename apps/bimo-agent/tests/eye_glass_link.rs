@@ -78,4 +78,19 @@ mod eye_glass {
             silent: 1, from_future: 1, stale: 1, replayed: 1,
             epoch_unknown: 1, stale_epoch: 1 });
     }
+
+    #[test]
+    fn eye_summary_epoch_poisoning_and_gate_restart_window() {
+        // Council 274: poisoning is named behaviour, not hidden.
+        let ev = vec![EyeEvent::Heartbeat];
+        let mut gate = bimo_island::SummaryGate::new();
+        assert!(gate.accept(&bimo_eye::summarize(&ev, u64::MAX, 1, 1_000), 1_000).is_ok());
+        assert_eq!(gate.accept(&bimo_eye::summarize(&ev, 2, 1, 1_010), 1_010).err(),
+            Some("eye_summary_stale_epoch"));
+        // Recovery is a new gate/session (no in-band reset); the
+        // same restart reopens replay of an old summary — declared
+        // volatility window until arrival persistence/rollover.
+        let mut gate2 = bimo_island::SummaryGate::new();
+        assert!(gate2.accept(&bimo_eye::summarize(&ev, 2, 1, 1_010), 1_010).is_ok());
+    }
 }

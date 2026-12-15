@@ -137,6 +137,21 @@ impl SurfaceGate {
 /// summary; stale/silent/future/replayed summaries are refused by
 /// name so the island never shows old calm over a dead eye.
 /// Display only — no authority. Glass rendering unproven (128).
+///
+/// Epoch contract (council 274 now-conditions): the caller mints
+/// boot_epoch — non-zero, strictly increasing across producer
+/// boots, never reused, from a named persisted source; failure to
+/// establish it must send 0 (refused unknown), never a guess.
+/// Any greater epoch is accepted deliberately (missed boots must
+/// not wedge the gate); the trust boundary is therefore the
+/// caller: epoch+seq is ordering, not authenticity. A poisoned
+/// huge epoch locks this gate instance (tested, named); recovery
+/// is a new gate/session, never an in-band reset. Gate state and
+/// counters are volatile in-memory: gate restart reopens a replay
+/// window until a production caller forces epoch rollover or
+/// persists state (arrival). Counter consumer is deferred to the
+/// night-audio delta survivor (council 273); until then counters
+/// are diagnostic-only, claimed as nothing more.
 /// Read-only refusal counters (council 267 M10): knowledge for
 /// the night-audio delta, never authority — nothing reads them to
 /// change gate behaviour. Fields, not a map: unknown names cannot
