@@ -141,6 +141,11 @@ try {
   $seedTamperDetected = ((Get-SeedHash $seedPath) -ne $seedHashBeforeLock)
   [System.IO.File]::WriteAllBytes($seedPath, $origBytes)
   $seedRestoredHash = Get-SeedHash $seedPath
+  # Restore the deny on the file itself: the explicit W grant
+  # above must not survive into the bound-child attempt
+  # (bound-tamper-seed-broken, CI T1-T5 #50).
+  & icacls $seedPath /remove:g $env:USERNAME | Out-Null
+  & icacls $seedPath /deny "${env:USERNAME}:W" | Out-Null
 } catch {}
 $journalAfter = Get-DirHash $journal
 $elevatedRefused = $false
