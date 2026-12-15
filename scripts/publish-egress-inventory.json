@@ -69,7 +69,7 @@
     },
     ".github/workflows/integration-register.yml": {
       "classification": "logs-only",
-      "rationale": "integration register gate + chain unit tests, logs only; no artifact, push or summary sink; no hand fingerprint producer",
+      "rationale": "integration register + production symbol scan of hand bins, logs only; zero sinks enforced by checker (council 252); no hand fingerprint producer run, binaries never uploaded",
       "sinks": {}
     },
     ".github/workflows/netbird-dry-run.yml": {

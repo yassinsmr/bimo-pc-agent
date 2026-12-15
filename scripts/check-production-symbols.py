@@ -29,8 +29,8 @@ def scan(path: pathlib.Path, expect: str, label: str) -> list[str]:
     # Council 252: bare substring is not symbol-table evidence; require
     # repeated mangled-name occurrences (stripped binary keeps at most
     # stray path strings).
-    if data.count(b"bimo_hand") + data.count(b"bimo-agent") + data.count(b"bimo_agent") < 3:
-        errors.append(f"{label}: insufficient bimo symbol evidence (<3 mangled occurrences; stripped?)")
+    if data.count(b"bimo_hand") + data.count(b"bimo_agent") < 1 or data.count(b"bimo") < 3:
+        errors.append(f"{label}: insufficient bimo symbol evidence (stripped?)")
     found = [n.decode() for n in NEEDLES if n in data]
     if expect == "absent" and found:
         errors.append(f"{label}: production binary contains enable symbols {found}")

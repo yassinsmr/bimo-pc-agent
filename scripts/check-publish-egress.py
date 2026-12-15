@@ -70,6 +70,12 @@ HAND_EGRESS_WORKFLOWS = {
     ],
 }
 
+# Council 252: integration builds hand bins for symbol scan, logs only,
+# zero sinks; allowed only while sink-free and evidence-ref-free.
+LOGS_ONLY_HAND_WORKFLOWS = {
+    ".github/workflows/integration-register.yml": ["check-production-symbols.py"],
+}
+
 HAND_PRODUCER_REFS = (
     "bimo-hand",
     "hand-self-test",
@@ -121,7 +127,16 @@ def check_workflows(root: Path, inventory_path: Path) -> list:
         rel = path.relative_to(root).as_posix()
         text = path.read_text(encoding="utf-8", errors="replace")
         seen[rel] = derive_sinks(text)
-        if rel not in HAND_EGRESS_WORKFLOWS:
+        if rel in LOGS_ONLY_HAND_WORKFLOWS:
+            for needle in LOGS_ONLY_HAND_WORKFLOWS[rel]:
+                if needle not in text:
+                    raise EgressError(f"logs-only wiring missing: {rel} no longer contains {needle!r}")
+            if seen[rel]:
+                raise EgressError(f"logs-only workflow gained a sink: {rel} {seen[rel]}")
+            for ref in ("brakes-drill.json", "recycle-spike-results", "redact-element-hashes", ";e="):
+                if ref in text:
+                    raise EgressError(f"logs-only workflow references hand evidence {ref!r}: {rel}")
+        elif rel not in HAND_EGRESS_WORKFLOWS:
             for ref in HAND_PRODUCER_REFS:
                 if ref in text:
                     raise EgressError(
