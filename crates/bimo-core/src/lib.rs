@@ -97,6 +97,33 @@ pub struct NeighbourSurface {
     pub fix_button: String,
 }
 
+/// Fresh eye state summary for the glass island (cycle 425,
+/// eye->glass-island). Knowledge only: counts and the last event
+/// type name, never paths, titles or screen content. Glass
+/// rendering stays unproven (Council 128); this contract proves
+/// fresh-state consumption and named refusal on stale/silent eye.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EyeSummary {
+    pub seq: u64,
+    pub produced_at_secs: u64,
+    pub events_total: u64,
+    pub warnings: u64,
+    pub gaps: u64,
+    pub last_event_type: String,
+}
+impl EyeSummary {
+    pub const MAX_AGE_SECS: u64 = 120;
+    pub fn freshness(&self, now_secs: u64) -> Result<(), &'static str> {
+        if self.seq == 0 { return Err("eye_summary_silent"); }
+        if self.produced_at_secs > now_secs { return Err("eye_summary_from_future"); }
+        if now_secs - self.produced_at_secs > Self::MAX_AGE_SECS { return Err("eye_summary_stale"); }
+        Ok(())
+    }
+    pub fn island_state(&self) -> IslandState {
+        if self.warnings > 0 || self.gaps > 0 { IslandState::Alert } else { IslandState::Resting }
+    }
+}
+
 /// The event bus: producers send, the agent loop blocks on `recv()`.
 pub struct Bus {
     pub tx: Sender<Event>,

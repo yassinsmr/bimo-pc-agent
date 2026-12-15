@@ -524,3 +524,12 @@ mod tests {
         assert!(v.get("title").is_none());
     }
 }
+
+/// Produce the fresh summary the glass island consumes (cycle 425).
+/// Counts only; no path/title/content crosses this link.
+pub fn summarize(events: &[EyeEvent], seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
+    let warnings = events.iter().filter(|e| matches!(e, EyeEvent::Warning{..}|EyeEvent::HookRecoveryFailed{..}|EyeEvent::ShotFailed{..})).count() as u64;
+    let gaps = events.iter().filter(|e| matches!(e, EyeEvent::LogGap{..})).count() as u64;
+    bimo_core::EyeSummary { seq, produced_at_secs, events_total: events.len() as u64, warnings, gaps,
+        last_event_type: events.last().map(|e| e.type_str().to_string()).unwrap_or_else(|| "none".into()) }
+}

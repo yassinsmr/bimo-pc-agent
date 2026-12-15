@@ -16,7 +16,7 @@
 //! On non-Windows hosts this crate compiles to a stub so the core
 //! can be built, tested and measured on BIMO's Linux machine.
 
-use bimo_core::{Event, IslandState, NeighbourSurface};
+use bimo_core::{Event, EyeSummary, IslandState, NeighbourSurface};
 
 /// Liquid Glass recipe, from Apple's HIG principles + the Windows
 /// references (HyperLand v2.6, Oyenza Glass theme, DockSide):
@@ -130,6 +130,22 @@ impl SurfaceGate {
         }
         self.last_seq = surface.seq;
         Some(present_surface(surface))
+    }
+}
+
+/// Eye-summary gate (cycle 425): accepts only a fresh, newer eye
+/// summary; stale/silent/future/replayed summaries are refused by
+/// name so the island never shows old calm over a dead eye.
+/// Display only — no authority. Glass rendering unproven (128).
+#[derive(Debug, Default)]
+pub struct SummaryGate { last_seq: u64 }
+impl SummaryGate {
+    pub fn new() -> Self { SummaryGate { last_seq: 0 } }
+    pub fn accept(&mut self, summary: &EyeSummary, now_secs: u64) -> Result<IslandGeometry, &'static str> {
+        summary.freshness(now_secs)?;
+        if summary.seq <= self.last_seq { return Err("eye_summary_replayed"); }
+        self.last_seq = summary.seq;
+        Ok(IslandGeometry::for_state(summary.island_state()))
     }
 }
 

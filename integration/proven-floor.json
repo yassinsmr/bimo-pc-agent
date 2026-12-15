@@ -2,6 +2,7 @@
  "law": "Council 248: proven set only shrinks by a visible edit to this floor in the same diff.",
  "proven_floor": [
   "authenticity-probes->arrival-package",
+  "eye->glass-island",
   "eye->island",
   "guardian->hand",
   "guardian->supervisor",

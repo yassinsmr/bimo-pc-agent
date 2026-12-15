@@ -14,6 +14,7 @@ bimo-island = { path = "../../crates/bimo-island" }
 
 [dev-dependencies]
 bimo-hand = { path = "../../crates/bimo-hand" }
+bimo-eye = { path = "../../crates/bimo-eye" }
 
 [profile.release]
 opt-level = "z"      # smallest binary, less resident code

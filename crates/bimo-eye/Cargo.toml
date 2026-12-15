@@ -26,6 +26,7 @@ sha2 = "0.10"
 notify = "7"
 notify-debouncer-full = "0.4" # pairs with notify 7 (its own dependency)
 bimo-wintrack = { path = "../bimo-wintrack" }
+bimo-core = { path = "../bimo-core" }
 
 # Shot integration (cycle 28): the capture service lives in its own
 # crate so the eye core stays buildable without it. The `eye-shots`

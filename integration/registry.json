@@ -59,10 +59,13 @@
   {
    "from": "eye",
    "id": "eye->glass-island",
-   "status": "unproven",
-   "test": null,
+   "status": "proven",
+   "test": {
+    "file": "apps/bimo-agent/tests/eye_glass_link.rs",
+    "name": "eye_summary_fresh_consumed_stale_named"
+   },
    "to": "glass-island",
-   "what": "fresh state summary; glass unproven (gate 128)"
+   "what": "contract-proven fresh summary only: eye counts (no paths/content) consumed by island SummaryGate, stale/silent/future/replayed refused named, warnings/gaps=Alert else Resting; glass rendering unproven (gate 128, arrival)"
   },
   {
    "from": "authenticity-probes",
