@@ -26,8 +26,11 @@ def scan(path: pathlib.Path, expect: str, label: str) -> list[str]:
         errors.append(f"{label}: binary suspiciously small ({len(data)} bytes)")
     if not (data[:4] == b"\x7fELF" or data[:2] == b"MZ"):
         errors.append(f"{label}: not an ELF/PE binary (fail closed)")
-    if b"bimo" not in data:
-        errors.append(f"{label}: no bimo symbol/string present; scan would be meaningless (stripped?)")
+    # Council 252: bare substring is not symbol-table evidence; require
+    # repeated mangled-name occurrences (stripped binary keeps at most
+    # stray path strings).
+    if data.count(b"bimo_hand") + data.count(b"bimo-agent") + data.count(b"bimo_agent") < 3:
+        errors.append(f"{label}: insufficient bimo symbol evidence (<3 mangled occurrences; stripped?)")
     found = [n.decode() for n in NEEDLES if n in data]
     if expect == "absent" and found:
         errors.append(f"{label}: production binary contains enable symbols {found}")
@@ -40,8 +43,8 @@ def selftest() -> bool:
     ok = True
     with tempfile.TemporaryDirectory() as td:
         d = pathlib.Path(td)
-        prod = d / "prod"; prod.write_bytes(b"\x7fELF" + b"bimo_hand::supervisor" + b"\0" * 8192)
-        ctl = d / "ctl"; ctl.write_bytes(b"\x7fELF" + b"bimo enable_execution enabled_for_self_test" + b"\0" * 8192)
+        prod = d / "prod"; prod.write_bytes(b"\x7fELF" + b"bimo_hand::a bimo_hand::b bimo_hand::c" + b"\0" * 8192)
+        ctl = d / "ctl"; ctl.write_bytes(b"\x7fELF" + b"bimo_hand::a bimo_hand::b bimo_hand::c enable_execution enabled_for_self_test" + b"\0" * 8192)
         stripped = d / "stripped"; stripped.write_bytes(b"\x7fELF" + b"\0" * 8192)
         cases = [
             (scan(prod, "absent", "prod"), []),

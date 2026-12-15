@@ -144,22 +144,39 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     if cargo_cfg.is_file() and "self-test" in read(cargo_cfg):
         errors.append(".cargo/config.toml: injects self-test cfg (council 250)")
     wf = root / ".github" / "workflows"
-    # Council 251 survivor S1: the positive-control build in the
-    # integration workflow is the ONE allowed explicit self-test feature
-    # line, marker-bound; --all-features (which silently includes
-    # self-test) is allowed only in the three named windows-hand
-    # workflows that build the self-test binary on purpose.
-    all_features_ok = {"windows-hand.yml", "windows-hand-thin-slice-run.yml",
-                       "windows-hand-brakes-drill.yml"}
+    # Council 252 conditions: allowances bound to exact lines/counts.
+    marker = "cargo build --release --locked -p bimo-hand --features self-test --bin bimo-hand-self-test # positive-control-only"
+    all_features_exact = {
+        "windows-hand.yml": 3, "windows-hand-thin-slice-run.yml": 1,
+        "windows-hand-brakes-drill.yml": 2}
+    marker_count = 0
     if wf.is_dir():
-        for y in sorted(wf.glob("*.yml")):
+        for y in sorted(list(wf.glob("*.yml")) + list(wf.glob("*.yaml"))):
+            af_count = 0
             for ln in read(y).splitlines():
+                s = ln.strip()
+                if "RUSTFLAGS" in ln and ("self-test" in ln or "feature" in ln):
+                    errors.append(f"{y.relative_to(root)}: RUSTFLAGS cfg injection (council 252)")
                 if re.search(r"--features[^\n]*self-test|features:\s*self-test", ln):
-                    if not (y.name == "integration-register.yml"
-                            and ln.rstrip().endswith("# positive-control-only")):
-                        errors.append(f"{y.relative_to(root)}: workflow enables self-test (council 250/251)")
-                if "--all-features" in ln and y.name not in all_features_ok:
-                    errors.append(f"{y.relative_to(root)}: workflow --all-features includes self-test (council 251)")
+                    if y.name == "integration-register.yml" and s.endswith(marker):
+                        marker_count += 1
+                    else:
+                        errors.append(f"{y.relative_to(root)}: workflow enables self-test (council 250/252)")
+                if "--all-features" in ln:
+                    af_count += 1
+                    if y.name not in all_features_exact or "--bin bimo-hand-supervisor" in ln:
+                        errors.append(f"{y.relative_to(root)}: workflow --all-features includes self-test (council 251/252)")
+            if y.name in all_features_exact and af_count != all_features_exact[y.name]:
+                errors.append(f"{y.relative_to(root)}: --all-features count {af_count} != bound {all_features_exact[y.name]} (council 252)")
+        if marker_count != 1:
+            errors.append(f"positive-control marker count {marker_count} != 1 (council 252)")
+    # token-free enabling: config/data files must not carry exec_enabled true
+    for base in ("apps", "tools", "crates"):
+        for cfg in sorted((root / base).rglob("*")) if (root / base).is_dir() else []:
+            if cfg.suffix in (".json", ".toml", ".yaml", ".yml") and "target" not in cfg.parts:
+                body = "\n".join(ln for ln in read(cfg).splitlines() if not ln.strip().startswith("#"))
+                if re.search(r'exec_enabled["\']?\s*[:=]\s*true', body):
+                    errors.append(f"{cfg.relative_to(root)}: config enables execution token-free (council 252)")
     return errors
 
 

@@ -201,6 +201,7 @@ impl EnableGate {
     /// Self-test / unit-test constructor only (proof 8.15).
     /// Council 182: cfg/feature-gated so a production library
     /// build cannot mint an enabled gate at all.
+    #[inline(never)] // council 252: positive control symbol must survive release
     #[cfg(any(test, feature = "self-test"))]
     pub fn enabled_for_self_test() -> Self {
         EnableGate {

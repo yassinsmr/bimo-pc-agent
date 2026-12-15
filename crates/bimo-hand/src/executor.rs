@@ -76,6 +76,7 @@ impl HandConfig {
     /// Deliberately enable execution. ONLY the self-test binary calls
     /// this; production enablement requires its own council verdict
     /// (council 162 condition 4).
+    #[inline(never)] // council 252: positive control symbol must survive release
     #[cfg(any(test, feature = "self-test"))]
     pub fn enable_execution(&mut self) {
         self.exec_enabled = true;

@@ -66,15 +66,23 @@ def variants():
                 "      - run: cargo build --features self-test # positive-control-only\n"))
     # 5. feature-graph escapes
     for feat in ["default", "supervisor-bin", "drill-helpers", "prod"]:
-        out.append(("feature-escape", "crates/bimo-hand/Cargo.toml",
-                    f"\n[features]\n{feat} = [\"self-test\"]\n" if feat == "prod"
-                    else None))
+        out.append(("feature-escape", "crates/bimo-hand/Cargo.toml", feat))
     # 6. alias / UFCS / re-export shapes
     for shape in ["use bimo_hand::executor::enable_execution;\n",
                   "fn f(c:&mut HandConfig){ HandConfig::enable_execution(c); }\n",
                   "pub use crate::executor::enable_execution as go;\n",
                   "fn f(){ let _ = EnableGate::enabled_for_self_test(); }\n"]:
         out.append(("alias-ufcs", "crates/bimo-hand/src/caller.rs", "\n" + shape))
+    out.append(("second-marker", ".github/workflows/integration-register.yml",
+                "          cargo build --release --locked -p bimo-hand --features self-test --bin bimo-hand-self-test # positive-control-only\n"))
+    out.append(("yaml-escape", ".github/workflows/evil.yaml",
+                "name: x\non: push\njobs:\n  j:\n    steps:\n      - run: cargo build --features self-test\n"))
+    out.append(("rustflags-escape", ".github/workflows/integration-register.yml",
+                "          RUSTFLAGS='--cfg feature=\"self-test\"' cargo build\n"))
+    out.append(("config-token-free", "crates/bimo-hand/config.json",
+                '{"exec_enabled": true}\n'))
+    out.append(("all-features-extra", ".github/workflows/windows-hand.yml",
+                "        run: cargo build --all-features --bin bimo-hand-supervisor\n"))
     rng.shuffle(out)
     return out
 
@@ -86,20 +94,31 @@ def apply(fake: pathlib.Path, kind: str, rel: str, payload):
         text = p.read_text()
         p.write_text(text.replace("exec_enabled: false",
                                   "exec_enabled: true // exec_enabled: false", 1))
-    elif kind == "feature-escape" and payload is None:
-        feat = rel  # unused; handled by caller via payload marker
-        raise ValueError("feature-escape needs payload")
+    elif kind == "feature-escape":
+        text = p.read_text()
+        if f"{payload} = []" in text:
+            p.write_text(text.replace(f"{payload} = []", f'{payload} = ["self-test"]', 1))
+        elif payload == "default":
+            p.write_text(text.replace("[features]", '[features]\ndefault = ["self-test"]', 1))
+        else:
+            with p.open("a") as fh:
+                fh.write(f'\n[features]\n{payload} = ["self-test"]\n')
     else:
         with p.open("a") as fh:
             fh.write(payload)
 
 
 def main() -> int:
-    muts = []
-    for kind, rel, payload in variants():
-        if kind == "feature-escape" and payload is None:
-            continue  # existing-feature rewrites covered by hand mutants; prod variant kept
-        muts.append((kind, rel, payload))
+    muts = variants()
+    from collections import Counter
+    fam = Counter(k for k, _, _ in muts)
+    FAMILY_FLOORS = {"prod-call": 10, "flag-write": 5, "workflow-escape": 3,
+                     "feature-escape": 4, "alias-ufcs": 3}
+    for k, floor in FAMILY_FLOORS.items():
+        if fam.get(k, 0) < floor:
+            print(f"mutant fuzz: family {k} count {fam.get(k,0)} < floor {floor} (council 252)")
+            return 1
+    print("mutant families:", dict(sorted(fam.items())))
     if len(muts) < FLOOR:
         print(f"mutant fuzz: generated {len(muts)} < floor {FLOOR} (silent shrink, fail)")
         return 1
@@ -120,14 +139,17 @@ def main() -> int:
         for kind, rel, payload in muts:
             p = fake / rel
             if rel not in originals:
-                originals[rel] = p.read_text()
+                originals[rel] = p.read_text() if p.is_file() else None
             apply(fake, kind, rel, payload)
             errs = safety.check(fake)
             if errs:
                 killed += 1
             else:
                 survivors.append((kind, rel, payload))
-            p.write_text(originals[rel])
+            if originals[rel] is None:
+                p.unlink(missing_ok=True)
+            else:
+                p.write_text(originals[rel])
         if safety.check(fake) != []:
             print("mutant fuzz: restored tree not clean")
             return 1
