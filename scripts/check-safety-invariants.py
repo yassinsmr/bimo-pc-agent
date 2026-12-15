@@ -144,10 +144,22 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     if cargo_cfg.is_file() and "self-test" in read(cargo_cfg):
         errors.append(".cargo/config.toml: injects self-test cfg (council 250)")
     wf = root / ".github" / "workflows"
+    # Council 251 survivor S1: the positive-control build in the
+    # integration workflow is the ONE allowed explicit self-test feature
+    # line, marker-bound; --all-features (which silently includes
+    # self-test) is allowed only in the three named windows-hand
+    # workflows that build the self-test binary on purpose.
+    all_features_ok = {"windows-hand.yml", "windows-hand-thin-slice-run.yml",
+                       "windows-hand-brakes-drill.yml"}
     if wf.is_dir():
         for y in sorted(wf.glob("*.yml")):
-            if re.search(r"--features[^\n]*self-test|features:\s*self-test", read(y)):
-                errors.append(f"{y.relative_to(root)}: workflow enables self-test (council 250)")
+            for ln in read(y).splitlines():
+                if re.search(r"--features[^\n]*self-test|features:\s*self-test", ln):
+                    if not (y.name == "integration-register.yml"
+                            and ln.rstrip().endswith("# positive-control-only")):
+                        errors.append(f"{y.relative_to(root)}: workflow enables self-test (council 250/251)")
+                if "--all-features" in ln and y.name not in all_features_ok:
+                    errors.append(f"{y.relative_to(root)}: workflow --all-features includes self-test (council 251)")
     return errors
 
 

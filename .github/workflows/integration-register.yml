@@ -14,6 +14,8 @@ on:
       - "scripts/check-safety-invariants.py"
       - "scripts/check-link-mutants.py"
       - "scripts/check-trust-receipt.py"
+      - "scripts/check-production-symbols.py"
+      - "scripts/check-checker-mutant-fuzz.py"
       - "crates/**"
       - "apps/**"
       - "tools/**"
@@ -37,6 +39,15 @@ jobs:
         run: |
           python3 scripts/check-safety-invariants.py
           python3 scripts/check-safety-invariants.py --selftest
+      - name: Checker mutant fuzz kill rate (Council 251 survivor S2)
+        run: python3 scripts/check-checker-mutant-fuzz.py
+      - name: Production symbol truth (Council 251 survivor S1)
+        run: |
+          python3 scripts/check-production-symbols.py --selftest
+          cargo build --release --locked -p bimo-hand --features supervisor-bin --bin bimo-hand-supervisor
+          cp target/release/bimo-hand-supervisor /tmp/bimo-hand-supervisor.production
+          cargo build --release --locked -p bimo-hand --features self-test --bin bimo-hand-self-test # positive-control-only
+          python3 scripts/check-production-symbols.py --absent supervisor=/tmp/bimo-hand-supervisor.production --present self-test=target/release/bimo-hand-self-test
       - name: Arrival adoption gate
         run: |
           python3 scripts/check-arrival-adoption.py
