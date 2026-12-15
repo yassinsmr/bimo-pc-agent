@@ -17,7 +17,7 @@ import tempfile
 NEEDLES = [b"enable_execution", b"enabled_for_self_test"]
 
 
-def scan(path: pathlib.Path, expect: str, label: str) -> list[str]:
+def scan(path: pathlib.Path, expect: str, label: str, anchor: str = "") -> list[str]:
     errors: list[str] = []
     if not path.is_file():
         return [f"{label}: binary missing: {path} (fail closed)"]
@@ -29,7 +29,9 @@ def scan(path: pathlib.Path, expect: str, label: str) -> list[str]:
     # Council 252: bare substring is not symbol-table evidence; require
     # repeated mangled-name occurrences (stripped binary keeps at most
     # stray path strings).
-    if data.count(b"bimo_hand") + data.count(b"bimo_agent") < 1 or data.count(b"bimo") < 3:
+    anchored = data.count(anchor.encode()) >= 2 if anchor else (
+        data.count(b"bimo_hand") + data.count(b"bimo_agent") >= 1 and data.count(b"bimo") >= 3)
+    if not anchored:
         errors.append(f"{label}: insufficient bimo symbol evidence (stripped?)")
     found = [n.decode() for n in NEEDLES if n in data]
     if expect == "absent" and found:
@@ -53,6 +55,8 @@ def selftest() -> bool:
             (scan(prod, "present", "prod-as-ctl"), None),  # must error
             (scan(stripped, "absent", "stripped"), None),  # must error
             (scan(d / "nope", "absent", "missing"), None),  # must error
+            (scan(prod, "absent", "anchored", "bimo_hand"), []),
+            (scan(prod, "absent", "bad-anchor", "recycle"), None),
         ]
         for got, want in cases:
             good = (got == []) if want == [] else (got != [])
@@ -66,7 +70,18 @@ def main() -> int:
     args = sys.argv[1:]
     if "--selftest" in args:
         return 0 if selftest() else 1
-    # usage: --absent LABEL=PATH [--absent ...] --present LABEL=PATH
+    # usage: --absent LABEL=PATH [--anchor LABEL=STRING] --present LABEL=PATH
+    anchors = {}
+    clean = []
+    i0 = 0
+    while i0 < len(args):
+        if args[i0] == "--anchor" and i0 + 1 < len(args):
+            lab, _, val = args[i0 + 1].partition("=")
+            anchors[lab] = val
+            i0 += 2
+        else:
+            clean.append(args[i0]); i0 += 1
+    args = clean
     errors: list[str] = []
     seen_absent = seen_present = 0
     i = 0
@@ -77,7 +92,7 @@ def main() -> int:
         label, _, p = args[i + 1].partition("=")
         if not label or not p:
             print("usage: --absent LABEL=PATH --present LABEL=PATH"); return 2
-        errs = scan(pathlib.Path(p), kind[2:], label)
+        errs = scan(pathlib.Path(p), kind[2:], label, anchors.get(label, ""))
         errors += errs
         print(f"{label}: expect {kind[2:]} -> {'OK' if not errs else errs}")
         seen_absent += kind == "--absent"
