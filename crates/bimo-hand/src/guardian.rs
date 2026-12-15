@@ -94,6 +94,36 @@ impl Guardian {
         Verdict::Clear
     }
 
+    /// Bounded verdict (council 282 condition): reads at most
+    /// max_bytes+1 from the opened handle, so a file that grows or
+    /// is swapped after a metadata check cannot force an unbounded
+    /// read. Oversize is Unknown("file_too_large"), fail-closed.
+    pub fn verdict_bounded(&self, path: &Path, max_bytes: u64) -> Verdict {
+        use std::io::Read;
+        if !self.is_available() {
+            return Verdict::Unknown("guardian_unavailable".to_string());
+        }
+        let mut f = match fs::File::open(path) {
+            Ok(f) => f,
+            Err(_) => return Verdict::Unknown("file_not_found".to_string()),
+        };
+        match f.metadata() {
+            Ok(m) if m.is_file() => {}
+            _ => return Verdict::Unknown("not_regular_file".to_string()),
+        }
+        let mut bytes = Vec::new();
+        if f.by_ref().take(max_bytes + 1).read_to_end(&mut bytes).is_err() {
+            return Verdict::Unknown("read_failed".to_string());
+        }
+        if bytes.len() as u64 > max_bytes {
+            return Verdict::Unknown("file_too_large".to_string());
+        }
+        if contains_eicar(&bytes) || sha256_hex(&bytes) == EICAR_SHA256 {
+            return Verdict::Block("eicar".to_string());
+        }
+        Verdict::Clear
+    }
+
     /// The gate the executor must pass before any execution. Returns
     /// `Ok(())` only on `Clear`; a block or an unknown guardian is an
     /// error naming the reason (`blocked_eicar` /
@@ -147,6 +177,22 @@ mod tests {
         let path = dir.join(name);
         fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[test]
+    fn verdict_bounded_refuses_oversize_and_directory() {
+        let g = Guardian::default();
+        let big = write_temp("big.bin", &vec![b'x'; 2048]);
+        assert_eq!(
+            g.verdict_bounded(&big, 1024),
+            Verdict::Unknown("file_too_large".to_string())
+        );
+        assert_eq!(g.verdict_bounded(&big, 4096), Verdict::Clear);
+        let dir = big.parent().unwrap().to_path_buf();
+        assert_eq!(
+            g.verdict_bounded(&dir, 4096),
+            Verdict::Unknown("not_regular_file".to_string())
+        );
     }
 
     #[test]

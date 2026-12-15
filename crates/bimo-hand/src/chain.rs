@@ -111,7 +111,7 @@ pub fn run_guardian_chain(
     now: u64,
 ) -> ChainOutcome {
     let _ = fs::create_dir_all(data_dir);
-    let verdict = guardian.verdict(target);
+    let verdict = guardian.verdict_bounded(target, 32 * 1024 * 1024);
     let verdict_name = match &verdict {
         Verdict::Clear => "clear".to_string(),
         Verdict::Block(r) => format!("block:{}", r),
@@ -173,11 +173,21 @@ pub fn run_guardian_chain(
     // state; execution stays disabled either way.
     // Monotonic across traces: one island_surface line per run, so
     // count+1 strictly increases (survives restart via the journal).
-    let seq = fs::read_to_string(data_dir.join("hand.log.jsonl"))
-        .unwrap_or_default()
-        .matches("chain.island_surface")
-        .count() as u64
-        + 1;
+    // O(1) surface seq (council 282): persisted counter, seeded
+    // once from the journal count only when the counter is absent.
+    let seq_path = data_dir.join("chain-surface-seq");
+    let seq = match fs::read_to_string(&seq_path)
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    {
+        Some(n) => n + 1,
+        None => fs::read_to_string(data_dir.join("hand.log.jsonl"))
+            .unwrap_or_default()
+            .matches("chain.island_surface")
+            .count() as u64
+            + 1,
+    };
+    let _ = fs::write(&seq_path, seq.to_string());
     let surface = NeighbourSurface {
         trace_id: trace_id.to_string(),
         part: "guardian".to_string(),

@@ -80,6 +80,11 @@ fn main() {
         30,
     );
     let mut chain_seq: u64 = 0;
+    // Burst dedup (council 282): same path+size+mtime repeat events
+    // are coalesced into a counter, not re-scanned or re-logged.
+    let mut chain_seen: std::collections::HashMap<String, (u64, u64)> =
+        std::collections::HashMap::new();
+    let mut chain_coalesced: u64 = 0;
     let data_dir = std::env::var_os("BIMO_DATA_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(".bimo"));
@@ -105,7 +110,32 @@ fn main() {
             chain_seq += 1;
             let trace_id = format!("chain-{}-{}", boot_epoch, chain_seq);
             let target = std::path::Path::new(path);
-            let eligible = std::fs::metadata(target)
+            let meta = std::fs::metadata(target).ok();
+            let fingerprint = meta.as_ref().map(|m| {
+                (
+                    m.len(),
+                    m.modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0),
+                )
+            });
+            if let Some(fp) = fingerprint {
+                if chain_seen.get(path) == Some(&fp) {
+                    chain_coalesced += 1;
+                    if log {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "[chain] coalesced duplicate {path} (total {chain_coalesced})"
+                        );
+                    }
+                    bimo_island::present(state, ev);
+                    return;
+                }
+                chain_seen.insert(path.clone(), fp);
+            }
+            let eligible = meta
                 .map(|m| m.is_file() && m.len() <= MAX_CHAIN_FILE_BYTES)
                 .unwrap_or(false);
             if eligible {
