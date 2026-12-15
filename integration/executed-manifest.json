@@ -1,15 +1,43 @@
 {
   "claim_ceiling": "exact set of tests the Integration Register job must execute on the exact head, by full module path; equality proves nothing ran extra, missing, duplicated or renamed in that job log - not device authenticity, not arrival",
   "consumer": "councils re-presenting integration closure; arrival package regeneration on the Legion",
-  "floor": 8,
+  "floor": 9,
   "executed_tests": [
-    {"name": "arrival_adoption_mutants_rejected", "kind": "python-marker"},
-    {"name": "chain::tests::chain_cut_guardian_named", "kind": "cargo"},
-    {"name": "chain::tests::chain_cut_supervisor_named", "kind": "cargo"},
-    {"name": "chain::tests::chain_meaning_flip", "kind": "cargo"},
-    {"name": "chain::tests::chain_refusal_eicar", "kind": "cargo"},
-    {"name": "chain::tests::chain_replay_after_restart", "kind": "cargo"},
-    {"name": "chain::tests::chain_shadow_accept_clean", "kind": "cargo"},
-    {"name": "chain::tests::chain_stale_verdict_blocks_action", "kind": "cargo"}
+    {
+      "name": "arrival_adoption_mutants_rejected",
+      "kind": "python-marker"
+    },
+    {
+      "name": "chain::tests::chain_cut_guardian_named",
+      "kind": "cargo"
+    },
+    {
+      "name": "chain::tests::chain_cut_supervisor_named",
+      "kind": "cargo"
+    },
+    {
+      "name": "chain::tests::chain_meaning_flip",
+      "kind": "cargo"
+    },
+    {
+      "name": "chain::tests::chain_refusal_eicar",
+      "kind": "cargo"
+    },
+    {
+      "name": "chain::tests::chain_replay_after_restart",
+      "kind": "cargo"
+    },
+    {
+      "name": "chain::tests::chain_shadow_accept_clean",
+      "kind": "cargo"
+    },
+    {
+      "name": "chain::tests::chain_stale_verdict_blocks_action",
+      "kind": "cargo"
+    },
+    {
+      "name": "slice::guardian_island_journal_slice",
+      "kind": "cargo"
+    }
   ]
 }

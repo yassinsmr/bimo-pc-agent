@@ -79,6 +79,17 @@
    "test": null,
    "to": "supervisor",
    "what": "refusal names consumed by production call sites; zero production calls today"
+  },
+  {
+   "from": "eye",
+   "id": "eye->island",
+   "status": "proven",
+   "test": {
+    "file": "apps/bimo-agent/tests/vertical_slice.rs",
+    "name": "guardian_island_journal_slice"
+   },
+   "to": "island",
+   "what": "Linux/state-logic proven only: guardian verdict -> island surface (Alert on refusal, Done+shadow decision on clear) -> hand journal chain.island_surface under one trace id; Windows/glass rendering unproven (gate 128)"
   }
  ],
  "parts": [
@@ -246,6 +257,23 @@
    "name": "glass-island",
    "produces": [],
    "status": "planned"
+  },
+  {
+   "allowed_to_know": "neighbour state surfaces only; showing state grants no authority",
+   "consumes": [
+    "NeighbourSurface (state + simple title/cause/fix-button)"
+   ],
+   "exposes": [
+    "present_surface",
+    "IslandGeometry::for_state",
+    "present"
+   ],
+   "name": "island",
+   "produces": [
+    "island geometry per state",
+    "surface capture for the hand journal"
+   ],
+   "status": "built"
   }
  ]
 }

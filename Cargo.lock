@@ -9,6 +9,7 @@ name = "bimo-agent"
 version = "0.1.0"
 dependencies = [
  "bimo-core",
+ "bimo-hand",
  "bimo-island",
 ]
 
@@ -43,6 +44,7 @@ dependencies = [
 name = "bimo-hand"
 version = "0.1.0"
 dependencies = [
+ "bimo-core",
  "serde",
  "serde_json",
  "sha2",

@@ -48,6 +48,17 @@ pub enum IslandState {
 }
 
 impl IslandState {
+    /// Stable machine name for journals and neighbour surfaces.
+    pub fn name(self) -> &'static str {
+        match self {
+            IslandState::Resting => "resting",
+            IslandState::Working => "working",
+            IslandState::Speaking => "speaking",
+            IslandState::Done => "done",
+            IslandState::Alert => "alert",
+        }
+    }
+
     /// Pure transition function: event in, new state out.
     /// `Done` is transient: the island layer (not the core) collapses
     /// it back to `Resting` after its animation finishes.
@@ -63,6 +74,27 @@ impl IslandState {
             _ => self,
         }
     }
+}
+
+/// One neighbour's state as the island surface consumes it (Supreme
+/// Council 236 integration law; cycle 419 vertical slice). Knowledge
+/// is shared, authority is separate: a surface only *shows* state —
+/// it carries no command and cannot switch any fence off. The text is
+/// the error-message law shape: simple title, one-line cause, and a
+/// visible fix-button label; never a technical error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NeighbourSurface {
+    /// Trace id joining guardian verdict, island surface and journal.
+    pub trace_id: String,
+    /// Producing part, named — never anonymous.
+    pub part: String,
+    /// Monotonic per-producer sequence (Council 259 survivor): a
+    /// stale clear must never overwrite a newer refusal.
+    pub seq: u64,
+    pub state: IslandState,
+    pub title: String,
+    pub cause: String,
+    pub fix_button: String,
 }
 
 /// The event bus: producers send, the agent loop blocks on `recv()`.

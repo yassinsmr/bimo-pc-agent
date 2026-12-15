@@ -15,6 +15,7 @@
 
 use crate::control::HandControl;
 use crate::guardian::{Guardian, Verdict};
+use bimo_core::{IslandState, NeighbourSurface};
 use crate::{alert_event, append_log_line, utc_now_secs};
 use serde_json::{json, Value};
 use std::fs;
@@ -37,6 +38,10 @@ pub struct ChainOutcome {
     pub eye_title: String,
     pub eye_cause: String,
     pub eye_fix_button: String,
+    /// Island state name the surface carried ("alert" | "done").
+    pub island_state: String,
+    /// Monotonic surface sequence assigned from the journal.
+    pub surface_seq: u64,
 }
 
 fn explain(reason: &str) -> (String, String, String) {
@@ -144,6 +149,40 @@ pub fn run_guardian_chain(
                 "trace_id": trace_id, "decision": decision,
                 "reason": reason, "named_neighbour": named}),
     );
+    // Vertical slice (cycle 419): guardian state -> island surface ->
+    // hand journal, one trace id. Refusal pops the island to Alert;
+    // a clear shadow-accept settles to Done. The surface only shows
+    // state; execution stays disabled either way.
+    // Monotonic across traces: one island_surface line per run, so
+    // count+1 strictly increases (survives restart via the journal).
+    let seq = fs::read_to_string(data_dir.join("hand.log.jsonl"))
+        .unwrap_or_default()
+        .matches("chain.island_surface")
+        .count() as u64
+        + 1;
+    let surface = NeighbourSurface {
+        trace_id: trace_id.to_string(),
+        part: "guardian".to_string(),
+        seq,
+        state: if decision == "refused" {
+            IslandState::Alert
+        } else {
+            IslandState::Done
+        },
+        title: eye_title.clone(),
+        cause: eye_cause.clone(),
+        fix_button: eye_fix_button.clone(),
+    };
+    append_log_line(
+        data_dir,
+        "hand.log.jsonl",
+        &json!({"ts": now, "event": "chain.island_surface",
+                "trace_id": surface.trace_id, "part": surface.part,
+                "island_state": surface.state.name(), "seq": surface.seq,
+                "decision": decision, "reason": reason,
+                "title": surface.title, "cause": surface.cause,
+                "fix_button": surface.fix_button}),
+    );
     let _ = alert_event(
         data_dir,
         "chain-outcome",
@@ -160,6 +199,8 @@ pub fn run_guardian_chain(
         eye_title,
         eye_cause,
         eye_fix_button,
+        island_state: surface.state.name().to_string(),
+        surface_seq: surface.seq,
     }
 }
 
@@ -309,9 +350,11 @@ mod tests {
         );
         // Simulate restart: fresh read from disk only, by trace id.
         let events = replay_chain(&d, "trace-replay");
-        assert_eq!(events.len(), 2);
+        assert_eq!(events.len(), 3);
         assert_eq!(events[0]["event"], "chain.guardian_verdict");
         assert_eq!(events[1]["event"], "chain.hand_decision");
+        assert_eq!(events[2]["event"], "chain.island_surface");
+        assert_eq!(events[2]["island_state"], "alert");
         assert_eq!(events[1]["decision"], out.decision.as_str());
         assert_eq!(events[1]["reason"], out.reason.as_str());
     }

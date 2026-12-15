@@ -16,7 +16,7 @@
 //! On non-Windows hosts this crate compiles to a stub so the core
 //! can be built, tested and measured on BIMO's Linux machine.
 
-use bimo_core::{Event, IslandState};
+use bimo_core::{Event, IslandState, NeighbourSurface};
 
 /// Liquid Glass recipe, from Apple's HIG principles + the Windows
 /// references (HyperLand v2.6, Oyenza Glass theme, DockSide):
@@ -95,6 +95,41 @@ pub fn present(state: IslandState, _ev: &Event) {
     {
         let _ = state;
         // Stub: no window on Linux. Rendering is Windows-only.
+    }
+}
+
+/// Present one neighbour surface on the island and return the
+/// geometry it occupies — the single capture a caller journals.
+/// On Windows this drives the same Direct2D window as `present`;
+/// elsewhere it is the measurable stub. Glass rendering stays
+/// unproven (Council 128 gate); this proves state consumption only.
+pub fn present_surface(surface: &NeighbourSurface) -> IslandGeometry {
+    #[cfg(windows)]
+    windows_impl::present(surface.state);
+    IslandGeometry::for_state(surface.state)
+}
+
+/// Stale-surface gate (Council 259 survivor S24): accepts a surface
+/// only if its sequence is newer than the last accepted one, so a
+/// replayed/stale clear cannot erase a current refusal. Display
+/// only — accepting grants no authority.
+#[derive(Debug, Default)]
+pub struct SurfaceGate {
+    last_seq: u64,
+}
+
+impl SurfaceGate {
+    pub fn new() -> Self {
+        SurfaceGate { last_seq: 0 }
+    }
+
+    /// Some(geometry) if accepted and presented, None if stale.
+    pub fn accept(&mut self, surface: &NeighbourSurface) -> Option<IslandGeometry> {
+        if surface.seq <= self.last_seq {
+            return None;
+        }
+        self.last_seq = surface.seq;
+        Some(present_surface(surface))
     }
 }
 
