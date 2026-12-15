@@ -356,6 +356,22 @@ def check_atlas(atlas, result):
                 f"image {image!r}"]
     return []
 
+def _seed_deny_ok(sddl):
+    """Council 261 M7 regression (CI reds 422): seed deny must cover
+    write-data bits WD|AD|WEA|WA (0x116) and must NOT deny
+    SYNCHRONIZE (0x100000, icacls W mask 0x100116 made the seed
+    unreadable) nor read-data (0x1)."""
+    if not isinstance(sddl, str):
+        return False
+    masks = []
+    for ace in re.findall(r"\(D;[^)]*\)", sddl):
+        m = re.search(r";(0x[0-9a-fA-F]+);", ace)
+        if m:
+            masks.append(int(m.group(1), 16))
+    return any((mk & 0x116) == 0x116 and not (mk & 0x100000)
+               and not (mk & 0x1) for mk in masks)
+
+
 def check(result):
     if not isinstance(result, dict):
         return ["result is not an object (fail-closed)"]
@@ -416,6 +432,7 @@ def check(result):
                    "seed_same_length_tamper_detected",
                    "seed_length_unchanged_during_tamper",
                    "seed_restored_sha256", "deny_phases",
+                   "seed_sddl_final", "cleanup_performed",
                    "same_user_attacker",
                    "pos_err_text", "mutant_err_text"}
     if set(acl) - allowed_acl:
@@ -490,6 +507,8 @@ def check(result):
         acl["deny_phases"]["initial"] == "deny-present" and
         acl["deny_phases"]["after_reset"] == "deny-present" and
         acl["deny_phases"]["final"] == "deny-present" and
+        _seed_deny_ok(acl.get("seed_sddl_final")) and
+        acl.get("cleanup_performed") is True and
         # Council 242-2: separate same-user attacker, outcomes
         # recorded honestly (success does not fail the probe; it
         # caps the claim, which CLAIM_SCOPE states).
@@ -785,6 +804,10 @@ def _good():
                     "seed_restored_sha256": "e" * 64,
                     "deny_phases": {ph: "deny-present"
                                     for ph in DENY_PHASES},
+                    "seed_sddl_final":
+                        "D:P(D;;0x116;;;S-1-5-21-REDACTED)"
+                        "(A;;0x1;;;S-1-5-21-REDACTED)",
+                    "cleanup_performed": True,
                     "same_user_attacker": {
                         "pre_reacl_delete_succeeded": False,
                         "pre_reacl_rename_succeeded": False,
@@ -1098,6 +1121,20 @@ def main(argv):
         mut("deny-phase-lying",
             lambda d: d["acl"]["deny_phases"].update(
                 final="deny-absent"))
+        # Council 261 M7 fixtures from CI reds 422 + M6 cleanup.
+        mut("seed-deny-synchronize-422",
+            lambda d: d["acl"].update(seed_sddl_final=
+                "D:P(D;;0x100116;;;S-1-5-21-REDACTED)"))
+        mut("seed-deny-read-data",
+            lambda d: d["acl"].update(seed_sddl_final=
+                "D:P(D;;0x117;;;S-1-5-21-REDACTED)"))
+        mut("seed-deny-missing-write-bit",
+            lambda d: d["acl"].update(seed_sddl_final=
+                "D:P(D;;0x114;;;S-1-5-21-REDACTED)"))
+        mut("seed-sddl-absent",
+            lambda d: d["acl"].pop("seed_sddl_final"))
+        mut("cleanup-not-performed",
+            lambda d: d["acl"].update(cleanup_performed=False))
         mut("privilege-matrix-lying",
             lambda d: d["token"]["privilege_matrix"][0].update(
                 restricted="enabled"))

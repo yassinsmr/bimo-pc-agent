@@ -6,6 +6,7 @@
     "admin_scope": "out-of-scope-declared",
     "append_seed_refused": true,
     "claim_scope": "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded; same-user-attacker-recorded-claim-downgraded-to-bound-child-only",
+    "cleanup_performed": true,
     "delete_seed_refused": true,
     "deny_phases": {
       "after_bound": "deny-present",
@@ -44,6 +45,7 @@
     "seed_length_unchanged_during_tamper": true,
     "seed_restored_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "seed_same_length_tamper_detected": true,
+    "seed_sddl_final": "D:P(D;;0x116;;;S-1-5-21-REDACTED)(A;;0x1;;;S-1-5-21-REDACTED)",
     "seed_sha256_before_lock": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
   "boundary_kind": "windows-acl-pipe-probe",

@@ -22,6 +22,28 @@ $nonceBytes = New-Object byte[] 16; $rng.GetBytes($nonceBytes)
 $runNonce = ([BitConverter]::ToString($nonceBytes)).Replace('-','').ToLower()
 $keyBytes = New-Object byte[] 32; $rng.GetBytes($keyBytes)
 $hmacKey = ([BitConverter]::ToString($keyBytes)).Replace('-','').ToLower()
+# Council 261 M6: guaranteed cleanup on ANY throw. Before this, a
+# throw (e.g. CI T1-T5 #53) left the per-run key alive and deny ACLs
+# + seed locked on disk. trap runs cleanup then rethrows (break);
+# the success path cleans the work tree explicitly before the
+# result is built and records cleanup_performed for the checker.
+$script:cleanupDone = $false
+function Invoke-WorkCleanup {
+  if ($script:cleanupDone) { return $true }
+  try {
+    & icacls $work /remove:d $env:USERNAME /T /C 2>$null | Out-Null
+    & icacls $work /grant "${env:USERNAME}:(OI)(CI)F" /T /C 2>$null | Out-Null
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+  } catch { }
+  $script:cleanupDone = -not (Test-Path $work)
+  return $script:cleanupDone
+}
+trap {
+  try { [Array]::Clear($keyBytes, 0, $keyBytes.Length) } catch { }
+  $script:hmacKey = $null
+  [void](Invoke-WorkCleanup)
+  break
+}
 function Get-SddlRedacted([string]$Dir) {
   return ((Get-Acl $Dir).Sddl -replace 'S-1-5-21-[0-9-]+', 'S-1-5-21-REDACTED')
 }
@@ -598,6 +620,11 @@ $denyPhases = [ordered]@{
   after_bound = Get-DenyPhase $sddlAfterBound
   final = Get-DenyPhase $sddlFinal
 }
+# Council 261 M7: seed SDDL into evidence (was diag-print only, so
+# the 422 SYNCHRONIZE-deny regression had no fixture). Then M6
+# success-path cleanup of ACLs/seed/work tree.
+$seedSddlFinal = Get-SddlRedacted (Join-Path $journal 'seed.txt')
+$cleanupPerformed = [bool](Invoke-WorkCleanup)
 # Council 242-3: privilege discrimination matrix (dangerous set).
 function Get-PrivState($Privs, [string]$Name) {
   $hit = @($Privs | Where-Object { $_.name -eq $Name })
@@ -682,6 +709,8 @@ $result = [ordered]@{
     seed_length_unchanged_during_tamper = [bool]$seedLengthUnchanged
     seed_restored_sha256 = $seedRestoredHash
     deny_phases = $denyPhases
+    seed_sddl_final = $seedSddlFinal
+    cleanup_performed = [bool]$cleanupPerformed
     same_user_attacker = $sameUserAttacker
     restricted_err_text = "$($r1.Err)".Trim().Substring(0, [Math]::Min(64, "$($r1.Err)".Trim().Length))
     pos_err_text = "$($rPos.Err)".Trim().Substring(0, [Math]::Min(64, "$($rPos.Err)".Trim().Length))
