@@ -68,7 +68,7 @@
       "kind": "cargo"
     },
     {
-      "name": "eye_summary_fresh_consumed_stale_named",
+      "name": "eye_glass::eye_summary_fresh_consumed_stale_named",
       "kind": "cargo"
     }
   ]
