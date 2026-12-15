@@ -482,4 +482,57 @@ mod tests {
         // The fuzz really exercised refusals, not only accepts.
         assert!(refusals > 1500, "only {} refusals", refusals);
     }
+
+    #[test]
+    fn link_wire_golden_fixtures_and_size_boundary() {
+        // Council 270 now-conditions: frozen golden v1 fixtures per
+        // refusal class + exact size boundary, explicit assertions
+        // (not only aggregate fuzz counts).
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("golden");
+        let now = utc_now_secs();
+        let args = json!({"url": "https://example.invalid/fixture"});
+        let valid = include_str!("../tests/fixtures/link/valid-v1.template.json")
+            .replace("__ISSUED_TS__", &now.to_string())
+            .replace("__NONCE__", &new_nonce())
+            .replace("__DEDUP_KEY__", &dedup_key_for("download", &args));
+        assert!(matches!(
+            intake_envelope_json(&d, valid.as_bytes(), now, now).unwrap(),
+            IntakeOutcome::Enqueued { .. }
+        ));
+        for (raw, reason) in [
+            (include_str!("../tests/fixtures/link/unknown-schema.json"), "unknown_schema_version"),
+            (include_str!("../tests/fixtures/link/unknown-field.json"), "malformed_envelope_json"),
+            (include_str!("../tests/fixtures/link/duplicate-key.json"), "malformed_envelope_json"),
+            (include_str!("../tests/fixtures/link/truncated.json"), "malformed_envelope_json"),
+        ] {
+            assert_eq!(
+                intake_envelope_json(&d, raw.as_bytes(), now, now).unwrap(),
+                IntakeOutcome::Refused {
+                    reason: reason.into(),
+                    named_neighbour: Some("secure-link".into()),
+                }
+            );
+        }
+        // Deep nesting refuses by name, no stack overflow.
+        let deep = format!("{{\"a\":{}}}", "[".repeat(10_000));
+        assert!(matches!(
+            intake_envelope_json(&d, deep.as_bytes(), now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "malformed_envelope_json"
+        ));
+        // Exact boundary: 64 KiB parses (refused later for content),
+        // 64 KiB + 1 refuses as too large before parsing.
+        let at_cap = vec![b' '; MAX_ENVELOPE_BYTES];
+        assert!(matches!(
+            intake_envelope_json(&d, &at_cap, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "malformed_envelope_json"
+        ));
+        let over_cap = vec![b' '; MAX_ENVELOPE_BYTES + 1];
+        assert!(matches!(
+            intake_envelope_json(&d, &over_cap, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "envelope_too_large"
+        ));
+        // Only the golden valid envelope ever queued.
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 1);
+    }
 }

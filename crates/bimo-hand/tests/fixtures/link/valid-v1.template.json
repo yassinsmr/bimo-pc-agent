@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"cmd-fixture","kind":"download","args":{"url":"https://example.invalid/fixture"},"ttl_secs":3600,"issued_ts":__ISSUED_TS__,"nonce":"__NONCE__","dedup_key":"__DEDUP_KEY__","class":"reversible","revert_plan":{}}
