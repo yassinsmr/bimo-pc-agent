@@ -2,6 +2,8 @@
  "law": "Supreme Council 236 (2026-12-14): parts connected, each knows what neighbours do as needed; knowledge shared, authority separate; no isolated adoption; paper parts are planned and never counted linked. Council 237 audit + fix order. Read this file before editing any part; update it when an interface changes.",
  "links": [
   {
+   "caller": "none: contract/test only, chain has no production caller yet",
+   "class": "verdict-chain",
    "from": "guardian",
    "id": "guardian->supervisor",
    "status": "proven",
@@ -13,6 +15,8 @@
    "what": "verdict recorded in supervisor log under one trace id before decision"
   },
   {
+   "caller": "none: contract/test only, chain has no production caller yet",
+   "class": "liveness",
    "from": "supervisor",
    "id": "supervisor->hand",
    "status": "proven",
@@ -24,6 +28,8 @@
    "what": "silent supervisor heartbeat refuses action, named"
   },
   {
+   "caller": "none: contract/test only, chain has no production caller yet",
+   "class": "verdict-chain",
    "from": "guardian",
    "id": "guardian->hand",
    "status": "proven",
@@ -35,6 +41,8 @@
    "what": "Block refuses, Clear shadow-accepts (execution disabled), Unknown/stale refuses"
   },
   {
+   "caller": "none: contract/test only, chain has no production caller yet",
+   "class": "surface",
    "from": "hand",
    "id": "hand->eye",
    "status": "proven",
@@ -46,6 +54,8 @@
    "what": "decision explained as simple title/cause/fix-button data; island rendering unproven"
   },
   {
+   "caller": "none: contract/test only, transport authentication arrival",
+   "class": "intake",
    "from": "secure-link",
    "id": "secure-link->hand",
    "status": "proven",
@@ -57,6 +67,8 @@
    "what": "classified envelope intake: class+dedup recomputed locally, expiry/nonce/ttl checked, silent link refused named, enqueued via production Queue::append; transport authentication unproven (arrival)"
   },
   {
+   "caller": "production: apps/bimo-agent/src/main.rs loop (EyeProducer + SummaryGate per bus event)",
+   "class": "boundary",
    "from": "eye",
    "id": "eye->summary-gate",
    "status": "proven",
@@ -68,6 +80,8 @@
    "what": "boundary proven cycle 434 (council 278 relabel): bimo-agent main loop observes every bus event via EyeProducer and consumes fresh summary through SummaryGate (87198cc + council276 conditions 08a2370); exact-head CI green 08a2370 and flip head d51b405; scope Linux/state-logic + production caller only"
   },
   {
+   "caller": "none: planned endpoint, glass rendering gate 128 arrival",
+   "class": "surface",
    "from": "summary-gate",
    "id": "summary-gate->glass-island",
    "status": "unproven",
@@ -79,6 +93,8 @@
    "what": "planned endpoint: glass-island part planned, rendering unproven gate 128 arrival; log.gap source wiring arrival; promote only when real island consumes summaries in production"
   },
   {
+   "caller": "ci: integration-register workflow arrival adoption gate",
+   "class": "adoption-gate",
    "from": "authenticity-probes",
    "id": "authenticity-probes->arrival-package",
    "status": "proven",
@@ -90,6 +106,8 @@
    "what": "no adoption without re-derived evidence: arrival-adoption gate + mutants (planned/semi-orphan/missing-evidence/silent all rejected)"
   },
   {
+   "caller": "none: contract-proven, zero production caller entries",
+   "class": "contract",
    "from": "supervisor-contract",
    "id": "supervisor-contract->supervisor",
    "status": "proven",
@@ -101,6 +119,8 @@
    "what": "contract-proven, zero production caller entries: closed 102-name refusal table (decide 5/safe-stop 32/named-corruption 65) consumed by supervisor::refusal_surface and anchored chain explain; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
   },
   {
+   "caller": "none: Linux/state-logic test only, Windows/glass rendering unproven",
+   "class": "surface",
    "from": "eye",
    "id": "eye->island",
    "status": "proven",

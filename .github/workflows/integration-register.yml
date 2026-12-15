@@ -10,6 +10,7 @@ on:
     paths:
       - "integration/**"
       - "scripts/check-integration-register.py"
+      - "scripts/gen-required-links.py"
       - "scripts/check-arrival-adoption.py"
       - "scripts/check-safety-invariants.py"
       - "scripts/check-link-mutants.py"
@@ -37,6 +38,10 @@ jobs:
         uses: actions/checkout@v4
       - name: Register gate
         run: python3 scripts/check-integration-register.py
+      - name: Required-link matrix fresh (council 279 F6)
+        run: |
+          python3 scripts/gen-required-links.py --check
+          python3 scripts/gen-required-links.py --selftest
       - name: Safety invariants (Council 245 survivor 5)
         run: |
           python3 scripts/check-safety-invariants.py
