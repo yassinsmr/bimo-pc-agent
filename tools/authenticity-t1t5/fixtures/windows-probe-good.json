@@ -5,8 +5,15 @@
     "acl_reset_reason": "owner-reacl-drift-explicit-reset",
     "admin_scope": "out-of-scope-declared",
     "append_seed_refused": true,
-    "claim_scope": "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded",
+    "claim_scope": "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded; same-user-attacker-recorded-claim-downgraded-to-bound-child-only",
     "delete_seed_refused": true,
+    "deny_phases": {
+      "after_bound": "deny-present",
+      "after_owner_reacl": "deny-present",
+      "after_reset": "deny-present",
+      "final": "deny-present",
+      "initial": "deny-present"
+    },
     "elevated_write_refused": false,
     "journal_after_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "journal_before_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -26,7 +33,18 @@
     "restricted_err_text": "Access is denied.",
     "restricted_error_name": "ERROR_ACCESS_DENIED",
     "restricted_trustlevel": "0x20000",
-    "restricted_write_refused": true
+    "restricted_write_refused": true,
+    "same_user_attacker": {
+      "post_reacl_delete_succeeded": true,
+      "pre_reacl_append_succeeded": false,
+      "pre_reacl_delete_succeeded": false,
+      "pre_reacl_rename_succeeded": false,
+      "reacl_succeeded": true
+    },
+    "seed_length_unchanged_during_tamper": true,
+    "seed_restored_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "seed_same_length_tamper_detected": true,
+    "seed_sha256_before_lock": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
   "boundary_kind": "windows-acl-pipe-probe",
   "cards_sha256": "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe",
@@ -81,6 +99,7 @@
         "integrity_rid": 12288,
         "is_restricted": false,
         "logon_session_hmac": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "mac_verify_ack": true,
         "owner_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "pid": 5002,
         "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -142,6 +161,7 @@
         "integrity_rid": 12288,
         "is_restricted": false,
         "logon_session_hmac": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "mac_verify_ack": true,
         "owner_sid": "S-1-5-32-544",
         "pid": 4000,
         "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -182,6 +202,7 @@
         "integrity_rid": 12288,
         "is_restricted": false,
         "logon_session_hmac": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "mac_verify_ack": true,
         "owner_sid": "account:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "pid": 5001,
         "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -199,6 +220,17 @@
       },
       "source": "GetTokenInformation"
     },
+    "mac_audit": {
+      "key_destroyed": true,
+      "leak_scan_clean": true,
+      "verify_ack_all": true
+    },
+    "parent_elevation": {
+      "assumption": "parent-elevation-recorded;negative-control-requires-sedebug-present",
+      "elevation": 1,
+      "elevation_type": 2,
+      "sedebug_state": "disabled"
+    },
     "parent_privilege_count": 2,
     "parent_privileges": [
       {
@@ -208,6 +240,78 @@
       {
         "name": "SeDebugPrivilege",
         "state": "Disabled"
+      }
+    ],
+    "privilege_matrix": [
+      {
+        "bound": "absent",
+        "name": "SeAssignPrimaryTokenPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeBackupPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeCreateTokenPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeDebugPrivilege",
+        "parent": "disabled",
+        "restricted": "absent",
+        "unrestricted": "disabled"
+      },
+      {
+        "bound": "absent",
+        "name": "SeImpersonatePrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeLoadDriverPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeRestorePrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeSecurityPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeTakeOwnershipPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
+      },
+      {
+        "bound": "absent",
+        "name": "SeTcbPrivilege",
+        "parent": "absent",
+        "restricted": "absent",
+        "unrestricted": "absent"
       }
     ],
     "restricted_privileges": [
@@ -237,6 +341,7 @@
       "integrity_rid": 12288,
       "is_restricted": false,
       "logon_session_hmac": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "mac_verify_ack": true,
       "owner_sid": "S-1-5-32-544",
       "pid": 5003,
       "primary_group_sid": "account:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",

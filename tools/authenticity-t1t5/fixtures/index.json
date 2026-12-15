@@ -4,7 +4,7 @@
       "checker": "check_windows_probe",
       "expected": "pass",
       "file": "windows-probe-good.json",
-      "sha256": "375e9801fee65527914f644828f9082f8ecbd1595e98417a3a6218de045ebc96"
+      "sha256": "7795db8741db4cbc52c5d391786741dd2d1e85d5c467d97c88b595cc4fb03e5e"
     },
     {
       "checker": "check_windows_probe",

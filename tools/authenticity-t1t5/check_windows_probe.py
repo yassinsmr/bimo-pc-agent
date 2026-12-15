@@ -594,18 +594,29 @@ def check(result):
             # re-derived from the raw lists; parent elevation
             # declared and matching the fingerprint; MAC audit ack.
             def _whoami_states(lst):
-                return {e["name"]: e["state"].lower() for e in lst} \
-                    if isinstance(lst, list) else {}
+                if not isinstance(lst, list):
+                    return {}
+                return {e["name"]: e["state"].lower() for e in lst
+                        if isinstance(e, dict)
+                        and isinstance(e.get("name"), str)
+                        and isinstance(e.get("state"), str)}
             def _attr_states(side):
+                if not isinstance(side, dict) or not isinstance(
+                        side.get("privileges"), list):
+                    return {}
                 return {e["name"]: ("enabled" if e["attrs"] & 2
                                      else "disabled")
-                        for e in side["privileges"]} \
-                    if isinstance(side, dict) else {}
+                        for e in side["privileges"]
+                        if isinstance(e, dict)
+                        and isinstance(e.get("name"), str)
+                        and type(e.get("attrs")) is int}
             sides = {
                 "parent": _whoami_states(pw),
                 "restricted": _whoami_states(privs),
                 "bound": _whoami_states(
-                    (token.get("bound_child") or {}).get("privileges")),
+                    token["bound_child"].get("privileges")
+                    if isinstance(token.get("bound_child"), dict)
+                    else None),
                 "unrestricted": _attr_states(
                     token.get("unrestricted_fingerprint"))}
             matrix = token.get("privilege_matrix")
@@ -692,7 +703,9 @@ def check(result):
                 and acl.get("seed_restored_sha256") ==
                     acl.get("seed_sha256_before_lock")),
             ("deny-phases-final",
-                (acl.get("deny_phases") or {}).get("final") ==
+                (acl["deny_phases"].get("final")
+                 if isinstance(acl.get("deny_phases"), dict)
+                 else None) ==
                     "deny-present"),
             ("same-user-attacker",
                 isinstance(acl.get("same_user_attacker"), dict)),
