@@ -159,34 +159,90 @@ pub const REFUSAL_TABLE: &[(&str, RefusalCategory)] = &[
 /// file name) is stripped before lookup. Unknown names — including
 /// empty and foreign vocabularies — are NamedCorruption, never softer.
 pub fn classify_refusal(name: &str) -> RefusalCategory {
-    let base = match name.split_once(':') {
-        // `<unit>_refused:<reason>` keeps two segments; detail follows.
-        Some((unit, rest)) if unit.ends_with("_refused") => match rest.split_once(':') {
-            Some((reason, _detail)) => {
-                // Rebuild lookup without allocating: scan by prefix.
-                return lookup(unit, reason);
-            }
-            None => name,
-        },
-        _ => name,
-    };
-    for (n, c) in REFUSAL_TABLE {
-        if *n == base {
-            return *c;
-        }
+    match table_index(name) {
+        Some(i) => REFUSAL_TABLE[i].1,
+        None => RefusalCategory::NamedCorruption,
     }
-    RefusalCategory::NamedCorruption
 }
 
-fn lookup(unit: &str, reason: &str) -> RefusalCategory {
-    for (n, c) in REFUSAL_TABLE {
-        if let Some((u, r)) = n.split_once(':') {
-            if u == unit && r == reason {
-                return *c;
+/// Index of `name`'s base (`<unit>_refused:<reason>`, detail stripped)
+/// in the closed table, or None for unknown/foreign names.
+fn table_index(name: &str) -> Option<usize> {
+    let (unit, rest) = name.split_once(':')?;
+    if !unit.ends_with("_refused") {
+        return None;
+    }
+    let reason = match rest.split_once(':') {
+        Some((reason, _detail)) => reason,
+        None => rest,
+    };
+    REFUSAL_TABLE.iter().position(|(n, _)| {
+        n.split_once(':').map_or(false, |(u, r)| u == unit && r == reason)
+    })
+}
+
+/// Local refusal counters (council 265 survivor M6): counts by table
+/// name and by category, for supervisor health / the night audio.
+/// The `:detail` suffix is never stored — only the closed-table base
+/// name (or the single unknown bucket) is counted, so no file name or
+/// free text can leak into the counters. Counts saturate, never wrap.
+#[derive(Debug, Clone)]
+pub struct RefusalCounters {
+    by_name: [u64; REFUSAL_TABLE.len()],
+    unknown: u64,
+}
+
+impl Default for RefusalCounters {
+    fn default() -> Self {
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0 }
+    }
+}
+
+impl RefusalCounters {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record one refusal; returns its category (unknown = corruption).
+    pub fn record(&mut self, name: &str) -> RefusalCategory {
+        match table_index(name) {
+            Some(i) => {
+                self.by_name[i] = self.by_name[i].saturating_add(1);
+                REFUSAL_TABLE[i].1
+            }
+            None => {
+                self.unknown = self.unknown.saturating_add(1);
+                RefusalCategory::NamedCorruption
             }
         }
     }
-    RefusalCategory::NamedCorruption
+
+    /// Non-zero counts as (base name, category, count), table order.
+    pub fn snapshot(&self) -> Vec<(&'static str, RefusalCategory, u64)> {
+        REFUSAL_TABLE
+            .iter()
+            .zip(self.by_name.iter())
+            .filter(|(_, c)| **c > 0)
+            .map(|((n, cat), c)| (*n, *cat, *c))
+            .collect()
+    }
+
+    pub fn unknown_count(&self) -> u64 {
+        self.unknown
+    }
+
+    /// Totals per category; unknown names count as NamedCorruption.
+    pub fn category_totals(&self) -> (u64, u64, u64) {
+        let (mut d, mut s, mut n) = (0u64, 0u64, self.unknown);
+        for ((_, cat), c) in REFUSAL_TABLE.iter().zip(self.by_name.iter()) {
+            match cat {
+                RefusalCategory::Decide => d = d.saturating_add(*c),
+                RefusalCategory::SafeStop => s = s.saturating_add(*c),
+                RefusalCategory::NamedCorruption => n = n.saturating_add(*c),
+            }
+        }
+        (d, s, n)
+    }
 }
 
 #[cfg(test)]
@@ -259,6 +315,69 @@ mod tests {
             classify_refusal("caller_refused:journal_corrupt:approval_expired"),
             RefusalCategory::NamedCorruption
         );
+    }
+
+    #[test]
+    fn counters_count_by_name_and_category_never_store_detail() {
+        let mut c = RefusalCounters::new();
+        assert_eq!(c.record("caller_refused:approval_expired"), RefusalCategory::SafeStop);
+        // Detail suffix counts under the base name; detail itself stored nowhere.
+        assert_eq!(c.record("caller_refused:journal_corrupt:secret_file_name.txt"), RefusalCategory::NamedCorruption);
+        assert_eq!(c.record("caller_refused:journal_corrupt:other.txt"), RefusalCategory::NamedCorruption);
+        assert_eq!(c.record("caller_refused:invented:secret"), RefusalCategory::NamedCorruption);
+        assert_eq!(c.record("totally_foreign"), RefusalCategory::NamedCorruption);
+        let snap = c.snapshot();
+        assert_eq!(snap.len(), 2);
+        assert!(snap.iter().all(|(n, _, _)| REFUSAL_TABLE.iter().any(|(t, _)| t == n)));
+        assert!(!format!("{:?}", snap).contains("secret"));
+        assert_eq!(c.unknown_count(), 2);
+        assert_eq!(c.category_totals(), (0, 1, 4));
+    }
+
+    #[test]
+    fn fuzz_classify_never_softens() {
+        // Council 265 survivor M7: deterministic mutation fuzz. Invariant:
+        // a result softer than NamedCorruption only when the exact base
+        // name is in the table with that category; explain surface title
+        // always matches the category. No panic on any input.
+        let mut state: u64 = 0x265_265;
+        let mut next = move || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as usize
+        };
+        let alphabet: &[u8] = b"abcxyz_:REFUSEDcaller enable\x00\xff\xd8\xa7 ";
+        for case in 0..20000 {
+            let s: String = if case % 2 == 0 {
+                // Mutate a real table name.
+                let base = REFUSAL_TABLE[next() % REFUSAL_TABLE.len()].0;
+                let mut b = base.as_bytes().to_vec();
+                for _ in 0..(next() % 4) {
+                    if b.is_empty() { break; }
+                    let i = next() % b.len();
+                    match next() % 3 {
+                        0 => b[i] = alphabet[next() % alphabet.len()],
+                        1 => { b.remove(i); }
+                        _ => b.insert(i, alphabet[next() % alphabet.len()]),
+                    }
+                }
+                String::from_utf8_lossy(&b).into_owned()
+            } else {
+                let len = next() % 48;
+                let b: Vec<u8> = (0..len).map(|_| alphabet[next() % alphabet.len()]).collect();
+                String::from_utf8_lossy(&b).into_owned()
+            };
+            let cat = classify_refusal(&s);
+            if cat != RefusalCategory::NamedCorruption {
+                let i = table_index(&s).expect("softer than corruption must be a table name");
+                assert_eq!(REFUSAL_TABLE[i].1, cat, "case {} {:?}", case, s);
+            }
+            let (scat, title) = crate::supervisor::refusal_surface(&s);
+            assert_eq!(scat, cat);
+            assert_eq!(title, cat.island_title());
+            // Counters agree with classify and never panic.
+            let mut c = RefusalCounters::new();
+            assert_eq!(c.record(&s), cat);
+        }
     }
 
     #[test]
