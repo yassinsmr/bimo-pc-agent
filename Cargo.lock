@@ -12,6 +12,7 @@ dependencies = [
  "bimo-eye",
  "bimo-hand",
  "bimo-island",
+ "serde_json",
 ]
 
 [[package]]

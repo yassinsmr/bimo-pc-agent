@@ -2,7 +2,7 @@
  "law": "Supreme Council 236 (2026-12-14): parts connected, each knows what neighbours do as needed; knowledge shared, authority separate; no isolated adoption; paper parts are planned and never counted linked. Council 237 audit + fix order. Read this file before editing any part; update it when an interface changes.",
  "links": [
   {
-   "caller": "none: contract/test only, chain has no production caller yet",
+   "caller": "production: apps/bimo-agent/src/main.rs::run_guardian_chain (FileChanged bus event, bounded intake, execution disabled)",
    "class": "verdict-chain",
    "from": "guardian",
    "id": "guardian->supervisor",
@@ -12,10 +12,10 @@
     "name": "chain_replay_after_restart"
    },
    "to": "supervisor",
-   "what": "verdict recorded in supervisor log under one trace id before decision"
+   "what": "verdict recorded in supervisor log under one trace id before decision; production caller wired cycle 436 (agent main loop, demo smoke supervisor_silent named refusal; real FileChanged producer = Windows hooks arrival)"
   },
   {
-   "caller": "none: contract/test only, chain has no production caller yet",
+   "caller": "production: apps/bimo-agent/src/main.rs::run_guardian_chain (FileChanged bus event, bounded intake, execution disabled)",
    "class": "liveness",
    "from": "supervisor",
    "id": "supervisor->hand",
@@ -25,10 +25,10 @@
     "name": "chain_cut_supervisor_named"
    },
    "to": "hand",
-   "what": "silent supervisor heartbeat refuses action, named"
+   "what": "silent supervisor heartbeat refuses action, named; production caller wired cycle 436 (agent main loop, demo smoke supervisor_silent named refusal; real FileChanged producer = Windows hooks arrival)"
   },
   {
-   "caller": "none: contract/test only, chain has no production caller yet",
+   "caller": "production: apps/bimo-agent/src/main.rs::run_guardian_chain (FileChanged bus event, bounded intake, execution disabled)",
    "class": "verdict-chain",
    "from": "guardian",
    "id": "guardian->hand",
@@ -38,10 +38,10 @@
     "name": "chain_refusal_eicar"
    },
    "to": "hand",
-   "what": "Block refuses, Clear shadow-accepts (execution disabled), Unknown/stale refuses"
+   "what": "Block refuses, Clear shadow-accepts (execution disabled), Unknown/stale refuses; production caller wired cycle 436 (agent main loop, demo smoke supervisor_silent named refusal; real FileChanged producer = Windows hooks arrival)"
   },
   {
-   "caller": "none: contract/test only, chain has no production caller yet",
+   "caller": "production: apps/bimo-agent/src/main.rs::run_guardian_chain (FileChanged bus event, bounded intake, execution disabled)",
    "class": "surface",
    "from": "hand",
    "id": "hand->eye",
@@ -51,7 +51,7 @@
     "name": "chain_meaning_flip"
    },
    "to": "eye",
-   "what": "decision explained as simple title/cause/fix-button data; island rendering unproven"
+   "what": "decision explained as simple title/cause/fix-button data; island rendering unproven; production caller wired cycle 436 (agent main loop, demo smoke supervisor_silent named refusal; real FileChanged producer = Windows hooks arrival)"
   },
   {
    "caller": "none: contract/test only, transport authentication arrival",

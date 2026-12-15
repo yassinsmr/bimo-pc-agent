@@ -9,6 +9,8 @@ name = "bimo-agent"
 path = "src/main.rs"
 
 [dependencies]
+bimo-hand = { path = "../../crates/bimo-hand" }
+serde_json = "1"
 bimo-core = { path = "../../crates/bimo-core" }
 bimo-island = { path = "../../crates/bimo-island" }
 

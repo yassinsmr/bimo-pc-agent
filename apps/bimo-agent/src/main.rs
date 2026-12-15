@@ -35,6 +35,9 @@ fn main() {
                 Event::AgentWork { started: true, summary: "demo install".into() },
                 Event::AgentSpeaking { speaking: true },
                 Event::AgentSpeaking { speaking: false },
+                // Exercises the guardian-chain production caller.
+                Event::FileChanged { path: "Cargo.toml".into() },
+                Event::Shutdown,
             ];
             for ev in seq {
                 std::thread::sleep(std::time::Duration::from_millis(300));
@@ -58,6 +61,25 @@ fn main() {
     // silent calm) until the counter is repaired. Display only:
     // the gate grants no authority and glass rendering stays
     // unproven (Council 128).
+    // Guardian chain production caller (cycle 436, integration law):
+    // a FileChanged bus event runs the guardian -> supervisor ->
+    // Hand -> Eye chain in this loop (run_guardian_chain), so the
+    // four chain links have a production caller, not only tests.
+    // Execution stays DISABLED inside the chain (Clear yields
+    // shadow_accepted_execution_disabled); a silent supervisor
+    // heartbeat refuses named supervisor_silent. Bounded intake:
+    // only regular files up to MAX_CHAIN_FILE_BYTES are read by the
+    // guardian; anything else is refused named in the hand log,
+    // never silently skipped and never read unbounded.
+    const MAX_CHAIN_FILE_BYTES: u64 = 32 * 1024 * 1024;
+    let guardian = bimo_hand::guardian::Guardian::default();
+    let hand_control = bimo_hand::control::HandControl::new(
+        &std::env::var_os("BIMO_DATA_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(".bimo")),
+        30,
+    );
+    let mut chain_seq: u64 = 0;
     let data_dir = std::env::var_os("BIMO_DATA_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(".bimo"));
@@ -66,6 +88,7 @@ fn main() {
     let mut eye = EyeProducer::new(boot_epoch);
     let mut summary_gate = bimo_island::SummaryGate::new();
 
+    let chain_data_dir = data_dir.clone();
     run(bus.rx, move |state, ev| {
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -76,6 +99,48 @@ fn main() {
             let (_geo, name) = summary_gate.refusal_surface(refusal);
             if log {
                 let _ = writeln!(std::io::stderr(), "[eye] summary refused: {name}");
+            }
+        }
+        if let Event::FileChanged { path } = ev {
+            chain_seq += 1;
+            let trace_id = format!("chain-{}-{}", boot_epoch, chain_seq);
+            let target = std::path::Path::new(path);
+            let eligible = std::fs::metadata(target)
+                .map(|m| m.is_file() && m.len() <= MAX_CHAIN_FILE_BYTES)
+                .unwrap_or(false);
+            if eligible {
+                let outcome = bimo_hand::chain::run_guardian_chain(
+                    &chain_data_dir,
+                    target,
+                    &guardian,
+                    &hand_control,
+                    &trace_id,
+                    now_secs,
+                    now_secs,
+                );
+                if log {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[chain] {} {} {}",
+                        outcome.trace_id, outcome.decision, outcome.reason
+                    );
+                }
+            } else {
+                // Named refusal, no unbounded read, no silent skip.
+                bimo_hand::append_log_line(
+                    &chain_data_dir,
+                    "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "chain.intake_refused",
+                        "trace_id": trace_id,
+                        "reason": "chain_intake_not_regular_or_too_large"}),
+                );
+                if log {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[chain] {trace_id} refused chain_intake_not_regular_or_too_large"
+                    );
+                }
             }
         }
         bimo_island::present(state, ev);
