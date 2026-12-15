@@ -84,7 +84,7 @@
     "name": "refusal_table_covers_every_emitted_name"
    },
    "to": "supervisor",
-   "what": "closed 99-name refusal table (decide 4/safe-stop 32/named-corruption 63) consumed by supervisor::refusal_surface and chain explain; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
+   "what": "contract-proven, zero production caller entries: closed 102-name refusal table (decide 5/safe-stop 32/named-corruption 65) consumed by supervisor::refusal_surface and anchored chain explain; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
   },
   {
    "from": "eye",

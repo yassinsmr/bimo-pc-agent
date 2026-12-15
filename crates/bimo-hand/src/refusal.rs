@@ -44,8 +44,12 @@ impl RefusalCategory {
     }
 }
 
-/// The closed refusal table: 99 names (أ=4, ب=32, ج=63), generated from
-/// the council-200 map and kept drift-free by the coverage test.
+/// The closed refusal table: 102 names (أ=5, ب=32, ج=65) — the 99
+/// council-200 caller/enable names plus enable_act/enable_undo names
+/// found by council 264's unscanned-vocabulary condition — kept
+/// drift-free by the coverage test. `delegation_escape_refused:*`
+/// (brake catalogue, hyphenated entries) is a separate vocabulary with
+/// its own user-action mapping in brake.rs, deliberately excluded.
 pub const REFUSAL_TABLE: &[(&str, RefusalCategory)] = &[
     ("caller_refused:already_approved_shadow_terminal", RefusalCategory::SafeStop),
     ("caller_refused:already_decided", RefusalCategory::SafeStop),
@@ -145,7 +149,10 @@ pub const REFUSAL_TABLE: &[(&str, RefusalCategory)] = &[
     ("enable_refused:reserved_device_name", RefusalCategory::SafeStop),
     ("enable_refused:shadow_intent_mismatch", RefusalCategory::NamedCorruption),
     ("enable_refused:target_escapes_designated_dir", RefusalCategory::NamedCorruption),
+    ("enable_act_refused:create_new", RefusalCategory::NamedCorruption),
     ("enable_refused:target_exists", RefusalCategory::SafeStop),
+    ("enable_undo_refused:hash_mismatch_user_modified", RefusalCategory::Decide),
+    ("enable_undo_refused:read", RefusalCategory::NamedCorruption),
 ];
 
 /// Classify a refusal name. A trailing `:detail` suffix (kind, sanitised
@@ -198,7 +205,7 @@ mod tests {
                 // Keep `<unit>_refused:<reason>` (two segments).
                 let mut parts = name.split(':');
                 if let (Some(u), Some(r)) = (parts.next(), parts.next()) {
-                    if (u == "caller_refused" || u == "enable_refused") && !r.is_empty() {
+                    if u.ends_with("_refused") && !r.is_empty() {
                         out.insert(format!("{}:{}", u, r));
                     }
                 }
@@ -213,11 +220,11 @@ mod tests {
         let emitted = emitted_names();
         let table: BTreeSet<String> = REFUSAL_TABLE.iter().map(|(n, _)| n.to_string()).collect();
         assert_eq!(emitted, table, "refusal vocabulary drift: emitted vs table");
-        assert_eq!(table.len(), 99);
+        assert_eq!(table.len(), 102);
         let count = |c: RefusalCategory| REFUSAL_TABLE.iter().filter(|(_, x)| *x == c).count();
-        assert_eq!(count(RefusalCategory::Decide), 4);
+        assert_eq!(count(RefusalCategory::Decide), 5);
         assert_eq!(count(RefusalCategory::SafeStop), 32);
-        assert_eq!(count(RefusalCategory::NamedCorruption), 63);
+        assert_eq!(count(RefusalCategory::NamedCorruption), 65);
     }
 
     #[test]
@@ -229,5 +236,51 @@ mod tests {
         assert_eq!(classify_refusal("caller_refused:journal_corrupt:some_name"), RefusalCategory::NamedCorruption);
         assert_eq!(classify_refusal("caller_refused:incomplete_intent_pending"), RefusalCategory::Decide);
         assert_eq!(classify_refusal("caller_refused:approval_expired"), RefusalCategory::SafeStop);
+    }
+
+    #[test]
+    fn classify_edges_never_soften() {
+        for name in [
+            "caller_refused:approval_expired:", // empty detail: still the named reason
+            "CALLER_REFUSED:approval_expired",  // case variant: foreign
+            " caller_refused:approval_expired", // whitespace: foreign
+            "xcaller_refused:approval_expired", // spoofed prefix
+            "note: caller_refused:incomplete_intent_pending", // embedded
+        ] {
+            let c = classify_refusal(name);
+            if name.ends_with("approval_expired:") {
+                assert_eq!(c, RefusalCategory::SafeStop, "{}", name);
+            } else {
+                assert_eq!(c, RefusalCategory::NamedCorruption, "{}", name);
+            }
+        }
+        // Detail with extra colons cannot smuggle a softer category.
+        assert_eq!(
+            classify_refusal("caller_refused:journal_corrupt:approval_expired"),
+            RefusalCategory::NamedCorruption
+        );
+    }
+
+    #[test]
+    fn decide_set_matches_independent_oracle() {
+        // Separately maintained expectation (council 264): every Decide
+        // name must truly require Yassin's decision; adding one to the
+        // table without updating this oracle fails.
+        let decide: Vec<&str> = REFUSAL_TABLE
+            .iter()
+            .filter(|(_, c)| *c == RefusalCategory::Decide)
+            .map(|(n, _)| *n)
+            .collect();
+        let expected: std::collections::BTreeSet<&str> = [
+            "caller_refused:full_view_attestation_required",
+            "caller_refused:incomplete_intent_pending",
+            "enable_refused:incomplete_intent_pending",
+            "enable_undo_refused:hash_mismatch_user_modified",
+            "enable_refused:escape_debt_unacknowledged",
+        ]
+        .into_iter()
+        .collect();
+        let got: std::collections::BTreeSet<&str> = decide.into_iter().collect();
+        assert_eq!(got, expected, "decide set drifted from oracle");
     }
 }

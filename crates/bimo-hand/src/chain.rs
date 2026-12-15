@@ -75,7 +75,11 @@ fn explain(reason: &str) -> (String, String, String) {
             // Contract refusals are explained through the supervisor's
             // refusal surface (category title + named reason), never as
             // a generic stop. Foreign reasons keep the generic surface.
-            if other.contains("_refused:") {
+            if other.starts_with("caller_refused:")
+                || other.starts_with("enable_refused:")
+                || other.starts_with("enable_act_refused:")
+                || other.starts_with("enable_undo_refused:")
+            {
                 let (_category, title) = crate::supervisor::refusal_surface(other);
                 (
                     title.into(),
