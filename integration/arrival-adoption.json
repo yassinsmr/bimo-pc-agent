@@ -34,7 +34,8 @@
   {
    "depends_declared": [
     "glass-island",
-    "island"
+    "island",
+    "summary-gate"
    ],
    "evidence": {
     "body_sha256": "510084e2145b752aa46038918b974649e276900b2dffaa632121fb12b61e3f49",
@@ -69,6 +70,11 @@
    "part": "island",
    "reason": "built, eye->island proven Linux/state-logic only; Windows/glass rendering unproven (gate 128)",
    "trigger": "adopt when slice trace rerun on Legion Windows/glass under Council 128 proof"
+  },
+  {
+   "part": "summary-gate",
+   "reason": "built, eye->summary-gate proven Linux/state-logic only; glass rendering unproven (gate 128)",
+   "trigger": "adopt when summary-gate->glass-island proven on Legion Windows/glass under Council 128 proof"
   }
  ],
  "law": "Council 237 consumer-or-exit + authenticity-probes->arrival-package: no part enters the arrival package without re-derived evidence (a named test in a named file, present in this repo). Planned/paper parts are never adopted. Semi-orphans stay out until their consumer trigger fires. Authenticity probes produce the evidence and stay outside the installer.",
