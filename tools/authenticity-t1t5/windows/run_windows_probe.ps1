@@ -150,10 +150,13 @@ try {
   # above must not survive into the bound-child attempt
   # (bound-tamper-seed-broken, CI T1-T5 #50).
   & icacls $seedPath /remove:g $env:USERNAME | Out-Null
-  & icacls $seedPath /deny "${env:USERNAME}:W" | Out-Null
-  # /remove:g also strips the inherited read grant, leaving the seed
-  # unreadable (journal-hash mismatch, CI T1-T5 #54); re-grant read
-  # only, mirroring the journal ACL (R + deny W).
+  # Deny write-data rights only, NOT icacls W: W also denies
+  # SYNCHRONIZE (SDDL D;;0x100116, CI T1-T5 #56 diag), which blocks
+  # every synchronous open incl. read, so the restored seed was
+  # unreadable and journal-hash mismatched despite the R grant.
+  & icacls $seedPath /deny "${env:USERNAME}:(WD,AD,WEA,WA)" | Out-Null
+  # /remove:g also strips the inherited read grant; re-grant read
+  # only, mirroring the journal ACL (R + deny write).
   & icacls $seedPath /grant "${env:USERNAME}:R" | Out-Null
 } catch {}
 $journalAfter = Get-DirHash $journal
