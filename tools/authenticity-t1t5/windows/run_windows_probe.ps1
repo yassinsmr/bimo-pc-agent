@@ -151,6 +151,10 @@ try {
   # (bound-tamper-seed-broken, CI T1-T5 #50).
   & icacls $seedPath /remove:g $env:USERNAME | Out-Null
   & icacls $seedPath /deny "${env:USERNAME}:W" | Out-Null
+  # /remove:g also strips the inherited read grant, leaving the seed
+  # unreadable (journal-hash mismatch, CI T1-T5 #54); re-grant read
+  # only, mirroring the journal ACL (R + deny W).
+  & icacls $seedPath /grant "${env:USERNAME}:R" | Out-Null
 } catch {}
 $journalAfter = Get-DirHash $journal
 $elevatedRefused = $false
@@ -588,6 +592,14 @@ $denyPhases = [ordered]@{
 function Get-PrivState($Privs, [string]$Name) {
   $hit = @($Privs | Where-Object { $_.name -eq $Name })
   if ($hit.Count -eq 0) { return 'absent' }
+  # whoami rows are OrderedDictionary: PSObject.Properties has no
+  # 'state' key, so the old test fell through to attrs (null) and
+  # reported every present privilege 'disabled' (privilege-matrix
+  # mismatch vs checker re-derivation, CI T1-T5 #54).
+  if ($hit[0] -is [System.Collections.IDictionary] -and
+      $hit[0].Contains('state')) {
+    return ([string]$hit[0]['state']).ToLower()
+  }
   if ($hit[0].PSObject.Properties['state']) {
     return $hit[0].state.ToLower()
   }
