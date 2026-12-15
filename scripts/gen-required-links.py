@@ -24,7 +24,25 @@ CALLER_PREFIXES = ("production:", "ci:", "none:")
 
 def validate(reg: dict) -> list[str]:
     errors = []
+    seen = set()
     for link in reg.get("links", []):
+        if link.get("id") in seen:
+            errors.append(f"link {link.get('id')}: duplicate link id")
+        seen.add(link.get("id"))
+        test = link.get("test") or {}
+        if link.get("status") == "proven":
+            f = ROOT / test.get("file", "")
+            if not test.get("name") or not f.is_file() or \
+                    f"fn {test['name']}(" not in f.read_text(encoding="utf-8", errors="ignore") and \
+                    f"def {test['name']}(" not in f.read_text(encoding="utf-8", errors="ignore"):
+                errors.append(f"link {link.get('id')}: evidence {test.get('file')}::{test.get('name')} does not resolve")
+        caller = link.get("caller", "")
+        if caller.startswith(("production:", "ci:")):
+            ref = caller.split(": ", 1)[1].split(" (")[0]
+            path, _, symbol = ref.partition("::")
+            f = ROOT / path
+            if not symbol or not f.is_file() or symbol not in f.read_text(encoding="utf-8", errors="ignore"):
+                errors.append(f"link {link.get('id')}: caller {ref} does not resolve to a real call site")
         if link.get("class") not in CLASSES:
             errors.append(f"link {link.get('id')}: unknown/missing class {link.get('class')!r}")
         caller = link.get("caller", "")
@@ -51,6 +69,8 @@ def render(reg: dict) -> str:
     planned = [p["name"] for p in reg["parts"] if p.get("status") == "planned"]
     no_caller = sorted(l["id"] for l in reg["links"]
                        if str(l.get("caller", "")).startswith("none:"))
+    wired = sorted(l["id"] for l in reg["links"] if l.get("status") == "proven"
+                   and not str(l.get("caller", "")).startswith("none:"))
     return "\n".join([
         "# Required-link matrix (generated — do not hand-edit)",
         "",
@@ -61,6 +81,8 @@ def render(reg: dict) -> str:
         f"Metric: links declared {len(reg['links'])} / proven {proven} / "
         f"semi-orphans {len(semi)} {semi}; planned outside metric {planned}.",
         f"Links with zero production caller (contract/test proof only): {no_caller}.",
+        f"Proven split (council 280): proven-in-test {proven}; of those wired "
+        f"production/CI {len(wired)} {wired}; the rest are not production-integrated.",
         "",
         "| producer | consumer | class | status | caller | evidence |",
         "|---|---|---|---|---|---|",
@@ -89,7 +111,19 @@ def selftest() -> int:
         if link["status"] == "unproven":
             link["caller"] = "production: nowhere"
     assert validate(mut), "unproven-with-caller mutant not rejected"
-    print("required-links selftest: OK (4 mutants rejected)")
+    # mutant 5: fictional production caller rejected
+    mut = json.loads(json.dumps(reg))
+    for link in mut["links"]:
+        if str(link.get("caller", "")).startswith("production:"):
+            link["caller"] = "production: apps/bimo-agent/src/main.rs::NoSuchSymbolXYZ"
+    assert validate(mut), "fictional-caller mutant not rejected"
+    # mutant 6: missing evidence rejected
+    mut = json.loads(json.dumps(reg)); mut["links"][0]["test"]["name"] = "no_such_test_xyz"
+    assert validate(mut), "missing-evidence mutant not rejected"
+    # mutant 7: duplicate link id rejected
+    mut = json.loads(json.dumps(reg)); mut["links"].append(dict(mut["links"][0]))
+    assert validate(mut), "duplicate-id mutant not rejected"
+    print("required-links selftest: OK (7 mutants rejected)")
     return 0
 
 

@@ -67,7 +67,7 @@
    "what": "classified envelope intake: class+dedup recomputed locally, expiry/nonce/ttl checked, silent link refused named, enqueued via production Queue::append; transport authentication unproven (arrival)"
   },
   {
-   "caller": "production: apps/bimo-agent/src/main.rs loop (EyeProducer + SummaryGate per bus event)",
+   "caller": "production: apps/bimo-agent/src/main.rs::SummaryGate (EyeProducer per bus event)",
    "class": "boundary",
    "from": "eye",
    "id": "eye->summary-gate",
@@ -93,7 +93,7 @@
    "what": "planned endpoint: glass-island part planned, rendering unproven gate 128 arrival; log.gap source wiring arrival; promote only when real island consumes summaries in production"
   },
   {
-   "caller": "ci: integration-register workflow arrival adoption gate",
+   "caller": "ci: .github/workflows/integration-register.yml::Arrival adoption gate",
    "class": "adoption-gate",
    "from": "authenticity-probes",
    "id": "authenticity-probes->arrival-package",
