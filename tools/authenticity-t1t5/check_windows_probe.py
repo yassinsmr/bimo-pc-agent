@@ -747,6 +747,8 @@ def check(result):
                 for k in ("restricted_err_text", "pos_err_text",
                           "mutant_err_text"))),
             ("journal-hash-hex", HEX64(acl.get("journal_before_sha256"))),
+            ("seed-deny-mask", _seed_deny_ok(acl.get("seed_sddl_final"))),
+            ("cleanup-performed", acl.get("cleanup_performed") is True),
         ) if not ok]
         errors.append("acl probe not green on re-derivation: "
                       + ",".join(named or ["other"]))
