@@ -527,7 +527,16 @@ mod tests {
 
 /// Produce the fresh summary the glass island consumes (cycle 425).
 /// Counts only; no path/title/content crosses this link.
+/// Window rule (council 266): only the last `window` events count,
+/// so an old warning cannot pin Alert forever; a clean window
+/// returns to Resting. Caller owns seq (monotonic per boot; a
+/// restart resets seq and the gate refuses replay until boot-epoch
+/// survivor lands) and the clock (unix secs, same domain as gate).
 pub fn summarize(events: &[EyeEvent], seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
+    summarize_window(events, 100, seq, produced_at_secs)
+}
+pub fn summarize_window(events: &[EyeEvent], window: usize, seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
+    let events = &events[events.len().saturating_sub(window)..];
     let warnings = events.iter().filter(|e| matches!(e, EyeEvent::Warning{..}|EyeEvent::HookRecoveryFailed{..}|EyeEvent::ShotFailed{..})).count() as u64;
     let gaps = events.iter().filter(|e| matches!(e, EyeEvent::LogGap{..})).count() as u64;
     bimo_core::EyeSummary { seq, produced_at_secs, events_total: events.len() as u64, warnings, gaps,

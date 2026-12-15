@@ -147,6 +147,12 @@ impl SummaryGate {
         self.last_seq = summary.seq;
         Ok(IslandGeometry::for_state(summary.island_state()))
     }
+    /// Refusal display (council 266): a refused summary shows Alert
+    /// geometry with the refusal name — never quiet Resting, never
+    /// frozen last state.
+    pub fn refusal_surface(&self, refusal: &'static str) -> (IslandGeometry, &'static str) {
+        (IslandGeometry::for_state(IslandState::Alert), refusal)
+    }
 }
 
 /// Windows proof-gate entry point. Runs the draw experiment and

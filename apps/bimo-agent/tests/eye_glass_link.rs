@@ -23,4 +23,25 @@ mod eye_glass {
         let geo = gate.accept(&calm, 1_121).unwrap();
         assert_eq!((geo.width, geo.height), (120.0, 36.0)); // Resting
     }
+
+    #[test]
+    fn eye_summary_window_boundary_and_refusal_surface() {
+        // Window: old warning falls out -> Resting again.
+        let mut ev = vec![EyeEvent::Warning { message: "x".into() }];
+        ev.extend((0..100).map(|_| EyeEvent::Heartbeat));
+        let s = bimo_eye::summarize(&ev, 1, 1_000);
+        assert_eq!(s.warnings, 0);
+        assert!(!s.last_event_type.contains('/')); // closed vocab, no paths
+        // Boundary: exactly 120s accepted, 121 refused.
+        let mut gate = bimo_island::SummaryGate::new();
+        assert!(gate.accept(&s, 1_120).is_ok());
+        let s2 = bimo_eye::summarize(&ev, 2, 1_000);
+        assert_eq!(gate.accept(&s2, 1_121).err(), Some("eye_summary_stale"));
+        // Seq restart (producer reboot, seq resets): refused named
+        // until boot-epoch survivor; refusal shows Alert, not Resting.
+        let s3 = bimo_eye::summarize(&ev, 1, 1_121);
+        let err = gate.accept(&s3, 1_121).err().unwrap();
+        let (geo, name) = gate.refusal_surface(err);
+        assert_eq!((geo.width, name), (320.0, "eye_summary_replayed"));
+    }
 }
