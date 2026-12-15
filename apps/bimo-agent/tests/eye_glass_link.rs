@@ -80,6 +80,28 @@ mod eye_glass {
     }
 
     #[test]
+    fn eye_producer_production_path_and_restart() {
+        // Cycle 432: the production caller path — bus events ->
+        // EyeProducer summary -> SummaryGate, as wired in main.rs.
+        use bimo_core::{Event, EyeProducer};
+        let mut eye = EyeProducer::new(1);
+        let mut gate = bimo_island::SummaryGate::new();
+        let s = eye.observe(&Event::Alert { text: "x".into() }, 1_000);
+        assert_eq!(gate.accept(&s, 1_000).unwrap().width, 320.0);
+        // Same summary again: replayed, named.
+        assert_eq!(gate.accept(&s, 1_000).err(), Some("eye_summary_replayed"));
+        // Restart with minted greater epoch: seq reset accepted.
+        let mut eye2 = EyeProducer::new(2);
+        let s2 = eye2.observe(&Event::FileChanged { path: "p".into() }, 1_010);
+        assert_eq!(s2.seq, 1);
+        assert!(gate.accept(&s2, 1_010).is_ok());
+        // Mint failure epoch 0: refused named, never silent calm.
+        let mut eye0 = EyeProducer::new(0);
+        let s0 = eye0.observe(&Event::FileChanged { path: "p".into() }, 1_020);
+        assert_eq!(gate.accept(&s0, 1_020).err(), Some("eye_summary_epoch_unknown"));
+    }
+
+    #[test]
     fn eye_summary_epoch_poisoning_and_gate_restart_window() {
         // Council 274: poisoning is named behaviour, not hidden.
         let ev = vec![EyeEvent::Heartbeat];

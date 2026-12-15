@@ -127,6 +127,112 @@ impl EyeSummary {
     }
 }
 
+/// Production eye producer (cycle 432, integration oldest item):
+/// observes the real bus events the agent loop receives and mints
+/// the `EyeSummary` the island gate consumes — the summary source
+/// is the live event stream, never a fabricated fixture. Window
+/// semantics mirror `bimo_eye::summarize_window` (last 100 events;
+/// an old warning falls out and calm returns). Knowledge only:
+/// counts and a closed-vocabulary type name, never paths or text.
+/// Named limitation: the bus carries no gap signal yet, so `gaps`
+/// is 0 by construction, not a claim that no gap occurred; wiring
+/// the eye crate's `log.gap` source is arrival work. `boot_epoch`
+/// is caller-minted per the council 274 contract (see
+/// `mint_boot_epoch`); 0 passes through and the gate refuses it
+/// named `eye_summary_epoch_unknown` — never a guess here.
+#[derive(Debug)]
+pub struct EyeProducer {
+    boot_epoch: u64,
+    seq: u64,
+    window: std::collections::VecDeque<bool>, // true = warning
+    last_event_type: &'static str,
+}
+
+impl EyeProducer {
+    pub const WINDOW: usize = 100;
+
+    pub fn new(boot_epoch: u64) -> Self {
+        EyeProducer { boot_epoch, seq: 0, window: std::collections::VecDeque::new(), last_event_type: "none" }
+    }
+
+    /// Closed vocabulary, mirroring the eye log type names.
+    fn type_name(ev: &Event) -> &'static str {
+        match ev {
+            Event::App { opened: true, .. } => "app.open",
+            Event::App { opened: false, .. } => "app.close",
+            Event::FileChanged { .. } => "file.changed",
+            Event::ScanResult { clean: true, .. } => "guard.scan_clean",
+            Event::ScanResult { clean: false, .. } => "guard.scan_dirty",
+            Event::AgentWork { started: true, .. } => "agent.work_started",
+            Event::AgentWork { started: false, .. } => "agent.work_done",
+            Event::AgentSpeaking { speaking: true } => "agent.speaking",
+            Event::AgentSpeaking { speaking: false } => "agent.silent",
+            Event::Alert { .. } => "eye.warning",
+            Event::Shutdown => "agent.stop",
+        }
+    }
+
+    fn is_warning(ev: &Event) -> bool {
+        matches!(ev, Event::Alert { .. } | Event::ScanResult { clean: false, .. })
+    }
+
+    /// Observe one bus event and mint its summary. `seq` strictly
+    /// increases within the boot; a restart must carry a greater
+    /// `boot_epoch` or the gate refuses the reset as replayed.
+    pub fn observe(&mut self, ev: &Event, now_secs: u64) -> EyeSummary {
+        self.window.push_back(Self::is_warning(ev));
+        while self.window.len() > Self::WINDOW {
+            self.window.pop_front();
+        }
+        self.last_event_type = Self::type_name(ev);
+        self.seq = self.seq.saturating_add(1);
+        EyeSummary {
+            boot_epoch: self.boot_epoch,
+            seq: self.seq,
+            produced_at_secs: now_secs,
+            events_total: self.window.len() as u64,
+            warnings: self.window.iter().filter(|w| **w).count() as u64,
+            gaps: 0,
+            last_event_type: self.last_event_type.to_string(),
+        }
+    }
+}
+
+/// Mint a boot epoch from a named persisted counter file (council
+/// 274 minting contract; survivor 275 caller checklist): non-zero,
+/// strictly increasing across boots, never reused. The counter is
+/// incremented and durably replaced (temp file + rename) BEFORE
+/// the epoch is handed out, so a crash cannot reissue it. Any
+/// failure — unreadable/corrupt counter, unwritable directory,
+/// overflow — returns 0, which the gate refuses named
+/// `eye_summary_epoch_unknown`; failure never guesses an epoch.
+/// A missing file is a first boot (epoch 1); a present but
+/// unparsable file is corruption, not a first boot.
+pub fn mint_boot_epoch(counter_path: &std::path::Path) -> u64 {
+    let current: u64 = match std::fs::read_to_string(counter_path) {
+        Ok(text) => match text.trim().parse() {
+            Ok(n) => n,
+            Err(_) => return 0,
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => return 0,
+    };
+    let next = match current.checked_add(1) {
+        Some(n) if n > 0 => n,
+        _ => return 0,
+    };
+    let tmp = counter_path.with_extension("tmp");
+    let write = std::fs::write(&tmp, format!("{next}\n"))
+        .and_then(|()| std::fs::rename(&tmp, counter_path));
+    match write {
+        Ok(()) => next,
+        Err(_) => {
+            let _ = std::fs::remove_file(&tmp);
+            0
+        }
+    }
+}
+
 /// The event bus: producers send, the agent loop blocks on `recv()`.
 pub struct Bus {
     pub tx: Sender<Event>,
@@ -193,5 +299,47 @@ mod tests {
         // A plain file change does not disturb the island.
         s = s.on_event(&Event::FileChanged { path: "x".into() });
         assert_eq!(s, IslandState::Alert);
+    }
+
+    #[test]
+    fn eye_producer_counts_window_and_seq() {
+        let mut p = EyeProducer::new(7);
+        let s1 = p.observe(&Event::Alert { text: "x".into() }, 1_000);
+        assert_eq!((s1.boot_epoch, s1.seq, s1.events_total, s1.warnings), (7, 1, 1, 1));
+        assert_eq!(s1.last_event_type, "eye.warning");
+        assert_eq!(s1.island_state(), IslandState::Alert);
+        let s2 = p.observe(&Event::ScanResult { path: "p".into(), clean: false }, 1_001);
+        assert_eq!((s2.seq, s2.warnings, s2.last_event_type.as_str()), (2, 2, "guard.scan_dirty"));
+        // Window fall-out: 100 calm events push both warnings out.
+        let mut last = s2;
+        for i in 0..100 {
+            last = p.observe(&Event::FileChanged { path: "p".into() }, 1_002 + i);
+        }
+        assert_eq!((last.events_total, last.warnings), (100, 0));
+        assert_eq!(last.island_state(), IslandState::Resting);
+        assert_eq!(last.seq, 102);
+        // Epoch 0 passes through unguessed (gate refuses it named).
+        let mut p0 = EyeProducer::new(0);
+        assert_eq!(p0.observe(&Event::Shutdown, 5).boot_epoch, 0);
+    }
+
+    #[test]
+    fn mint_boot_epoch_increases_and_fails_closed() {
+        let dir = std::env::temp_dir().join(format!("bimo-epoch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let counter = dir.join("boot-epoch");
+        assert_eq!(mint_boot_epoch(&counter), 1); // first boot
+        assert_eq!(mint_boot_epoch(&counter), 2); // strictly increasing
+        assert_eq!(mint_boot_epoch(&counter), 3);
+        // Corrupt counter is not a first boot: refuse, never guess.
+        std::fs::write(&counter, "not-a-number").unwrap();
+        assert_eq!(mint_boot_epoch(&counter), 0);
+        // Overflow refuses instead of wrapping to a reused epoch.
+        std::fs::write(&counter, u64::MAX.to_string()).unwrap();
+        assert_eq!(mint_boot_epoch(&counter), 0);
+        // Unwritable location refuses.
+        assert_eq!(mint_boot_epoch(&dir.join("missing").join("boot-epoch")), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
