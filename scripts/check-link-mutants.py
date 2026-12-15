@@ -71,6 +71,17 @@ def main() -> int:
                 print(f"link-mutant {link['id']} {kind} rejected")
             else:
                 errors.append(f"mutant accepted: {link['id']} {kind}")
+    # Planned-endpoint mutant (Council 278 F21): proven to a planned part rejects.
+    m = copy.deepcopy(reg)
+    planned = [p["name"] for p in m["parts"] if p.get("status") == "planned"]
+    if planned and proven:
+        for l in m["links"]:
+            if l["id"] == proven[0]["id"]:
+                l["to"] = planned[0]
+        if check_mutant(gate, m):
+            print("link-mutant semantic planned-endpoint rejected")
+        else:
+            errors.append("mutant accepted: planned-endpoint")
     # Semantic mutants (Council 248): realistic drift, not just gate fields.
     semantic = {}
     if len(proven) >= 2:

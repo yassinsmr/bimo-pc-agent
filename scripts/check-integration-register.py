@@ -38,6 +38,9 @@ def check(reg_path: pathlib.Path) -> list[str]:
                 errors.append(f"link {link.get('id')}: unknown part {link.get(side)}")
             linked.add(link.get(side))
         if link.get("status") == "proven":
+            for side in ("from", "to"):
+                if parts.get(link.get(side), {}).get("status") == "planned":
+                    errors.append(f"link {link['id']}: proven but {side} endpoint {link.get(side)} is planned (council 278)")
             test = link.get("test") or {}
             name, rel = test.get("name", ""), test.get("file", "")
             if not name:

@@ -1,10 +1,10 @@
-//! eye->glass-island (cycle 425): fresh eye summary consumed by the
+//! eye->summary-gate (cycle 425, relabelled 434): fresh eye summary consumed by the
 //! island gate; stale/silent/future/replayed refused by name (cut
 //! test). State consumption only — glass rendering unproven (128).
 mod eye_glass {
     use bimo_eye::EyeEvent;
     #[test]
-    // proves: eye->glass-island
+    // proves: eye->summary-gate
     fn eye_summary_fresh_consumed_stale_named() {
         let ev = vec![EyeEvent::Heartbeat, EyeEvent::Warning { message: "x".into() }];
         let s = bimo_eye::summarize(&ev, 1, 1, 1_000);
