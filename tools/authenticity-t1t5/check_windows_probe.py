@@ -751,7 +751,9 @@ def check(result):
             ("cleanup-performed", acl.get("cleanup_performed") is True),
         ) if not ok]
         errors.append("acl probe not green on re-derivation: "
-                      + ",".join(named or ["other"]))
+                      + ",".join(named or ["other"])
+                      + (" seed_sddl_final=%r" % acl.get("seed_sddl_final")
+                         if "seed-deny-mask" in named else ""))
     if not derived_pipe:
         errors.append("pipe probe not green on re-derivation "
                       "(client identity/squat refusal)")
