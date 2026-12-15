@@ -1,46 +1,47 @@
 {
  "adopted": [
   {
+   "depends_declared": [],
    "evidence": {
+    "body_sha256": "fc9069b732b620241ee37a3af0e42fbded519a55b35f1958b95782a438e47af7",
     "file": "crates/bimo-hand/src/chain.rs",
-    "name": "chain_refusal_eicar",
-    "body_sha256": "fc9069b732b620241ee37a3af0e42fbded519a55b35f1958b95782a438e47af7"
+    "name": "chain_refusal_eicar"
    },
-   "part": "guardian",
-   "depends_declared": []
+   "part": "guardian"
   },
   {
-   "evidence": {
-    "file": "crates/bimo-hand/src/chain.rs",
-    "name": "chain_cut_supervisor_named",
-    "body_sha256": "b488052403a482d652ea5b00a0d2465e0e6ebac23312db570960fed21ba78f73"
-   },
-   "part": "supervisor",
    "depends_declared": [
     "supervisor-contract"
-   ]
+   ],
+   "evidence": {
+    "body_sha256": "b488052403a482d652ea5b00a0d2465e0e6ebac23312db570960fed21ba78f73",
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_cut_supervisor_named"
+   },
+   "part": "supervisor"
   },
   {
-   "evidence": {
-    "file": "crates/bimo-hand/src/chain.rs",
-    "name": "chain_shadow_accept_clean",
-    "body_sha256": "d9ac380371ba3b84ac1c32cc7d5070cc7e1bf53c41894b3f13e637218f19505a"
-   },
-   "part": "hand",
    "depends_declared": [
     "secure-link"
-   ]
+   ],
+   "evidence": {
+    "body_sha256": "d9ac380371ba3b84ac1c32cc7d5070cc7e1bf53c41894b3f13e637218f19505a",
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_shadow_accept_clean"
+   },
+   "part": "hand"
   },
   {
-   "evidence": {
-    "file": "crates/bimo-hand/src/chain.rs",
-    "name": "chain_meaning_flip",
-    "body_sha256": "510084e2145b752aa46038918b974649e276900b2dffaa632121fb12b61e3f49"
-   },
-   "part": "eye",
    "depends_declared": [
-    "glass-island"
-   ]
+    "glass-island",
+    "island"
+   ],
+   "evidence": {
+    "body_sha256": "510084e2145b752aa46038918b974649e276900b2dffaa632121fb12b61e3f49",
+    "file": "crates/bimo-hand/src/chain.rs",
+    "name": "chain_meaning_flip"
+   },
+   "part": "eye"
   }
  ],
  "excluded": [
@@ -63,6 +64,11 @@
    "part": "supervisor-contract",
    "reason": "semi-orphan: paper, zero production calls",
    "trigger": "adopt when production call sites consume refusal names (shadow unfreeze decision)"
+  },
+  {
+   "part": "island",
+   "reason": "built, eye->island proven Linux/state-logic only; Windows/glass rendering unproven (gate 128)",
+   "trigger": "adopt when slice trace rerun on Legion Windows/glass under Council 128 proof"
   }
  ],
  "law": "Council 237 consumer-or-exit + authenticity-probes->arrival-package: no part enters the arrival package without re-derived evidence (a named test in a named file, present in this repo). Planned/paper parts are never adopted. Semi-orphans stay out until their consumer trigger fires. Authenticity probes produce the evidence and stay outside the installer.",
