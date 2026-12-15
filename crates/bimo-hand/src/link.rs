@@ -28,11 +28,20 @@ pub const MAX_TTL_SECS: u64 = 24 * 3600;
 /// revert_plan must never poison the queue file.
 pub const MAX_ENVELOPE_BYTES: usize = 64 * 1024;
 
+/// Only envelope schema this intake understands (council 263 M6).
+/// Any other version refuses by name; a future schema must bump
+/// this deliberately, never slip in as ignored fields.
+pub const ENVELOPE_SCHEMA_VERSION: u32 = 1;
+
 /// The envelope as delivered by the secure link. Every field that can
 /// be recomputed on this side (`class`, `dedup_key`) is recomputed;
 /// a mismatch is a named refusal, not a silent correction.
+/// Unknown fields refuse at JSON parse (deny_unknown_fields): a
+/// field this side does not understand is never silently dropped.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LinkEnvelope {
+    pub schema_version: u32,
     pub id: String,
     pub kind: String,
     pub args: Value,
@@ -107,6 +116,9 @@ pub fn intake_envelope(
     if serialized > MAX_ENVELOPE_BYTES {
         return Ok(refused("envelope_too_large", Some("secure-link")));
     }
+    if env.schema_version != ENVELOPE_SCHEMA_VERSION {
+        return Ok(refused("unknown_schema_version", Some("secure-link")));
+    }
     if env.id.is_empty() || env.id.len() > 128 {
         return Ok(refused("bad_id", Some("secure-link")));
     }
@@ -169,6 +181,29 @@ pub fn intake_envelope(
     }
 }
 
+/// Wire entry (council 263 M7): parse one envelope from raw JSON
+/// bytes as delivered by the link, then run the same intake.
+/// Adversarial JSON — malformed, wrong types, unknown fields,
+/// duplicate keys, deep nesting, oversized — refuses by name and
+/// queues nothing; it never panics and never partially enqueues.
+/// The size cap is enforced before parsing so a hostile payload
+/// cannot make the parser allocate without bound.
+pub fn intake_envelope_json(
+    data_dir: &Path,
+    raw: &[u8],
+    link_last_seen: u64,
+    now: u64,
+) -> Result<IntakeOutcome, String> {
+    if raw.len() > MAX_ENVELOPE_BYTES {
+        return Ok(refused("envelope_too_large", Some("secure-link")));
+    }
+    let env: LinkEnvelope = match serde_json::from_slice(raw) {
+        Ok(env) => env,
+        Err(_) => return Ok(refused("malformed_envelope_json", Some("secure-link"))),
+    };
+    intake_envelope(data_dir, &env, link_last_seen, now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +228,7 @@ mod tests {
 
     fn envelope(kind: &str, args: Value, now: u64) -> LinkEnvelope {
         LinkEnvelope {
+            schema_version: ENVELOPE_SCHEMA_VERSION,
             id: format!("cmd-{}", kind),
             kind: kind.to_string(),
             dedup_key: dedup_key_for(kind, &args),
@@ -316,5 +352,134 @@ mod tests {
             intake_envelope(&d, &replay, now, now).unwrap(),
             IntakeOutcome::Refused { ref reason, .. } if reason == "nonce_reused"
         ));
+    }
+
+    #[test]
+    fn link_unknown_schema_version_refused_by_name() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("schema");
+        let now = utc_now_secs();
+        // Struct path: unknown version refuses by name, queues nothing.
+        let mut env = envelope("download", json!({"url": "s"}), now);
+        env.schema_version = ENVELOPE_SCHEMA_VERSION + 1;
+        assert_eq!(
+            intake_envelope(&d, &env, now, now).unwrap(),
+            IntakeOutcome::Refused {
+                reason: "unknown_schema_version".into(),
+                named_neighbour: Some("secure-link".into()),
+            }
+        );
+        // Wire path: version 0 and a missing version both refuse.
+        let good = envelope("download", json!({"url": "s"}), now);
+        let mut wire = serde_json::to_value(&good).unwrap();
+        wire["schema_version"] = json!(0);
+        assert!(matches!(
+            intake_envelope_json(&d, wire.to_string().as_bytes(), now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "unknown_schema_version"
+        ));
+        wire.as_object_mut().unwrap().remove("schema_version");
+        assert!(matches!(
+            intake_envelope_json(&d, wire.to_string().as_bytes(), now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "malformed_envelope_json"
+        ));
+        // Unknown field refuses: never silently dropped.
+        let mut wire = serde_json::to_value(&good).unwrap();
+        wire["surprise"] = json!(true);
+        assert!(matches!(
+            intake_envelope_json(&d, wire.to_string().as_bytes(), now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "malformed_envelope_json"
+        ));
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 0);
+        // The well-formed wire envelope still enqueues.
+        let raw = serde_json::to_vec(&good).unwrap();
+        assert!(matches!(
+            intake_envelope_json(&d, &raw, now, now).unwrap(),
+            IntakeOutcome::Enqueued { .. }
+        ));
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn link_adversarial_json_fuzz_no_crash_no_queue_on_refusal() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("fuzz");
+        let now = utc_now_secs();
+        let good = envelope("download", json!({"url": "fuzz"}), now);
+        let base = serde_json::to_vec(&good).unwrap();
+        // Deterministic xorshift: same mutations every run.
+        let mut state: u64 = 0x9E3779B97F4A7C15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut queued_before = 0usize;
+        let mut refusals = 0usize;
+        for i in 0..2000 {
+            let mut raw = base.clone();
+            match i % 5 {
+                0 => {
+                    // Byte flips.
+                    for _ in 0..(next() % 8 + 1) {
+                        let pos = (next() as usize) % raw.len();
+                        raw[pos] = (next() % 256) as u8;
+                    }
+                }
+                1 => raw.truncate((next() as usize) % (raw.len() + 1)),
+                2 => {
+                    // Type swaps via JSON surgery on a random field.
+                    let mut v: Value = serde_json::from_slice(&base).unwrap();
+                    let keys: Vec<String> =
+                        v.as_object().unwrap().keys().cloned().collect();
+                    let k = keys[(next() as usize) % keys.len()].clone();
+                    v[&k] = match next() % 4 {
+                        0 => json!(null),
+                        1 => json!(-1),
+                        2 => json!([1, 2, 3]),
+                        _ => json!({"nested": {"deep": [true, null]}}),
+                    };
+                    raw = v.to_string().into_bytes();
+                }
+                3 => {
+                    // Deep nesting / duplicate keys / trailing garbage.
+                    raw = match next() % 3 {
+                        0 => format!("{{\"a\":{}}}", "[".repeat(500)).into_bytes(),
+                        1 => {
+                            let mut s = String::from_utf8(base.clone()).unwrap();
+                            s.insert_str(1, "\"id\":\"dup\",");
+                            s.into_bytes()
+                        }
+                        _ => {
+                            let mut r = base.clone();
+                            r.extend_from_slice(b"garbage");
+                            r
+                        }
+                    };
+                }
+                _ => {
+                    // Random garbage bytes.
+                    raw = (0..(next() % 512)).map(|_| (next() % 256) as u8).collect();
+                }
+            }
+            // Must never panic; refusal must queue nothing.
+            let out = intake_envelope_json(&d, &raw, now, now).unwrap();
+            let queued_now = Queue::open(&d).unwrap().read_all().unwrap().len();
+            match out {
+                IntakeOutcome::Refused { .. } => {
+                    refusals += 1;
+                    assert_eq!(queued_now, queued_before, "refusal queued at case {}", i);
+                }
+                IntakeOutcome::Enqueued { .. } => {
+                    assert_eq!(queued_now, queued_before + 1);
+                }
+                IntakeOutcome::Duplicate { .. } => {
+                    assert_eq!(queued_now, queued_before);
+                }
+            }
+            queued_before = queued_now;
+        }
+        // The fuzz really exercised refusals, not only accepts.
+        assert!(refusals > 1500, "only {} refusals", refusals);
     }
 }
