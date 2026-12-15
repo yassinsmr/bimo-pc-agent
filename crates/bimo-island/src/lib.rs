@@ -137,13 +137,50 @@ impl SurfaceGate {
 /// summary; stale/silent/future/replayed summaries are refused by
 /// name so the island never shows old calm over a dead eye.
 /// Display only — no authority. Glass rendering unproven (128).
+/// Read-only refusal counters (council 267 M10): knowledge for
+/// the night-audio delta, never authority — nothing reads them to
+/// change gate behaviour. Fields, not a map: unknown names cannot
+/// enter. No reset, no detail stored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SummaryRefusalCounters {
+    pub silent: u64,
+    pub from_future: u64,
+    pub stale: u64,
+    pub replayed: u64,
+    pub epoch_unknown: u64,
+    pub stale_epoch: u64,
+}
 #[derive(Debug, Default)]
-pub struct SummaryGate { last_seq: u64 }
+pub struct SummaryGate { last_epoch: u64, last_seq: u64, counters: SummaryRefusalCounters }
 impl SummaryGate {
-    pub fn new() -> Self { SummaryGate { last_seq: 0 } }
+    pub fn new() -> Self { SummaryGate::default() }
+    pub fn refusal_counters(&self) -> SummaryRefusalCounters { self.counters }
+    fn refuse(&mut self, name: &'static str) -> &'static str {
+        let c = &mut self.counters;
+        let slot = match name {
+            "eye_summary_silent" => &mut c.silent,
+            "eye_summary_from_future" => &mut c.from_future,
+            "eye_summary_stale" => &mut c.stale,
+            "eye_summary_replayed" => &mut c.replayed,
+            "eye_summary_epoch_unknown" => &mut c.epoch_unknown,
+            "eye_summary_stale_epoch" => &mut c.stale_epoch,
+            _ => return name,
+        };
+        *slot = slot.saturating_add(1);
+        name
+    }
     pub fn accept(&mut self, summary: &EyeSummary, now_secs: u64) -> Result<IslandGeometry, &'static str> {
-        summary.freshness(now_secs)?;
-        if summary.seq <= self.last_seq { return Err("eye_summary_replayed"); }
+        // Freshness first: a stale/future summary from a new epoch
+        // must not advance last_epoch and lock out the real boot.
+        if let Err(e) = summary.freshness(now_secs) { return Err(self.refuse(e)); }
+        if summary.boot_epoch == 0 { return Err(self.refuse("eye_summary_epoch_unknown")); }
+        if summary.boot_epoch < self.last_epoch { return Err(self.refuse("eye_summary_stale_epoch")); }
+        if summary.boot_epoch == self.last_epoch && summary.seq <= self.last_seq {
+            return Err(self.refuse("eye_summary_replayed"));
+        }
+        // Greater epoch = new boot: seq baseline resets (any greater
+        // epoch accepted; requiring +1 would wedge after two restarts).
+        self.last_epoch = summary.boot_epoch;
         self.last_seq = summary.seq;
         Ok(IslandGeometry::for_state(summary.island_state()))
     }

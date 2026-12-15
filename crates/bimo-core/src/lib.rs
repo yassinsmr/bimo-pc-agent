@@ -104,6 +104,9 @@ pub struct NeighbourSurface {
 /// fresh-state consumption and named refusal on stale/silent eye.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EyeSummary {
+    /// Caller-owned boot epoch (council 267 M6): increments per
+    /// producer restart so a seq reset is distinguishable from replay.
+    pub boot_epoch: u64,
     pub seq: u64,
     pub produced_at_secs: u64,
     pub events_total: u64,

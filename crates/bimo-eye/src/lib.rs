@@ -529,16 +529,16 @@ mod tests {
 /// Counts only; no path/title/content crosses this link.
 /// Window rule (council 266): only the last `window` events count,
 /// so an old warning cannot pin Alert forever; a clean window
-/// returns to Resting. Caller owns seq (monotonic per boot; a
-/// restart resets seq and the gate refuses replay until boot-epoch
-/// survivor lands) and the clock (unix secs, same domain as gate).
-pub fn summarize(events: &[EyeEvent], seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
-    summarize_window(events, 100, seq, produced_at_secs)
+/// returns to Resting. Caller owns boot_epoch (increments per
+/// restart, council 267 M6), seq (monotonic per boot) and the
+/// clock (unix secs, same domain as gate) — no hidden global.
+pub fn summarize(events: &[EyeEvent], boot_epoch: u64, seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
+    summarize_window(events, 100, boot_epoch, seq, produced_at_secs)
 }
-pub fn summarize_window(events: &[EyeEvent], window: usize, seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
+pub fn summarize_window(events: &[EyeEvent], window: usize, boot_epoch: u64, seq: u64, produced_at_secs: u64) -> bimo_core::EyeSummary {
     let events = &events[events.len().saturating_sub(window)..];
     let warnings = events.iter().filter(|e| matches!(e, EyeEvent::Warning{..}|EyeEvent::HookRecoveryFailed{..}|EyeEvent::ShotFailed{..})).count() as u64;
     let gaps = events.iter().filter(|e| matches!(e, EyeEvent::LogGap{..})).count() as u64;
-    bimo_core::EyeSummary { seq, produced_at_secs, events_total: events.len() as u64, warnings, gaps,
+    bimo_core::EyeSummary { boot_epoch, seq, produced_at_secs, events_total: events.len() as u64, warnings, gaps,
         last_event_type: events.last().map(|e| e.type_str().to_string()).unwrap_or_else(|| "none".into()) }
 }
