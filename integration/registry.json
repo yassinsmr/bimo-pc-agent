@@ -78,10 +78,13 @@
   {
    "from": "supervisor-contract",
    "id": "supervisor-contract->supervisor",
-   "status": "unproven",
-   "test": null,
+   "status": "proven",
+   "test": {
+    "file": "crates/bimo-hand/src/refusal.rs",
+    "name": "refusal_table_covers_every_emitted_name"
+   },
    "to": "supervisor",
-   "what": "refusal names consumed by production call sites; zero production calls today"
+   "what": "closed 99-name refusal table (decide 4/safe-stop 32/named-corruption 63) consumed by supervisor::refusal_surface and chain explain; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
   },
   {
    "from": "eye",
@@ -219,11 +222,11 @@
     "supervisor contract package"
    ],
    "exposes": [
-    "refusal names"
+    "refusal table + classify_refusal (crates/bimo-hand/src/refusal.rs)"
    ],
    "name": "supervisor-contract",
    "produces": [
-    "refusal map (paper, zero production calls)"
+    "closed refusal map consumed by supervisor; zero production caller entries today (identity arrival)"
    ],
    "status": "semi-orphan"
   },

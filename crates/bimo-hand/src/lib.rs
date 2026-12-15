@@ -20,6 +20,7 @@ pub mod guardian;
 pub mod link;
 pub mod organize;
 pub mod queue;
+pub mod refusal;
 pub mod revert;
 pub mod supervisor;
 #[cfg(test)]

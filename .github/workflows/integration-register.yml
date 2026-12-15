@@ -70,6 +70,7 @@ jobs:
           for d in crates/*hand; do
             cargo test --manifest-path "$d/Cargo.toml" chain:: 2>&1 | tee -a executed.log
             cargo test --manifest-path "$d/Cargo.toml" link:: 2>&1 | tee -a executed.log
+            cargo test --manifest-path "$d/Cargo.toml" refusal:: 2>&1 | tee -a executed.log
           done
           cargo test -p bimo-agent --test vertical_slice guardian_island_journal_slice 2>&1 | tee -a executed.log
       - name: Proven evidence actually executed (Council 245 survivor 10)

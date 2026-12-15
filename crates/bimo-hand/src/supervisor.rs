@@ -29,6 +29,16 @@
 //! crate still builds (and its non-Windows unit tests still run) on Linux.
 
 use crate::try_rename_dir;
+
+/// Supervisor consumption of the contract refusal vocabulary
+/// (supervisor-contract -> supervisor): classify a caller/enable
+/// refusal name into its island category. Unknown names are named
+/// corruption, never softer (council 200 hard rule). The supervisor
+/// owns this surface; the island only displays what it returns.
+pub fn refusal_surface(name: &str) -> (crate::refusal::RefusalCategory, &'static str) {
+    let category = crate::refusal::classify_refusal(name);
+    (category, category.island_title())
+}
 use std::path::Path;
 use std::time::{Duration, Instant};
 

@@ -71,11 +71,25 @@ fn explain(reason: &str) -> (String, String, String) {
             "الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.".into(),
             "فهمت".into(),
         ),
-        other => (
-            "توقف التنفيذ".into(),
-            format!("سبب التوقف: {}", other),
-            "عرض التفاصيل".into(),
-        ),
+        other => {
+            // Contract refusals are explained through the supervisor's
+            // refusal surface (category title + named reason), never as
+            // a generic stop. Foreign reasons keep the generic surface.
+            if other.contains("_refused:") {
+                let (_category, title) = crate::supervisor::refusal_surface(other);
+                (
+                    title.into(),
+                    format!("سبب التوقف: {}", other),
+                    "عرض التفاصيل".into(),
+                )
+            } else {
+                (
+                    "توقف التنفيذ".into(),
+                    format!("سبب التوقف: {}", other),
+                    "عرض التفاصيل".into(),
+                )
+            }
+        }
     }
 }
 
