@@ -59,13 +59,13 @@
   {
    "from": "eye",
    "id": "eye->glass-island",
-   "status": "unproven",
+   "status": "proven",
    "test": {
     "file": "apps/bimo-agent/tests/eye_glass_link.rs",
     "name": "eye_summary_fresh_consumed_stale_named"
    },
    "to": "glass-island",
-   "what": "production caller wired cycle 432: bimo-agent main loop observes every bus event via EyeProducer and consumes the fresh summary through SummaryGate; boot_epoch minted from persisted counter (mint failure = 0, refused named); status stays unproven pending council re-presentation; glass rendering unproven (gate 128); eye-crate log.gap source wiring arrival"
+   "what": "production caller proven cycle 434: bimo-agent main loop observes every bus event via EyeProducer and consumes the fresh summary through SummaryGate (87198cc + council276 now-conditions 08a2370: gaps unknown-not-zero, epoch mint fsync+exclusive lock); exact-head CI green on 08a2370 (proof-gate#249, windows-eye#114, T1-T5#78, Integration#48, eye-shot#69, Secret#91); claim scope Linux/state-logic + production caller only; glass rendering unproven (gate 128); eye-crate log.gap source wiring arrival"
   },
   {
    "from": "authenticity-probes",
