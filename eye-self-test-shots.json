@@ -47,7 +47,7 @@
       "status": "pass"
     },
     {
-      "detail": "240 lines verified",
+      "detail": "229 lines verified",
       "name": "hash chain valid",
       "status": "pass"
     },
@@ -82,7 +82,7 @@
       "status": "pass"
     },
     {
-      "detail": "240 events checked",
+      "detail": "229 events checked",
       "name": "every log line carries schema 1",
       "status": "pass"
     },
@@ -148,7 +148,7 @@
     }
   ],
   "crypto": "dpapi",
-  "events_total": 240,
+  "events_total": 229,
   "honest_limits": [
     "runner numbers do not prove device performance (flawhunt 11-z)",
     "no real fullscreen game on the runner; game capture is decided on the Legion (second gate)",
@@ -156,9 +156,9 @@
   ],
   "notes": [],
   "resources": {
-    "cpu_seconds": 0.25,
-    "elapsed_seconds": 67.3051341,
-    "rss_kb": 22960
+    "cpu_seconds": 0.421875,
+    "elapsed_seconds": 67.17101,
+    "rss_kb": 23016
   },
   "verdict": "pass"
 }
