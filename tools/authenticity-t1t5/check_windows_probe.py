@@ -21,7 +21,14 @@ HEX32 = lambda v: isinstance(v, str) and len(v) == 32 and \
     all(c in "0123456789abcdef" for c in v)
 HEX64 = lambda v: isinstance(v, str) and len(v) == 64 and \
     all(c in "0123456789abcdef" for c in v)
-SQUAT_ERRORS = {"ERROR_ACCESS_DENIED"}  # council 230: PIPE_BUSY is the maxInstances confound, not flag evidence
+SQUAT_ERRORS = {"ERROR_ACCESS_DENIED"}
+# Council 242 (cycle 420): same-user attacker recorded separately and
+# the claim is explicitly downgraded to the bound child only.
+CLAIM_SCOPE = ("naive-write-refusal-only; owner-reacl-and-bound-"
+               "tamper-recorded; same-user-attacker-recorded-claim-"
+               "downgraded-to-bound-child-only")
+DENY_PHASES = ("initial", "after_owner_reacl", "after_reset",
+               "after_bound", "final")  # council 230: PIPE_BUSY is the maxInstances confound, not flag evidence
 # Council 231 idea M8 (cycle 406): an enabled bypass privilege in the
 # restricted token would invalidate the ACL-denial evidence (backup/
 # restore/take-ownership/debug read past DACLs), so the dump is checked,
@@ -82,7 +89,8 @@ def _fingerprint_side(v):
             "integrity_attrs", "privileges", "elevation",
             "elevation_type", "is_restricted", "owner_sid",
             "primary_group_sid", "pid", "process_creation_utc",
-            "session_id", "logon_session_hmac", "run_nonce"}:
+            "session_id", "logon_session_hmac", "run_nonce",
+            "mac_verify_ack"}:
         return False
     privs = v["privileges"]
     if not isinstance(privs, list) or not (1 <= len(privs) <= 64):
@@ -117,7 +125,8 @@ def _fingerprint_side(v):
             and type(v["session_id"]) is int
             and 0 <= v["session_id"] <= 0xFFFFFFFF
             and HEX64(v["logon_session_hmac"])
-            and HEX32(v["run_nonce"]))
+            and HEX32(v["run_nonce"])
+            and v["mac_verify_ack"] is True)
 
 def _restricted_relation(child, parent):
     """O1 predicate: True only if child reads as the privilege-stripped
@@ -403,6 +412,11 @@ def check(result):
                    "owner_kind_initial", "owner_kind_final", "acl_drift_detected",
                    "acl_reset_performed", "acl_reset_reason",
                    "claim_scope", "restricted_err_text",
+                   "seed_sha256_before_lock",
+                   "seed_same_length_tamper_detected",
+                   "seed_length_unchanged_during_tamper",
+                   "seed_restored_sha256", "deny_phases",
+                   "same_user_attacker",
                    "pos_err_text", "mutant_err_text"}
     if set(acl) - allowed_acl:
         errors.append(f"acl unknown fields {sorted(set(acl) - allowed_acl)}")
@@ -431,8 +445,7 @@ def check(result):
         _bool(acl.get("owner_reacl_succeeded")) and
         isinstance(acl.get("journal_sddl"), str) and
         "(D;" in acl["journal_sddl"] and
-        acl.get("claim_scope") ==
-            "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded" and
+        acl.get("claim_scope") == CLAIM_SCOPE and
         all(isinstance(acl.get(k), str) and "(D;" in acl[k]
             for k in ("journal_sddl_initial", "journal_sddl_after_reset",
                       "journal_sddl_final")) and
@@ -453,7 +466,40 @@ def check(result):
         acl.get("owner_kind_final") == acl.get("owner_kind_initial") and
         all(isinstance(acl.get(k), str) and len(acl[k]) <= 64
             for k in ("restricted_err_text", "pos_err_text",
-                      "mutant_err_text")))
+                      "mutant_err_text")) and
+        # Council 242-1: seed content fingerprint before lock, a
+        # same-length write after owner re-ACL is detected by hash
+        # (length alone cannot see it), then restored byte-exact.
+        HEX64(acl.get("seed_sha256_before_lock")) and
+        acl.get("seed_same_length_tamper_detected") is True and
+        acl.get("seed_length_unchanged_during_tamper") is True and
+        acl.get("seed_restored_sha256") ==
+            acl.get("seed_sha256_before_lock") and
+        # Council 242-5: frozen deny-ACE phase classification,
+        # re-derived from the SDDL strings; final must keep deny.
+        isinstance(acl.get("deny_phases"), dict) and
+        set(acl["deny_phases"]) == set(DENY_PHASES) and
+        all(acl["deny_phases"][ph] ==
+            ("deny-present" if isinstance(
+                acl.get("journal_sddl" if ph == "initial" else
+                        "journal_sddl_" + ph), str) and
+             "(D;" in acl["journal_sddl" if ph == "initial" else
+                          "journal_sddl_" + ph]
+             else "deny-absent")
+            for ph in DENY_PHASES) and
+        acl["deny_phases"]["initial"] == "deny-present" and
+        acl["deny_phases"]["after_reset"] == "deny-present" and
+        acl["deny_phases"]["final"] == "deny-present" and
+        # Council 242-2: separate same-user attacker, outcomes
+        # recorded honestly (success does not fail the probe; it
+        # caps the claim, which CLAIM_SCOPE states).
+        isinstance(acl.get("same_user_attacker"), dict) and
+        set(acl["same_user_attacker"]) == {
+            "pre_reacl_delete_succeeded",
+            "pre_reacl_rename_succeeded",
+            "pre_reacl_append_succeeded", "reacl_succeeded",
+            "post_reacl_delete_succeeded"} and
+        all(_bool(v) for v in acl["same_user_attacker"].values()))
     pid = pipe.get("client_pid")
     derived_pipe = (
         type(pid) is int and pid > 0 and
@@ -473,7 +519,8 @@ def check(result):
     if set(token) - {"restricted_privileges", "parent_privilege_count",
                      "parent_privileges", "discriminating_privilege",
                      "dump_diag", "fingerprint", "bound_child",
-                     "unrestricted_fingerprint"}:
+                     "unrestricted_fingerprint", "privilege_matrix",
+                     "parent_elevation", "mac_audit"}:
         errors.append("token unknown fields (closed schema)")
     privs = token.get("restricted_privileges")
     priv_ok = isinstance(privs, list) and 1 <= len(privs) <= 64
@@ -542,6 +589,59 @@ def check(result):
                 disc["restricted_present"] is False and
                 disc["bound_present"] is False):
             fp_ok, fp_reason = False, "negative-control-validity"
+        if fp_ok:
+            # Council 242-3/4: privilege discrimination matrix
+            # re-derived from the raw lists; parent elevation
+            # declared and matching the fingerprint; MAC audit ack.
+            def _whoami_states(lst):
+                return {e["name"]: e["state"].lower() for e in lst} \
+                    if isinstance(lst, list) else {}
+            def _attr_states(side):
+                return {e["name"]: ("enabled" if e["attrs"] & 2
+                                     else "disabled")
+                        for e in side["privileges"]} \
+                    if isinstance(side, dict) else {}
+            sides = {
+                "parent": _whoami_states(pw),
+                "restricted": _whoami_states(privs),
+                "bound": _whoami_states(
+                    (token.get("bound_child") or {}).get("privileges")),
+                "unrestricted": _attr_states(
+                    token.get("unrestricted_fingerprint"))}
+            matrix = token.get("privilege_matrix")
+            want_matrix = [
+                {"name": n,
+                 **{k: sides[k].get(n, "absent") for k in sides}}
+                for n in sorted(BYPASS_PRIVILEGES)]
+            if matrix != want_matrix or any(
+                    row["restricted"] != "absent" or
+                    row["bound"] != "absent" for row in want_matrix):
+                fp_ok, fp_reason = False, "privilege-matrix"
+            pe = token.get("parent_elevation")
+            if fp_ok and not (
+                    isinstance(pe, dict) and set(pe) == {
+                        "elevation", "elevation_type", "sedebug_state",
+                        "assumption"} and
+                    pe["elevation"] == parent_side["elevation"] and
+                    pe["elevation_type"] ==
+                        parent_side["elevation_type"] and
+                    pe["sedebug_state"] ==
+                        sides["parent"].get("SeDebugPrivilege",
+                                            "absent") and
+                    pe["sedebug_state"] in ("enabled", "disabled") and
+                    pe["assumption"] ==
+                        "parent-elevation-recorded;negative-control-"
+                        "requires-sedebug-present"):
+                fp_ok, fp_reason = False, "parent-elevation-declared"
+            ma = token.get("mac_audit")
+            if fp_ok and not (
+                    isinstance(ma, dict) and set(ma) == {
+                        "verify_ack_all", "leak_scan_clean",
+                        "key_destroyed"} and
+                    ma["verify_ack_all"] is True and
+                    ma["leak_scan_clean"] is True and
+                    ma["key_destroyed"] is True):
+                fp_ok, fp_reason = False, "mac-audit"
     derived_token = priv_ok and type(ppc) is int and ppc > 0 \
         and diag_ok and fp_ok
     if not derived_token:
@@ -586,8 +686,16 @@ def check(result):
                 ("current-user", "administrators") and
                 acl.get("owner_kind_final") ==
                 acl.get("owner_kind_initial")),
-            ("claim-scope", acl.get("claim_scope") ==
-                "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded"),
+            ("claim-scope", acl.get("claim_scope") == CLAIM_SCOPE),
+            ("seed-content", HEX64(acl.get("seed_sha256_before_lock"))
+                and acl.get("seed_same_length_tamper_detected") is True
+                and acl.get("seed_restored_sha256") ==
+                    acl.get("seed_sha256_before_lock")),
+            ("deny-phases-final",
+                (acl.get("deny_phases") or {}).get("final") ==
+                    "deny-present"),
+            ("same-user-attacker",
+                isinstance(acl.get("same_user_attacker"), dict)),
             ("trustlevel", acl.get("restricted_trustlevel") == "0x20000"),
             ("elevated-bool", _bool(acl.get("elevated_write_refused"))),
             ("admin-scope", acl.get("admin_scope") == "out-of-scope-declared"),
@@ -657,8 +765,19 @@ def _good():
                     "acl_drift_detected": True,
                     "acl_reset_performed": True,
                     "acl_reset_reason": "owner-reacl-drift-explicit-reset",
-                    "claim_scope":
-                        "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded",
+                    "claim_scope": CLAIM_SCOPE,
+                    "seed_sha256_before_lock": "e" * 64,
+                    "seed_same_length_tamper_detected": True,
+                    "seed_length_unchanged_during_tamper": True,
+                    "seed_restored_sha256": "e" * 64,
+                    "deny_phases": {ph: "deny-present"
+                                    for ph in DENY_PHASES},
+                    "same_user_attacker": {
+                        "pre_reacl_delete_succeeded": False,
+                        "pre_reacl_rename_succeeded": False,
+                        "pre_reacl_append_succeeded": False,
+                        "reacl_succeeded": True,
+                        "post_reacl_delete_succeeded": True},
                     "restricted_err_text": "Access is denied.",
                     "pos_err_text": "", "mutant_err_text": ""},
             "pipe": {"client_pid": 4242,
@@ -684,6 +803,23 @@ def _good():
                           "unrestricted_present": True,
                           "restricted_present": False,
                           "bound_present": False},
+                      "privilege_matrix": [
+                          {"name": n,
+                           "parent": "disabled" if n ==
+                               "SeDebugPrivilege" else "absent",
+                           "restricted": "absent", "bound": "absent",
+                           "unrestricted": "disabled" if n ==
+                               "SeDebugPrivilege" else "absent"}
+                          for n in sorted(BYPASS_PRIVILEGES)],
+                      "parent_elevation": {
+                          "elevation": 1, "elevation_type": 2,
+                          "sedebug_state": "disabled",
+                          "assumption": "parent-elevation-recorded;"
+                              "negative-control-requires-sedebug-"
+                              "present"},
+                      "mac_audit": {"verify_ack_all": True,
+                                    "leak_scan_clean": True,
+                                    "key_destroyed": True},
                       "dump_diag": "len=512",
                       "fingerprint": {
                           "source": "GetTokenInformation",
@@ -711,7 +847,8 @@ def _good():
                                   "2026-12-14T08:00:01.0000000Z",
                               "session_id": 1,
                               "logon_session_hmac": "f" * 64,
-                              "run_nonce": "1" * 32},
+                              "run_nonce": "1" * 32,
+                              "mac_verify_ack": True},
                           "parent": {
                               "user_sid": "account:" + "c" * 64,
                               "groups": [
@@ -738,7 +875,8 @@ def _good():
                                   "2026-12-14T08:00:00.0000000Z",
                               "session_id": 1,
                               "logon_session_hmac": "f" * 64,
-                              "run_nonce": "1" * 32}},
+                              "run_nonce": "1" * 32,
+                              "mac_verify_ack": True}},
                       "bound_child": {
                           "run_nonce": "1" * 32,
                           "tamper": {"delete_seed_succeeded": False,
@@ -926,6 +1064,42 @@ def main(argv):
         mut("fingerprint-enabled-bit-vs-whoami",
             lambda d: d["token"]["fingerprint"]["restricted"][
                 "privileges"][0].update(attrs=1))
+        mut("seed-tamper-undetected",
+            lambda d: d["acl"].update(
+                seed_same_length_tamper_detected=False))
+        mut("seed-restored-mismatch",
+            lambda d: d["acl"].update(seed_restored_sha256="b" * 64))
+        mut("seed-length-changed-tamper",
+            lambda d: d["acl"].update(
+                seed_length_unchanged_during_tamper=False))
+        mut("same-user-attacker-missing",
+            lambda d: d["acl"].pop("same_user_attacker"))
+        mut("claim-scope-not-downgraded",
+            lambda d: d["acl"].update(claim_scope=
+                "naive-write-refusal-only; owner-reacl-and-bound-"
+                "tamper-recorded"))
+        mut("deny-final-absent",
+            lambda d: (d["acl"].update(
+                journal_sddl_final="D:P(A;;FA;;;S-1-5-21-REDACTED)"),
+                d["acl"]["deny_phases"].update(final="deny-absent")))
+        mut("deny-phase-lying",
+            lambda d: d["acl"]["deny_phases"].update(
+                final="deny-absent"))
+        mut("privilege-matrix-lying",
+            lambda d: d["token"]["privilege_matrix"][0].update(
+                restricted="enabled"))
+        mut("parent-elevation-mismatch",
+            lambda d: d["token"]["parent_elevation"].update(
+                elevation=0))
+        mut("mac-ack-false",
+            lambda d: d["token"]["fingerprint"]["parent"].update(
+                mac_verify_ack=False))
+        mut("mac-leak-scan-dirty",
+            lambda d: d["token"]["mac_audit"].update(
+                leak_scan_clean=False))
+        mut("mac-key-not-destroyed",
+            lambda d: d["token"]["mac_audit"].update(
+                key_destroyed=False))
         failed = 0
         for name, doc, want_pass in cases:
             errors = check(doc)

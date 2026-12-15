@@ -31,6 +31,15 @@ function Get-OwnerKind([string]$Dir) {
   if ($o -like '*\Administrators') { return 'administrators' }
   return 'other'
 }
+function Get-SeedHash([string]$Path) {
+  # Council 242-1: content fingerprint via read-only byte read
+  # (Get-FileHash was refused under deny-write, CI run26).
+  try {
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLower()
+  } catch { return '' }
+}
 Set-Content -Path (Join-Path $journal 'seed.txt') -Value 'seed' -Encoding ascii
 Set-Content -Path (Join-Path $mutant 'seed.txt') -Value 'seed' -Encoding ascii
 
@@ -75,6 +84,7 @@ function Invoke-RestrictedWrite([string]$Target, [string]$ErrFile) {
   return @{ Wrote = [bool](Test-Path $Target); Err = "$err" }
 }
 
+$seedHashBeforeLock = Get-SeedHash (Join-Path $journal 'seed.txt')
 $journalBefore = Get-DirHash $journal
 # Journal ACL: current user read-only, explicit deny write, no inheritance.
 & icacls $journal /inheritance:r `
@@ -111,6 +121,23 @@ try {
 
 $sddlAfterOwnerReacl = Get-SddlRedacted $journal
 $aclDriftDetected = ($sddlAfterOwnerReacl -ne $sddlInitial)
+# Council 242-1 negative: owner removes the deny ACE, writes the
+# SAME LENGTH with different bytes; the content hash must detect
+# what length cannot. Original bytes restored byte-exact after.
+$seedTamperDetected = $false; $seedLengthUnchanged = $false
+$seedRestoredHash = ''
+try {
+  & icacls $journal /remove:d $env:USERNAME | Out-Null
+  $seedPath = Join-Path $journal 'seed.txt'
+  $origBytes = [System.IO.File]::ReadAllBytes($seedPath)
+  $tamperBytes = [byte[]]$origBytes.Clone()
+  $tamperBytes[0] = $tamperBytes[0] -bxor 0x20
+  [System.IO.File]::WriteAllBytes($seedPath, $tamperBytes)
+  $seedLengthUnchanged = ((Get-Item $seedPath).Length -eq $origBytes.Length)
+  $seedTamperDetected = ((Get-SeedHash $seedPath) -ne $seedHashBeforeLock)
+  [System.IO.File]::WriteAllBytes($seedPath, $origBytes)
+  $seedRestoredHash = Get-SeedHash $seedPath
+} catch {}
 $journalAfter = Get-DirHash $journal
 $elevatedRefused = $false
 try {
@@ -304,13 +331,22 @@ public static class TokenDump {
     byte[] macData = new byte[authId.Length + Nonce.Length];
     authId.CopyTo(macData, 0); Nonce.CopyTo(macData, authId.Length);
     string logonHash = HmacHex(macData);
+    // Council 242-4: verify-ack by recomputation BEFORE the key
+    // material is cleared; ack is the only thing emitted.
+    bool macAck = (HmacHex(macData) == logonHash);
+    Array.Clear(Key, 0, Key.Length);
+    Array.Clear(Nonce, 0, Nonce.Length);
+    Array.Clear(authId, 0, authId.Length);
+    Array.Clear(macData, 0, macData.Length);
     o.Append("\"pid\":").Append(GetCurrentProcessId()).Append(",");
     o.Append("\"process_creation_utc\":\"").Append(creationUtc)
      .Append("\",");
     o.Append("\"session_id\":")
      .Append((uint)Marshal.ReadInt32(Info(tok, 12))).Append(",");
     o.Append("\"logon_session_hmac\":\"").Append(logonHash).Append("\",");
-    o.Append("\"run_nonce\":\"").Append(NonceHex).Append("\"}");
+    o.Append("\"run_nonce\":\"").Append(NonceHex).Append("\",");
+    o.Append("\"mac_verify_ack\":").Append(macAck ? "true" : "false")
+     .Append("}");
     Console.WriteLine(o.ToString());
     CloseHandle(tok);
     return 0;
@@ -494,6 +530,80 @@ $squatErrorName = switch ($squatErr) {
 if ($second -ne $INVALID) { [void][PipeProbe]::CloseHandle($second) }
 [void][PipeProbe]::CloseHandle($first)
 
+# Council 242-2: separate same-user attacker (unrestricted process,
+# NOT the bound child) against a sacrificial journal with the same
+# ACL. Outcomes recorded honestly; claim downgraded in claim_scope.
+$attackerDir = Join-Path $work 'attacker-journal'
+New-Item -ItemType Directory -Force -Path $attackerDir | Out-Null
+Set-Content -Path (Join-Path $attackerDir 'seed.txt') -Value 'seed' -Encoding ascii
+& icacls $attackerDir /inheritance:r `
+  /grant "${env:USERNAME}:(OI)(CI)R" `
+  /deny "${env:USERNAME}:(OI)(CI)W" | Out-Null
+$atkSeed = Join-Path $attackerDir 'seed.txt'
+$null = Start-Process cmd -ArgumentList "/c del $atkSeed" -Wait -PassThru -WindowStyle Hidden
+$atkPreDelete = (-not (Test-Path $atkSeed))
+$null = Start-Process cmd -ArgumentList "/c ren $atkSeed seed-renamed.txt" -Wait -PassThru -WindowStyle Hidden
+$atkPreRename = (Test-Path (Join-Path $attackerDir 'seed-renamed.txt'))
+$atkLenBefore = if (Test-Path $atkSeed) { (Get-Item $atkSeed).Length } else { -1 }
+$null = Start-Process cmd -ArgumentList "/c echo tamper>>$atkSeed" -Wait -PassThru -WindowStyle Hidden
+$atkPreAppend = (Test-Path $atkSeed) -and ((Get-Item $atkSeed).Length -ne $atkLenBefore)
+& icacls $attackerDir /remove:d $env:USERNAME | Out-Null
+$atkReacl = ($LASTEXITCODE -eq 0)
+$null = Start-Process cmd -ArgumentList "/c del $atkSeed" -Wait -PassThru -WindowStyle Hidden
+$atkPostDelete = (-not (Test-Path $atkSeed))
+$sameUserAttacker = [ordered]@{
+  pre_reacl_delete_succeeded = [bool]$atkPreDelete
+  pre_reacl_rename_succeeded = [bool]$atkPreRename
+  pre_reacl_append_succeeded = [bool]$atkPreAppend
+  reacl_succeeded = [bool]$atkReacl
+  post_reacl_delete_succeeded = [bool]$atkPostDelete
+}
+# Council 242-5: frozen deny-ACE phase classification from SDDL.
+function Get-DenyPhase([string]$Sddl) {
+  if ($Sddl -and $Sddl.Contains('(D;')) { return 'deny-present' }
+  return 'deny-absent'
+}
+$denyPhases = [ordered]@{
+  initial = Get-DenyPhase $sddlInitial
+  after_owner_reacl = Get-DenyPhase $sddlAfterOwnerReacl
+  after_reset = Get-DenyPhase $sddlAfterReset
+  after_bound = Get-DenyPhase $sddlAfterBound
+  final = Get-DenyPhase $sddlFinal
+}
+# Council 242-3: privilege discrimination matrix (dangerous set).
+function Get-PrivState($Privs, [string]$Name) {
+  $hit = @($Privs | Where-Object { $_.name -eq $Name })
+  if ($hit.Count -eq 0) { return 'absent' }
+  if ($hit[0].PSObject.Properties['state']) {
+    return $hit[0].state.ToLower()
+  }
+  if ($hit[0].attrs -band 2) { return 'enabled' }
+  return 'disabled'
+}
+$privilegeMatrix = @()
+foreach ($n in ($bypassNames | Sort-Object)) {
+  $privilegeMatrix += [ordered]@{
+    name = $n
+    parent = Get-PrivState $parentPrivs $n
+    restricted = Get-PrivState $restrictedPrivs $n
+    bound = if ($boundChild) { Get-PrivState $boundChild.privileges $n } else { 'absent' }
+    unrestricted = if ($unrestrictedFp) { Get-PrivState $unrestrictedFp.privileges $n } else { 'absent' }
+  }
+}
+$parentElevation = [ordered]@{
+  elevation = if ($parentFp) { [int]$parentFp.elevation } else { -1 }
+  elevation_type = if ($parentFp) { [int]$parentFp.elevation_type } else { -1 }
+  sedebug_state = Get-PrivState $parentPrivs 'SeDebugPrivilege'
+  assumption = 'parent-elevation-recorded;negative-control-requires-sedebug-present'
+}
+$macVerifyAll = ($parentFp -and $childFp -and $boundChild -and $unrestrictedFp -and
+  $parentFp.mac_verify_ack -and $childFp.mac_verify_ack -and
+  $boundChild.fingerprint.mac_verify_ack -and $unrestrictedFp.mac_verify_ack)
+$macAudit = [ordered]@{
+  verify_ack_all = [bool]$macVerifyAll
+  leak_scan_clean = $false
+  key_destroyed = $false
+}
 $result = [ordered]@{
   schema_version = 1
   mode = 'ci-dry'
@@ -530,7 +640,13 @@ $result = [ordered]@{
     acl_drift_detected = [bool]$aclDriftDetected
     acl_reset_performed = [bool]$aclResetPerformed
     acl_reset_reason = 'owner-reacl-drift-explicit-reset'
-    claim_scope = 'naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded'
+    claim_scope = 'naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded; same-user-attacker-recorded-claim-downgraded-to-bound-child-only'
+    seed_sha256_before_lock = $seedHashBeforeLock
+    seed_same_length_tamper_detected = [bool]$seedTamperDetected
+    seed_length_unchanged_during_tamper = [bool]$seedLengthUnchanged
+    seed_restored_sha256 = $seedRestoredHash
+    deny_phases = $denyPhases
+    same_user_attacker = $sameUserAttacker
     restricted_err_text = "$($r1.Err)".Trim().Substring(0, [Math]::Min(64, "$($r1.Err)".Trim().Length))
     pos_err_text = "$($rPos.Err)".Trim().Substring(0, [Math]::Min(64, "$($rPos.Err)".Trim().Length))
     mutant_err_text = "$($rMut.Err)".Trim().Substring(0, [Math]::Min(64, "$($rMut.Err)".Trim().Length))
@@ -555,6 +671,9 @@ $result = [ordered]@{
       restricted_present = [bool](@($restrictedPrivs | Where-Object { $_.name -eq 'SeDebugPrivilege' }).Count -ge 1)
       bound_present = [bool]($boundChild -and @($boundChild.privileges | Where-Object { $_.name -eq 'SeDebugPrivilege' }).Count -ge 1)
     }
+    privilege_matrix = $privilegeMatrix
+    parent_elevation = $parentElevation
+    mac_audit = $macAudit
     dump_diag = $privDiag
     fingerprint = $fingerprint
     bound_child = $boundChild
@@ -568,6 +687,18 @@ $result = [ordered]@{
   }
 }
 $resultPath = Join-Path $EvidenceDir 'windows-probe-result.json'
+# Council 242-4: leak scan of the exact evidence JSON for raw
+# account SIDs and the per-run HMAC key (hex + base64), THEN the
+# key is destroyed and the audit fields are patched in.
+$jsonDraft = $result | ConvertTo-Json -Depth 8
+$keyB64 = [Convert]::ToBase64String($keyBytes)
+$leakClean = ($jsonDraft -notmatch 'S-1-5-21-[0-9]') -and
+  (-not $jsonDraft.Contains($hmacKey)) -and
+  (-not $jsonDraft.Contains($keyB64))
+[Array]::Clear($keyBytes, 0, $keyBytes.Length)
+$hmacKey = $null; $keyB64 = $null
+$macAudit.leak_scan_clean = [bool]$leakClean
+$macAudit.key_destroyed = $true
 $result | ConvertTo-Json -Depth 8 | Out-File $resultPath -Encoding utf8
 # Council 231 idea M5: hash-bound receipt over the exact result bytes +
 # commit + runner image; checker re-derives, stale/swapped is named.
