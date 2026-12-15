@@ -36,8 +36,34 @@ use crate::try_rename_dir;
 /// corruption, never softer (council 200 hard rule). The supervisor
 /// owns this surface; the island only displays what it returns.
 pub fn refusal_surface(name: &str) -> (crate::refusal::RefusalCategory, &'static str) {
+    // Council 272 now-condition: this is the single choke point —
+    // every refusal explained through the supervisor is counted
+    // exactly once here, nowhere else. Brake vocabulary
+    // (delegation_escape_refused:*) is excluded at this boundary so
+    // it cannot inflate the unknown/corruption bucket.
+    if !name.starts_with("delegation_escape_refused:") {
+        if let Ok(mut counters) = REFUSAL_COUNTERS.lock() {
+            counters.record(name);
+        }
+    }
     let category = crate::refusal::classify_refusal(name);
     (category, category.island_title())
+}
+
+/// Process-lifetime refusal counters (council 265 M6, wired 272).
+/// In-memory, cumulative since process start, no persistence.
+static REFUSAL_COUNTERS: std::sync::Mutex<crate::refusal::RefusalCounters> =
+    std::sync::Mutex::new(crate::refusal::RefusalCounters::new_const());
+
+/// Snapshot for supervisor health / night audio: (base name,
+/// category, count) rows plus the unknown count. Detail is never
+/// stored, so this is safe to log or speak.
+pub fn refusal_counters_snapshot(
+) -> (Vec<(&'static str, crate::refusal::RefusalCategory, u64)>, u64) {
+    match REFUSAL_COUNTERS.lock() {
+        Ok(c) => (c.snapshot(), c.unknown_count()),
+        Err(_) => (Vec::new(), 0),
+    }
 }
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -764,4 +790,23 @@ pub fn run_msi_install_in_thread_cmdline(
         }
     });
     (cancel, outcome)
+}
+
+#[cfg(test)]
+mod refusal_wiring_tests {
+    #[test]
+    fn refusal_surface_counts_exactly_once_and_excludes_brake() {
+        // Delta-based: other tests may also pass through the surface.
+        let count_of = |name: &str| {
+            super::refusal_counters_snapshot().0.iter()
+                .find(|(n, _, _)| *n == name).map(|(_, _, c)| *c).unwrap_or(0)
+        };
+        let before = count_of("caller_refused:quota_must_be_positive");
+        let (_, unknown_before) = super::refusal_counters_snapshot();
+        super::refusal_surface("caller_refused:quota_must_be_positive");
+        super::refusal_surface("delegation_escape_refused:shell-interpreter");
+        assert_eq!(count_of("caller_refused:quota_must_be_positive"), before + 1);
+        let (_, unknown_after) = super::refusal_counters_snapshot();
+        assert_eq!(unknown_after, unknown_before, "brake vocabulary must not inflate unknown");
+    }
 }

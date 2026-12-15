@@ -183,6 +183,11 @@ fn table_index(name: &str) -> Option<usize> {
 
 /// Local refusal counters (council 265 survivor M6): counts by table
 /// name and by category, for supervisor health / the night audio.
+/// Lifecycle (council 272): in-memory only, cumulative since process
+/// start, no reset and no persistence — totals restart at zero with
+/// the process and must be labelled as such by any consumer.
+/// `unknown_count() > 0` means vocabulary drift or foreign input and
+/// must surface in supervisor health / the night audio.
 /// The `:detail` suffix is never stored — only the closed-table base
 /// name (or the single unknown bucket) is counted, so no file name or
 /// free text can leak into the counters. Counts saturate, never wrap.
@@ -201,6 +206,10 @@ impl Default for RefusalCounters {
 impl RefusalCounters {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub const fn new_const() -> Self {
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0 }
     }
 
     /// Record one refusal; returns its category (unknown = corruption).
@@ -252,7 +261,28 @@ mod tests {
 
     fn emitted_names() -> BTreeSet<String> {
         let mut out = BTreeSet::new();
-        for src in [include_str!("caller.rs"), include_str!("enable.rs")] {
+        // Council 272: scan every crate source file, not only the two
+        // original emitters, so a new emitter file cannot bypass the
+        // table. refusal.rs itself is excluded (it holds the table and
+        // spoof fixtures). delegation_escape_refused:* is the brake
+        // vocabulary, documented exclusion with its own mapping.
+        for src in [
+            include_str!("brake.rs"), include_str!("caller.rs"),
+            include_str!("chain.rs"), include_str!("control.rs"),
+            include_str!("crypto.rs"), include_str!("enable.rs"),
+            include_str!("executor.rs"), include_str!("guardian.rs"),
+            include_str!("kill.rs"), include_str!("lib.rs"),
+            include_str!("link.rs"), include_str!("msi.rs"),
+            include_str!("organize.rs"), include_str!("queue.rs"),
+            include_str!("revert.rs"), include_str!("supervisor.rs"),
+            include_str!("test_env.rs"), include_str!("update.rs"),
+            include_str!("win32.rs"),
+        ] {
+            // Dynamic construction of a caller/enable refusal name
+            // would evade the literal scan: fail on it.
+            for unit in ["caller_refused:{", "enable_refused:{", "enable_act_refused:{", "enable_undo_refused:{"] {
+                assert!(!src.contains(unit), "dynamic refusal construction {}", unit);
+            }
             for (i, _) in src.match_indices("_refused:") {
                 let start = src[..i].rfind(|c: char| !(c.is_ascii_lowercase() || c == '_')).map(|p| p + 1).unwrap_or(0);
                 let rest = &src[start..];
@@ -261,7 +291,7 @@ mod tests {
                 // Keep `<unit>_refused:<reason>` (two segments).
                 let mut parts = name.split(':');
                 if let (Some(u), Some(r)) = (parts.next(), parts.next()) {
-                    if u.ends_with("_refused") && !r.is_empty() {
+                    if u.ends_with("_refused") && u != "delegation_escape_refused" && !r.is_empty() {
                         out.insert(format!("{}:{}", u, r));
                     }
                 }
@@ -340,11 +370,14 @@ mod tests {
         // a result softer than NamedCorruption only when the exact base
         // name is in the table with that category; explain surface title
         // always matches the category. No panic on any input.
-        let mut state: u64 = 0x265_265;
+        let seed: u64 = std::env::var("BIMO_FUZZ_SEED").ok()
+            .and_then(|v| v.parse().ok()).unwrap_or(0x265_265);
+        let mut state: u64 = seed;
         let mut next = move || {
             state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (state >> 33) as usize
         };
+        let mut shared = RefusalCounters::new();
         let alphabet: &[u8] = b"abcxyz_:REFUSEDcaller enable\x00\xff\xd8\xa7 ";
         for case in 0..20000 {
             let s: String = if case % 2 == 0 {
@@ -368,16 +401,81 @@ mod tests {
             };
             let cat = classify_refusal(&s);
             if cat != RefusalCategory::NamedCorruption {
-                let i = table_index(&s).expect("softer than corruption must be a table name");
-                assert_eq!(REFUSAL_TABLE[i].1, cat, "case {} {:?}", case, s);
+                // Independent exact-base lookup in the table DATA
+                // (council 272: not via table_index, which classify
+                // itself uses — that assertion was near-tautological).
+                let base = s.split(':').take(2).collect::<Vec<_>>().join(":");
+                let found = REFUSAL_TABLE.iter().find(|(n, _)| *n == base)
+                    .unwrap_or_else(|| panic!("seed {} case {} softer but not in table: {:?}", seed, case, s));
+                assert_eq!(found.1, cat, "seed {} case {} {:?}", seed, case, s);
             }
             let (scat, title) = crate::supervisor::refusal_surface(&s);
             assert_eq!(scat, cat);
             assert_eq!(title, cat.island_title());
-            // Counters agree with classify and never panic.
-            let mut c = RefusalCounters::new();
-            assert_eq!(c.record(&s), cat);
+            // Counters agree with classify and never panic; one
+            // shared counter accumulates across the whole sequence.
+            assert_eq!(shared.record(&s), cat);
         }
+        let (d, sf, n) = shared.category_totals();
+        assert_eq!(d + sf + n, 20000, "seed {} accumulation", seed);
+    }
+
+    #[test]
+    fn counters_saturate_never_wrap() {
+        let mut c = RefusalCounters::new();
+        let i = table_index("caller_refused:approval_expired").unwrap();
+        c.by_name[i] = u64::MAX;
+        c.unknown = u64::MAX;
+        c.record("caller_refused:approval_expired");
+        c.record("foreign");
+        assert_eq!(c.by_name[i], u64::MAX);
+        assert_eq!(c.unknown_count(), u64::MAX);
+    }
+
+
+    #[test]
+    fn safestop_set_matches_independent_oracle() {
+        // Council 272: mirror of the Decide oracle for SafeStop — a
+        // corruption quietly downgraded to «توقف بأمان» must require
+        // a deliberate second edit here.
+        let expected: std::collections::BTreeSet<&str> = [
+            "caller_refused:already_approved_shadow_terminal",
+            "caller_refused:already_decided",
+            "caller_refused:approval_expired",
+            "caller_refused:intent_dir_not_pinned",
+            "caller_refused:journal_busy_serialized",
+            "caller_refused:no_duplicate_pin_seq",
+            "caller_refused:no_pending_approval_request",
+            "caller_refused:no_pinned_policy",
+            "caller_refused:no_such_incomplete_intent",
+            "caller_refused:no_such_journal_record",
+            "caller_refused:pinned_dir_missing",
+            "caller_refused:pinned_dir_no_longer_exists",
+            "caller_refused:production_mint_disabled_shadow_only_council182",
+            "caller_refused:quota_above_hard_ceiling",
+            "caller_refused:quota_approvals_per_day_exceeded",
+            "caller_refused:quota_content_bytes_per_day_exceeded",
+            "caller_refused:quota_must_be_positive",
+            "caller_refused:record_not_corrupt_no_quarantine",
+            "caller_refused:target_no_longer_absent",
+            "enable_refused:content_empty",
+            "enable_refused:content_nul",
+            "enable_refused:content_over_bound",
+            "enable_refused:designated_dir_missing",
+            "enable_refused:extension_not_allowed",
+            "enable_refused:file_name_length",
+            "enable_refused:file_name_separator",
+            "enable_refused:file_name_traversal_or_trailing",
+            "enable_refused:gate_disabled",
+            "enable_refused:gate_disabled_or_revoked",
+            "enable_refused:lease_expired",
+            "enable_refused:reserved_device_name",
+            "enable_refused:target_exists"
+        ].into_iter().collect();
+        let got: std::collections::BTreeSet<&str> = REFUSAL_TABLE.iter()
+            .filter(|(_, c)| *c == RefusalCategory::SafeStop)
+            .map(|(n, _)| *n).collect();
+        assert_eq!(got, expected, "safestop set drifted from oracle");
     }
 
     #[test]
