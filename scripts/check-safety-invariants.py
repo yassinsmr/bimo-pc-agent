@@ -28,7 +28,7 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     errors: list[str] = []
     hand = root / "crates" / "bimo-hand"
     executor = read(hand / "src" / "executor.rs")
-    if "exec_enabled: false" not in executor:
+    if not re.search(r"exec_enabled: false(?![A-Za-z0-9_])", executor):
         errors.append("executor: HandConfig default is not exec_enabled=false")
     if not re.search(r'#\[cfg\(any\(test, feature = "self-test"\)\)\]\s*\n\s*pub fn enable_execution\b', executor):
         errors.append("executor: enable_execution not gated cfg(test|self-test)")
@@ -49,7 +49,7 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     if re.search(r"^default\s*=.*self-test", cargo, re.M):
         errors.append("Cargo.toml: default feature enables self-test")
     drill = read(hand / "src" / "bin" / "brakes_drill.rs")
-    if "const EXEC_ENABLED: bool = false;" not in drill or "assert!(!EXEC_ENABLED" not in drill:
+    if "const EXEC_ENABLED: bool = false;" not in drill or not re.search(r"assert!\(!EXEC_ENABLED(?![A-Za-z0-9_])", drill):
         errors.append("brakes_drill: EXEC_ENABLED=false + compile assert missing")
     if (hand / "build.rs").is_file():
         errors.append("bimo-hand/build.rs: unclassified build script (fail closed, council 246)")
@@ -71,11 +71,11 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     if len(re.findall(r"pub fn enable_execution\b", executor)) != 1:
         errors.append("executor: enable_execution must exist exactly once")
     caller = read(hand / "src" / "caller.rs")
-    if "attempt_production_lease()" not in caller or "lease_minted" not in caller:
+    if "attempt_production_lease()" not in caller or not re.search(r"lease_minted(?![A-Za-z0-9_])", caller):
         errors.append("caller: behavioral mint-refusal test missing (string alone insufficient)")
     if '"production_lease_minting": "disabled_shadow_only"' not in caller:
         errors.append("caller: production lease minting not disabled_shadow_only")
-    if "production_mint_disabled_shadow_only_council182" not in caller:
+    if not re.search(r"production_mint_disabled_shadow_only_council182(?![A-Za-z0-9_])", caller):
         errors.append("caller: production mint refusal missing (shadow not frozen)")
     if re.search(r'"production_lease_minting": "(?!disabled)', caller):
         errors.append("caller: a production_lease_minting value other than disabled_shadow_only")
@@ -83,7 +83,7 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
     def code_of(text: str) -> str:
         return "\n".join(ln for ln in text.splitlines() if not ln.strip().startswith("//"))
     # presence checks must not be satisfied by comments
-    if "exec_enabled: false" not in code_of(executor):
+    if not re.search(r"exec_enabled: false(?![A-Za-z0-9_])", code_of(executor)):
         errors.append("executor: Default exec_enabled=false only in comment/absent")
     # non-literal writes / constructions of the flag anywhere in hand src
     for rs in sorted((hand / "src").rglob("*.rs")):

@@ -103,6 +103,9 @@ def variants():
       ("cargo-config-cfg",".cargo/config.toml",'[build]\nrustflags = ["--cfg", "feature=\\"self-test\\""]\n'),
       ("cfg-attr","crates/bimo-hand/src/caller.rs",'\n#[cfg_attr(feature = "self-test", path = "x.rs")]\nmod fuzz_m;\n'),
       ("include-escape","crates/bimo-hand/src/caller.rs",'\ninclude!("fuzz_escape.rs");\n'),
+      ("default-false-suffix","crates/bimo-hand/src/executor.rs",R("exec_enabled: false,","exec_enabled: false_x,")),
+      ("brakes-assert-suffix","crates/bimo-hand/src/bin/brakes_drill.rs",R("assert!(!EXEC_ENABLED,","assert!(!EXEC_ENABLED_X,")),
+      ("mint-token-suffix","crates/bimo-hand/src/caller.rs",R("production_mint_disabled_shadow_only_council182\"","production_mint_disabled_shadow_only_council182_x\"")),
       ("outside-hand-ref","crates/bimo-eye/src/lib.rs","pub fn fuzz(){ let _ = enable_execution; }\n"),
     ]
     rng.shuffle(out)

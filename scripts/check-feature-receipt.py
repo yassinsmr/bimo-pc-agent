@@ -94,6 +94,12 @@ def receipts(metadata: dict) -> list[dict]:
         if not required <= own:
             raise ValueError(f"{bin_name}: required-features {sorted(required - own)} "
                              "not in resolved closure")
+        expected_own = set(requested) | ({"default"} if default_features
+                                          and "default" in pkg.get("features", {}) else set())
+        if own != expected_own:
+            raise ValueError(f"{bin_name}: resolved own features {sorted(own)} != "
+                             f"expected {sorted(expected_own)} (silent capability "
+                             "growth, council 254; reviewed receipt diff required)")
         self_test = ("self-test" in own
                      or any(df.endswith("/self-test") for df in dep_feats))
         if role == "production" and self_test:

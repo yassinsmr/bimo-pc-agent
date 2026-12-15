@@ -58,6 +58,11 @@ def main() -> int:
         print(f"ledger: rule templates {len(templates)} < floor {RULE_FLOOR} "
               "(silent rule shrink, fail)")
         return 1
+    manifest = json.loads((ROOT / "integration" / "rule-manifest.json").read_text())
+    if manifest.get("rules") != templates:
+        print("ledger: rule identity drift vs integration/rule-manifest.json "
+              "(added/removed/renamed/weakened rule needs reviewed manifest diff)")
+        return 1
     if len(set(templates)) != len(templates):
         print("ledger: duplicate rule templates (ambiguous mapping, fail)")
         return 1
