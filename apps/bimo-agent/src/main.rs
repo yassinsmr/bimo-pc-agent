@@ -92,6 +92,12 @@ fn main() {
     let boot_epoch = mint_boot_epoch(&data_dir.join("boot-epoch"));
     let mut eye = EyeProducer::new(boot_epoch);
     let mut summary_gate = bimo_island::SummaryGate::new();
+    // Eye -> island production caller (cycle 437, integration law):
+    // the chain outcome's exact journaled surface is presented
+    // through the stale-surface gate in this loop, so a replayed
+    // clear can never overwrite a newer refusal on the island.
+    // Display only; glass rendering stays unproven (Council 128).
+    let mut surface_gate = bimo_island::SurfaceGate::new();
 
     let chain_data_dir = data_dir.clone();
     run(bus.rx, move |state, ev| {
@@ -106,6 +112,7 @@ fn main() {
                 let _ = writeln!(std::io::stderr(), "[eye] summary refused: {name}");
             }
         }
+        let mut surface_presented = false;
         if let Event::FileChanged { path } = ev {
             chain_seq += 1;
             let trace_id = format!("chain-{}-{}", boot_epoch, chain_seq);
@@ -148,6 +155,41 @@ fn main() {
                     now_secs,
                     now_secs,
                 );
+                match surface_gate.accept(&outcome.surface) {
+                    Some(geo) => {
+                        surface_presented = true;
+                        if log {
+                            let _ = writeln!(
+                                std::io::stderr(),
+                                "[island] surface seq={} state={} geo={}x{}",
+                                outcome.surface.seq,
+                                outcome.surface.state.name(),
+                                geo.width,
+                                geo.height
+                            );
+                        }
+                    }
+                    None => {
+                        // Named, never silent: stale/replayed surface
+                        // refused, current island state kept.
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "chain.surface_refused",
+                                "trace_id": outcome.trace_id,
+                                "reason": "island_surface_stale_or_replayed",
+                                "seq": outcome.surface.seq}),
+                        );
+                        if log {
+                            let _ = writeln!(
+                                std::io::stderr(),
+                                "[island] surface refused island_surface_stale_or_replayed seq={}",
+                                outcome.surface.seq
+                            );
+                        }
+                    }
+                }
                 if log {
                     let _ = writeln!(
                         std::io::stderr(),
@@ -173,7 +215,12 @@ fn main() {
                 }
             }
         }
-        bimo_island::present(state, ev);
+        // A presented chain surface is the island state for this
+        // event; the generic present must not overwrite an Alert
+        // refusal with the bus state machine's Done (cycle 437).
+        if !surface_presented {
+            bimo_island::present(state, ev);
+        }
         if log {
             let _ = writeln!(
                 std::io::stderr(),

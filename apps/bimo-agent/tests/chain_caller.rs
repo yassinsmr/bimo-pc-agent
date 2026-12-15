@@ -26,6 +26,11 @@ fn chain_caller_production_wiring_and_pairing() {
     assert!(main_rs.contains("run_guardian_chain"));
     assert!(main_rs.contains("chain_coalesced"));
     assert!(main_rs.contains("chain_intake_not_regular_or_too_large"));
+    // Cycle 437: eye->island production caller wired in the loop.
+    assert!(main_rs.contains("SurfaceGate::new()"));
+    assert!(main_rs.contains("surface_gate.accept(&outcome.surface)"));
+    assert!(main_rs.contains("island_surface_stale_or_replayed"));
+    assert!(main_rs.contains("if !surface_presented"));
 
     let d = temp_dir("pairing");
     let target = d.join("clean.bin");
@@ -43,4 +48,12 @@ fn chain_caller_production_wiring_and_pairing() {
     let out = run_guardian_chain(&d, &target, &Guardian::default(), &control, "t-live", now, now);
     assert_eq!(out.decision, "shadow_accepted_execution_disabled");
     assert!(out.surface_seq > 1);
+    // The outcome carries the exact journaled surface; the island
+    // gate accepts it once and refuses a replay of the same seq, so
+    // a stale clear cannot overwrite a newer refusal (cycle 437).
+    assert_eq!(out.surface.seq, out.surface_seq);
+    assert_eq!(out.surface.state.name(), out.island_state);
+    let mut gate = bimo_island::SurfaceGate::new();
+    assert!(gate.accept(&out.surface).is_some());
+    assert!(gate.accept(&out.surface).is_none());
 }

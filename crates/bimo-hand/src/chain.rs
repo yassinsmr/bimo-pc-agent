@@ -42,6 +42,11 @@ pub struct ChainOutcome {
     pub island_state: String,
     /// Monotonic surface sequence assigned from the journal.
     pub surface_seq: u64,
+    /// The exact neighbour surface journaled for this trace, so the
+    /// production caller can present it on the island through the
+    /// stale-surface gate instead of reconstructing (and possibly
+    /// diverging from) what the journal recorded (cycle 437).
+    pub surface: NeighbourSurface,
 }
 
 fn explain(reason: &str) -> (String, String, String) {
@@ -229,6 +234,7 @@ pub fn run_guardian_chain(
         eye_fix_button,
         island_state: surface.state.name().to_string(),
         surface_seq: surface.seq,
+        surface,
     }
 }
 

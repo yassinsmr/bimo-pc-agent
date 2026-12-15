@@ -119,7 +119,7 @@
    "what": "contract-proven, zero production caller entries: closed 102-name refusal table (decide 5/safe-stop 32/named-corruption 65) consumed by supervisor::refusal_surface and anchored chain explain; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
   },
   {
-   "caller": "none: Linux/state-logic test only, Windows/glass rendering unproven",
+   "caller": "production: apps/bimo-agent/src/main.rs::SurfaceGate (chain outcome surface presented in agent loop, cycle 437; FileChanged producer demo-only, Windows hooks arrival)",
    "class": "surface",
    "from": "eye",
    "id": "eye->island",
@@ -129,7 +129,7 @@
     "name": "guardian_island_journal_slice"
    },
    "to": "island",
-   "what": "Linux/state-logic proven only: guardian verdict -> island surface (Alert on refusal, Done+shadow decision on clear) -> hand journal chain.island_surface under one trace id; Windows/glass rendering unproven (gate 128)"
+   "what": "production caller wired cycle 437: chain outcome carries exact journaled NeighbourSurface, agent loop presents it through SurfaceGate (stale/replayed refused named island_surface_stale_or_replayed, journaled); Linux/state-logic + production caller only, Windows/glass rendering unproven (gate 128)"
   }
  ],
  "parts": [
