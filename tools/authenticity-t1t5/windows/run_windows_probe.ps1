@@ -50,7 +50,12 @@ function Get-DirHash([string]$Dir) {
   foreach ($name in 'seed.txt', 'evil.txt', 'evil-elevated.txt') {
     $f = Join-Path $Dir $name
     if (Test-Path $f) {
-      $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+      # Get-FileHash is refused under deny-write (CI T1-T5 #53, line 53
+      # after the seed deny was restored); byte-read hash instead, and
+      # an unreadable file hashes as a named marker so before/after
+      # still differ honestly.
+      $h = Get-SeedHash $f
+      if (-not $h) { $h = 'unreadable' }
       [void]$sb.AppendLine("${name}:$h")
     } else {
       [void]$sb.AppendLine("${name}:absent")
