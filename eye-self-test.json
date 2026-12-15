@@ -47,7 +47,7 @@
       "status": "pass"
     },
     {
-      "detail": "208 lines verified",
+      "detail": "209 lines verified",
       "name": "hash chain valid",
       "status": "pass"
     },
@@ -82,7 +82,7 @@
       "status": "pass"
     },
     {
-      "detail": "208 events checked",
+      "detail": "209 events checked",
       "name": "every log line carries schema 1",
       "status": "pass"
     },
@@ -128,7 +128,7 @@
     }
   ],
   "crypto": "dpapi",
-  "events_total": 208,
+  "events_total": 209,
   "honest_limits": [
     "runner numbers do not prove device performance (flawhunt 11-z)",
     "no real fullscreen game on the runner; game capture is decided on the Legion (second gate)",
@@ -138,8 +138,8 @@
     "shots not wired in this build: shot check skipped (feature `eye-shots` + Windows required)"
   ],
   "resources": {
-    "cpu_seconds": 0.203125,
-    "elapsed_seconds": 39.0804578,
+    "cpu_seconds": 0.171875,
+    "elapsed_seconds": 39.0634803,
     "rss_kb": 8388
   },
   "verdict": "pass"
