@@ -46,7 +46,9 @@
     "seed_restored_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "seed_same_length_tamper_detected": true,
     "seed_sddl_final": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
-    "seed_sha256_before_lock": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    "seed_sha256_before_lock": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "seed_sync_read_ok": true,
+    "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
   "boundary_kind": "windows-acl-pipe-probe",
   "cards_sha256": "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe",

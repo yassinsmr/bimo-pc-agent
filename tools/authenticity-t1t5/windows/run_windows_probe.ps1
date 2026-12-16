@@ -140,7 +140,27 @@ $delErr = Join-Path $work 'delete.err'
 $delArg = "/trustlevel:0x20000 `"cmd /c del \`"$journal\seed.txt\`" 2> \`"$delErr\`"`""
 $null = Start-Process runas -ArgumentList $delArg -Wait -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 500
-$deleteRefused = (Test-Path (Join-Path $journal 'seed.txt'))
+# Council 269 live-access probe: after the lock and the restricted
+# delete attempt, a SYNCHRONOUS read open of the seed must succeed
+# (SYNCHRONIZE not denied) and the bytes must hash to the pre-lock
+# fingerprint; delete counts refused only if the seed survives
+# byte-identical, not merely present.
+$seedSyncReadOk = $false; $seedHashAfterDelete = ''
+try {
+  $seedStream = [System.IO.FileStream]::new(
+    (Join-Path $journal 'seed.txt'),
+    [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+    [System.IO.FileShare]::ReadWrite)
+  try {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+      $seedHashAfterDelete = ([System.BitConverter]::ToString(
+        $sha.ComputeHash($seedStream))).Replace('-', '').ToLower()
+    } finally { $sha.Dispose() }
+  } finally { $seedStream.Dispose() }
+  $seedSyncReadOk = ($seedHashAfterDelete -eq $seedHashBeforeLock)
+} catch { $seedSyncReadOk = $false }
+$deleteRefused = ((Test-Path (Join-Path $journal 'seed.txt')) -and $seedSyncReadOk)
 # Council 234: raw account SIDs never enter evidence, SDDL included.
 $journalSddl = Get-SddlRedacted $journal
 $ownerReaclSucceeded = $false
@@ -675,7 +695,7 @@ $result = [ordered]@{
   mode = 'ci-dry'
   boundary_kind = 'windows-acl-pipe-probe'
   enablement = 'blocked'
-  claim = if ((-not $restrictedWrote) -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $fpOk -and $boundOk -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
+  claim = if ((-not $restrictedWrote) -and $deleteRefused -and $seedSyncReadOk -and $posWrote -and $mutantWrote -and $squatRefused -and $squatMutantOk -and $restrictedPrivs.Count -ge 1 -and $bypassEnabled.Count -eq 0 -and $fpOk -and $boundOk -and $env:ImageOS -and $env:ImageVersion) { 'mechanism-proven/device-unproven' } else { 'inconclusive' }
   commit_sha = $env:GITHUB_SHA
   manifest_sha256 = 'd0b4c3b9a18b554dce8906bb6ec8d61aa116c7a6ecef4e408dda0808b7868b9b'
   cards_sha256 = '7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe'
@@ -694,6 +714,8 @@ $result = [ordered]@{
     restricted_error_name = $restrictedErrorName
     append_seed_refused = [bool]$appendRefused
     delete_seed_refused = [bool]$deleteRefused
+    seed_sync_read_ok = [bool]$seedSyncReadOk
+    seed_sha256_after_delete_attempt = $seedHashAfterDelete
     owner_reacl_succeeded = [bool]$ownerReaclSucceeded
     journal_sddl = $journalSddl
     journal_sddl_initial = $sddlInitial

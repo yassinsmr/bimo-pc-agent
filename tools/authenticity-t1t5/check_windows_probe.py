@@ -449,7 +449,9 @@ def check(result):
                    "pos_control_write_ok", "mutant_no_acl_write_ok",
                    "elevated_write_refused", "admin_scope",
                    "restricted_error_name", "append_seed_refused",
-                   "delete_seed_refused", "owner_reacl_succeeded",
+                   "delete_seed_refused", "seed_sync_read_ok",
+                   "seed_sha256_after_delete_attempt",
+                   "owner_reacl_succeeded",
                    "journal_sddl", "journal_sddl_initial",
                    "journal_sddl_after_owner_reacl",
                    "journal_sddl_after_reset", "journal_sddl_after_bound",
@@ -487,7 +489,10 @@ def check(result):
         acl.get("admin_scope") == "out-of-scope-declared" and
         acl.get("restricted_error_name") == "ERROR_ACCESS_DENIED" and
         _bool(acl.get("append_seed_refused")) and
-        _bool(acl.get("delete_seed_refused")) and
+        acl.get("delete_seed_refused") is True and
+        acl.get("seed_sync_read_ok") is True and
+        acl.get("seed_sha256_after_delete_attempt") ==
+            acl.get("seed_sha256_before_lock") and
         _bool(acl.get("owner_reacl_succeeded")) and
         isinstance(acl.get("journal_sddl"), str) and
         "(D;" in acl["journal_sddl"] and
@@ -761,7 +766,10 @@ def check(result):
             ("elevated-bool", _bool(acl.get("elevated_write_refused"))),
             ("admin-scope", acl.get("admin_scope") == "out-of-scope-declared"),
             ("append-bool", _bool(acl.get("append_seed_refused"))),
-            ("delete-bool", _bool(acl.get("delete_seed_refused"))),
+            ("delete-refused", acl.get("delete_seed_refused") is True),
+            ("seed-sync-read", acl.get("seed_sync_read_ok") is True
+                and acl.get("seed_sha256_after_delete_attempt") ==
+                acl.get("seed_sha256_before_lock")),
             ("owner-reacl-bool", _bool(acl.get("owner_reacl_succeeded"))),
             ("sddl-stages-deny", all(
                 isinstance(acl.get(k), str) and "(D;" in acl[k]
@@ -813,6 +821,8 @@ def _good():
                     "restricted_error_name": "ERROR_ACCESS_DENIED",
                     "append_seed_refused": True,
                     "delete_seed_refused": True,
+                    "seed_sync_read_ok": True,
+                    "seed_sha256_after_delete_attempt": "e" * 64,
                     "owner_reacl_succeeded": True,
                     "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
                     "journal_sddl_initial":
@@ -1016,6 +1026,13 @@ def main(argv):
             d = copy.deepcopy(_good()); fn(d); cases.append((name, d, False))
         mut("acl-not-refused",
             lambda d: d["acl"].update(restricted_write_refused=False))
+        mut("delete-not-refused",
+            lambda d: d["acl"].update(delete_seed_refused=False))
+        mut("seed-sync-read-failed",
+            lambda d: d["acl"].update(seed_sync_read_ok=False))
+        mut("seed-hash-after-delete-mismatch",
+            lambda d: d["acl"].update(
+                seed_sha256_after_delete_attempt="f" * 64))
         mut("pos-control-failed",
             lambda d: d["acl"].update(pos_control_write_ok=False))
         mut("mutant-not-hit",

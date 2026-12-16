@@ -26,7 +26,9 @@
     "restricted_err_text": "Access is denied.",
     "restricted_error_name": "ERROR_ACCESS_DENIED",
     "restricted_trustlevel": "0x20000",
-    "restricted_write_refused": true
+    "restricted_write_refused": true,
+    "seed_sync_read_ok": true,
+    "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
   "boundary_kind": "windows-acl-pipe-probe",
   "cards_sha256": "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe",
