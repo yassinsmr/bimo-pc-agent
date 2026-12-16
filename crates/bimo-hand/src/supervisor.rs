@@ -36,13 +36,35 @@ use crate::try_rename_dir;
 /// corruption, never softer (council 200 hard rule). The supervisor
 /// owns this surface; the island only displays what it returns.
 pub fn refusal_surface(name: &str) -> (crate::refusal::RefusalCategory, &'static str) {
+    refusal_surface_scoped(name, false)
+}
+
+/// Boot-probe surface (council 288 condition 3): the routine boot
+/// fence probe counts in its OWN namespace, so one probe per boot
+/// can never drown operational refusals in the health counters.
+/// Same classification, separate counters, labelled at every sink.
+pub fn boot_probe_refusal_surface(
+    name: &str,
+) -> (crate::refusal::RefusalCategory, &'static str) {
+    refusal_surface_scoped(name, true)
+}
+
+fn refusal_surface_scoped(
+    name: &str,
+    boot_probe: bool,
+) -> (crate::refusal::RefusalCategory, &'static str) {
     // Council 272 now-condition: this is the single choke point —
     // every refusal explained through the supervisor is counted
     // exactly once here, nowhere else. Brake vocabulary
     // (delegation_escape_refused:*) is excluded at this boundary so
     // it cannot inflate the unknown/corruption bucket.
     if !name.starts_with("delegation_escape_refused:") {
-        if let Ok(mut counters) = REFUSAL_COUNTERS.lock() {
+        let counters = if boot_probe {
+            &BOOT_PROBE_COUNTERS
+        } else {
+            &REFUSAL_COUNTERS
+        };
+        if let Ok(mut counters) = counters.lock() {
             counters.record(name);
         }
     }
@@ -50,10 +72,49 @@ pub fn refusal_surface(name: &str) -> (crate::refusal::RefusalCategory, &'static
     (category, category.island_title())
 }
 
+/// Boot fence verdict (council 288 condition 1 + council 289 fault
+/// matrix): while execution is disabled, ONLY the expected
+/// shadow-only refusal lets the agent proceed. An unexpected Ok
+/// (mint door open), an unknown name, or a foreign vocabulary all
+/// halt fail-closed — journaled by the caller, never journal-only
+/// continuation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BootFenceDecision {
+    Proceed { refusal: String },
+    Halt { refusal: String },
+}
+
+pub fn boot_fence_decision(attempt: Result<(), String>) -> BootFenceDecision {
+    match attempt {
+        Ok(()) => BootFenceDecision::Halt {
+            refusal: "caller_refused:production_mint_unexpectedly_open".to_string(),
+        },
+        Err(name)
+            if name == "caller_refused:production_mint_disabled_shadow_only_council182" =>
+        {
+            BootFenceDecision::Proceed { refusal: name }
+        }
+        Err(name) => BootFenceDecision::Halt { refusal: name },
+    }
+}
+
 /// Process-lifetime refusal counters (council 265 M6, wired 272).
 /// In-memory, cumulative since process start, no persistence.
 static REFUSAL_COUNTERS: std::sync::Mutex<crate::refusal::RefusalCounters> =
     std::sync::Mutex::new(crate::refusal::RefusalCounters::new_const());
+
+/// Boot-probe counters, separate namespace (council 288-3).
+static BOOT_PROBE_COUNTERS: std::sync::Mutex<crate::refusal::RefusalCounters> =
+    std::sync::Mutex::new(crate::refusal::RefusalCounters::new_const());
+
+/// Boot-probe snapshot, labelled scope "boot_probe" by consumers.
+pub fn boot_probe_counters_snapshot(
+) -> (Vec<(&'static str, crate::refusal::RefusalCategory, u64)>, u64) {
+    match BOOT_PROBE_COUNTERS.lock() {
+        Ok(c) => (c.snapshot(), c.unknown_count()),
+        Err(_) => (Vec::new(), 0),
+    }
+}
 
 /// Snapshot for supervisor health / night audio: (base name,
 /// category, count) rows plus the unknown count. Detail is never

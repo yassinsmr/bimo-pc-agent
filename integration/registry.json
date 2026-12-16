@@ -106,7 +106,7 @@
    "what": "no adoption without re-derived evidence: arrival-adoption gate + mutants (planned/semi-orphan/missing-evidence/silent all rejected)"
   },
   {
-   "caller": "production: apps/bimo-agent/src/main.rs::refusal_surface (cycle 439 boot fence check: attempt_production_lease refusal explained via supervisor contract surface + counters snapshot journaled; link-intake contract refusals classified in loop, foreign reasons excluded; actor identity/auth arrival)",
+   "caller": "production: apps/bimo-agent/src/main.rs::refusal_surface (cycle 439 boot fence check, council 288 cycle 456: only expected shadow-only refusal proceeds, unexpected Ok/unknown/foreign halt fail-closed, boot-probe counters own labelled namespace, journal rotation bounded, boot-health digest consumer requires fresh check; link-intake contract refusals classified in loop, foreign reasons excluded; actor identity/auth arrival)",
    "class": "contract",
    "from": "supervisor-contract",
    "id": "supervisor-contract->supervisor",
@@ -116,7 +116,7 @@
     "name": "refusal_table_covers_every_emitted_name"
    },
    "to": "supervisor",
-   "what": "closed 102-name refusal table (decide 5/safe-stop 32/named-corruption 65) consumed in production by the agent boot fence check and loop intake classification via supervisor::refusal_surface; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
+   "what": "closed 103-name refusal table (decide 5/safe-stop 32/named-corruption 66) consumed in production by the agent boot fence check and loop intake classification via supervisor::refusal_surface; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
   },
   {
    "caller": "production: apps/bimo-agent/src/main.rs::SurfaceGate (chain outcome surface presented in agent loop, cycle 437; FileChanged producer demo-only, Windows hooks arrival)",

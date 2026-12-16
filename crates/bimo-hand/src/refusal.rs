@@ -44,7 +44,7 @@ impl RefusalCategory {
     }
 }
 
-/// The closed refusal table: 102 names (أ=5, ب=32, ج=65) — the 99
+/// The closed refusal table: 103 names (أ=5, ب=32, ج=66) — the 99
 /// council-200 caller/enable names plus enable_act/enable_undo names
 /// found by council 264's unscanned-vocabulary condition — kept
 /// drift-free by the coverage test. `delegation_escape_refused:*`
@@ -113,6 +113,7 @@ pub const REFUSAL_TABLE: &[(&str, RefusalCategory)] = &[
     ("caller_refused:policy_quota_out_of_bounds", RefusalCategory::NamedCorruption),
     ("caller_refused:policy_unknown_or_missing_fields", RefusalCategory::NamedCorruption),
     ("caller_refused:production_mint_disabled_shadow_only_council182", RefusalCategory::SafeStop),
+    ("caller_refused:production_mint_unexpectedly_open", RefusalCategory::NamedCorruption),
     ("caller_refused:quarantine_audit_failed", RefusalCategory::NamedCorruption),
     ("caller_refused:quarantine_audit_orphan_repair_required", RefusalCategory::NamedCorruption),
     ("caller_refused:quarantine_name_not_safe", RefusalCategory::NamedCorruption),
@@ -365,11 +366,11 @@ mod tests {
         let emitted = emitted_names();
         let table: BTreeSet<String> = REFUSAL_TABLE.iter().map(|(n, _)| n.to_string()).collect();
         assert_eq!(emitted, table, "refusal vocabulary drift: emitted vs table");
-        assert_eq!(table.len(), 102);
+        assert_eq!(table.len(), 103);
         let count = |c: RefusalCategory| REFUSAL_TABLE.iter().filter(|(_, x)| *x == c).count();
         assert_eq!(count(RefusalCategory::Decide), 5);
         assert_eq!(count(RefusalCategory::SafeStop), 32);
-        assert_eq!(count(RefusalCategory::NamedCorruption), 65);
+        assert_eq!(count(RefusalCategory::NamedCorruption), 66);
     }
 
     #[test]

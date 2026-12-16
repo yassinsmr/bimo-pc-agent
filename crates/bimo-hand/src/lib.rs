@@ -165,11 +165,29 @@ pub fn read_json_file(path: &Path) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
-/// Append one JSON line to a `.jsonl` log file in `data_dir`.
+/// Per-file journal cap (council 288 condition 4): a crash/restart
+/// loop journaling one boot line per boot must not grow the disk
+/// without bound. One rotated generation is kept (`<file>.1`), so
+/// total journal bytes stay within ~2x cap plus one line. Rotation
+/// is rename-based; the newest line always lands in the live file.
+pub const JOURNAL_CAP_BYTES: u64 = 1024 * 1024;
+
+/// Append one JSON line to a `.jsonl` log file in `data_dir`,
+/// rotating to a single `.1` generation past JOURNAL_CAP_BYTES.
 pub fn append_log_line(data_dir: &Path, file_name: &str, value: &Value) {
+    append_log_line_capped(data_dir, file_name, value, JOURNAL_CAP_BYTES);
+}
+
+fn append_log_line_capped(data_dir: &Path, file_name: &str, value: &Value, cap: u64) {
     let path = data_dir.join(file_name);
     let mut line = canonical_json(value);
     line.push('\n');
+    let current = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if current > 0 && current.saturating_add(line.len() as u64) > cap {
+        let rotated = data_dir.join(format!("{file_name}.1"));
+        let _ = fs::remove_file(&rotated);
+        let _ = fs::rename(&path, &rotated);
+    }
     use std::io::Write;
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = f.write_all(line.as_bytes());
@@ -223,6 +241,29 @@ mod tests {
     fn canonical_json_sorts_keys() {
         let v: Value = serde_json::from_str("{\"b\":1,\"a\":2}").unwrap();
         assert_eq!(canonical_json(&v), "{\"a\":2,\"b\":1}");
+    }
+
+    /// Council 288-4: crash-loop journal growth is bounded — one
+    /// rotated generation, newest line live, total within 2x cap.
+    #[test]
+    fn journal_rotation_bounds_crash_loop_growth() {
+        let dir = unique_test_dir("journal-rotation");
+        let cap = 512u64;
+        for i in 0..200 {
+            append_log_line_capped(
+                &dir,
+                "hand.log.jsonl",
+                &serde_json::json!({"event": "supervisor.contract_boot_check", "i": i}),
+                cap,
+            );
+        }
+        let live = fs::metadata(dir.join("hand.log.jsonl")).unwrap().len();
+        let rotated = fs::metadata(dir.join("hand.log.jsonl.1")).unwrap().len();
+        assert!(live <= cap, "live {live} > cap {cap}");
+        assert!(rotated <= cap, "rotated {rotated} > cap {cap}");
+        let text = fs::read_to_string(dir.join("hand.log.jsonl")).unwrap();
+        assert!(text.contains("\"i\":199"), "newest boot line must be live: {text}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn unique_test_dir(tag: &str) -> std::path::PathBuf {

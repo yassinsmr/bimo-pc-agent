@@ -232,48 +232,67 @@ fn main() {
             "reason": "pending_suppressed_counts_volatile_crash_loss_bounded_99"}));
 
     // Supervisor-contract -> supervisor production caller (cycle
-    // 439, integration law): every boot verifies the production
-    // mint fence is still shut and explains the refusal through
-    // the supervisor contract surface (closed refusal table,
-    // counted exactly once at that choke point). The expected
-    // refusal classifies SafeStop; a mint door found open is
-    // named corruption, journaled as such, never silent. The
-    // counters snapshot is journaled with it so supervisor health
-    // / night audio consume real production data, not tests.
+    // 439, integration law; council 288 conditions cycle 456):
+    // every boot verifies the production mint fence is still shut
+    // and explains the refusal through the supervisor contract
+    // surface. Only the expected shadow-only refusal proceeds: an
+    // unexpected Ok (mint door open), an unknown name or a foreign
+    // vocabulary HALTS fail-closed after journaling — never
+    // journal-only continuation. Boot-probe counters live in their
+    // own labelled namespace so routine probes cannot drown
+    // operational refusals. The journal consumer is
+    // scripts/boot-health-digest.py (night audio): it requires a
+    // fresh supervisor.contract_boot_check and surfaces
+    // missing/stale/open by name. Journal growth under a crash
+    // loop is bounded by append_log_line rotation (288-4).
     // Execution stays DISABLED; actor identity/auth is arrival.
     {
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let (refusal, fence_shut) = match bimo_hand::caller::attempt_production_lease() {
-            Err(name) => (name, true),
-            Ok(()) => (
-                "caller_refused:production_mint_unexpectedly_open".to_string(),
-                false,
-            ),
+        let decision = bimo_hand::supervisor::boot_fence_decision(
+            bimo_hand::caller::attempt_production_lease(),
+        );
+        let (refusal, fence_shut, halt) = match &decision {
+            bimo_hand::supervisor::BootFenceDecision::Proceed { refusal } => {
+                (refusal.clone(), true, false)
+            }
+            bimo_hand::supervisor::BootFenceDecision::Halt { refusal } => {
+                (refusal.clone(), false, true)
+            }
         };
-        let (category, title) = bimo_hand::supervisor::refusal_surface(&refusal);
-        let (rows, unknown) = bimo_hand::supervisor::refusal_counters_snapshot();
+        let (category, title) = bimo_hand::supervisor::boot_probe_refusal_surface(&refusal);
+        let (rows, unknown) = bimo_hand::supervisor::boot_probe_counters_snapshot();
+        let (_, operational_unknown) = bimo_hand::supervisor::refusal_counters_snapshot();
         bimo_hand::append_log_line(
             &data_dir,
             "hand.log.jsonl",
             &serde_json::json!({"ts": now_secs,
                 "event": "supervisor.contract_boot_check",
                 "refusal": refusal, "fence_shut": fence_shut,
+                "halt": halt,
                 "category": category.as_str(), "title": title,
                 "execution_disabled": true,
+                "counter_scope": "boot_probe",
                 "refusal_counters": rows.iter().map(|(n, c, k)|
-                    serde_json::json!({"name": n, "category": c.as_str(), "count": k}))
+                    serde_json::json!({"name": n, "category": c.as_str(), "count": k,
+                        "scope": "boot_probe"}))
                     .collect::<Vec<_>>(),
-                "refusal_unknown": unknown}),
+                "refusal_unknown": unknown,
+                "operational_refusal_unknown": operational_unknown}),
         );
-        if log {
+        if log || halt {
             let _ = writeln!(
                 std::io::stderr(),
-                "[supervisor] contract boot check fence_shut={fence_shut} {refusal} {} {title}",
+                "[supervisor] contract boot check fence_shut={fence_shut} halt={halt} {refusal} {} {title}",
                 category.as_str()
             );
+        }
+        if halt {
+            // Fail closed (council 288-1): a mint door found open
+            // or an unrecognised fence answer stops the agent.
+            std::process::exit(78);
         }
     }
 
