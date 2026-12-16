@@ -103,6 +103,16 @@ impl Guardian {
         if !self.is_available() {
             return Verdict::Unknown("guardian_unavailable".to_string());
         }
+        // Metadata BEFORE open: File::open on a directory succeeds
+        // on Linux but fails on Windows, which misnamed a directory
+        // file_not_found there (Windows Hand runs 87-90, first
+        // failed step test-locked). The opened handle is rechecked
+        // below so a swap between the two cannot widen the claim.
+        match fs::metadata(path) {
+            Ok(m) if m.is_file() => {}
+            Ok(_) => return Verdict::Unknown("not_regular_file".to_string()),
+            Err(_) => return Verdict::Unknown("file_not_found".to_string()),
+        }
         let mut f = match fs::File::open(path) {
             Ok(f) => f,
             Err(_) => return Verdict::Unknown("file_not_found".to_string()),
@@ -192,6 +202,12 @@ mod tests {
         assert_eq!(
             g.verdict_bounded(&dir, 4096),
             Verdict::Unknown("not_regular_file".to_string())
+        );
+        // Missing stays file_not_found, distinct from a directory
+        // on every platform (the Windows runs 87-90 regression).
+        assert_eq!(
+            g.verdict_bounded(&dir.join("absent.bin"), 4096),
+            Verdict::Unknown("file_not_found".to_string())
         );
     }
 
