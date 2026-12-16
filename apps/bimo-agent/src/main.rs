@@ -166,14 +166,27 @@ fn main() {
     // integration law): the shadow scheduler/gate core (441) gets
     // its named consumer — every bus event ticks it over the
     // approved task records in initiative-tasks.txt (event-driven,
-    // no timer, idle stays ~0), receipts are journaled to
-    // hand.log.jsonl for supervisor/night-audio demand measurement,
+    // no timer, idle stays ~0), receipts are journaled to the disposable
+    // initiative-shadow.log.jsonl (schema-tagged, never Hand
+    // actions) for supervisor/night-audio demand measurement;
     // and settled watermarks persist atomically so a restart never
     // re-emits an occurrence. Shadow only: WouldSurface/WouldAsk
     // are logged, never presented or executed; wake_opt_in is
     // carried, never acted on. A malformed tasks/settled file
     // refuses by name and nothing ticks (fail-closed, journaled).
     // Who may write the records file is arrival authenticity.
+    // Council 294 semantic freeze: ticking is bus-dependent (a due
+    // task waits for the next bus event; no delivery guarantee),
+    // attention_debt is shadow-only bookkeeping, and the proven
+    // link means wiring only, never scheduler readiness. Shadow
+    // state is a disposable namespace (initiative-shadow-*): on
+    // any future adoption it is wiped, so shadow ticking can never
+    // consume a real occurrence. Crash ordering is journal-first
+    // then settled-persist: a crash between them may duplicate a
+    // receipt on restart, detectable by its (task, scheduled_for)
+    // key; it can never silently settle an unjournaled occurrence.
+    // Records are parsed once at boot; per-event tick cost is
+    // bounded by the 128-task cap.
     let mut initiative_core = bimo_core::initiative::ShadowCore::new(30);
     let mut initiative_tasks: Vec<bimo_core::initiative::TaskRecord> = Vec::new();
     let mut initiative_blocked: Option<&'static str> = None;
@@ -194,7 +207,7 @@ fn main() {
             Err(_) => initiative_blocked = Some("initiative_tasks_unreadable"),
         }
         if initiative_blocked.is_none() {
-            match std::fs::read_to_string(data_dir.join("initiative-settled.txt")) {
+            match std::fs::read_to_string(data_dir.join("initiative-shadow-settled.txt")) {
                 Ok(text) => match bimo_core::initiative::parse_settled(&text) {
                     Ok(settled) => initiative_core.scheduler.restore_settled(settled),
                     Err(name) => initiative_blocked = Some(name),
@@ -264,8 +277,8 @@ fn main() {
             for r in &receipts {
                 bimo_hand::append_log_line(
                     &chain_data_dir,
-                    "hand.log.jsonl",
-                    &serde_json::json!({"ts": now_secs,
+                    "initiative-shadow.log.jsonl",
+                    &serde_json::json!({"ts": now_secs, "schema": 1,
                         "event": "initiative.receipt",
                         "task": r.occurrence.task_id,
                         "scheduled_for": r.occurrence.scheduled_for_secs,
@@ -292,10 +305,10 @@ fn main() {
                 let mut rows: Vec<String> =
                     after.iter().map(|(id, n)| format!("{id}={n}")).collect();
                 rows.sort();
-                let tmp = chain_data_dir.join("initiative-settled.tmp");
+                let tmp = chain_data_dir.join("initiative-shadow-settled.tmp");
                 let write = (|| -> std::io::Result<()> {
                     std::fs::write(&tmp, rows.join("\n") + "\n")?;
-                    std::fs::rename(&tmp, chain_data_dir.join("initiative-settled.txt"))
+                    std::fs::rename(&tmp, chain_data_dir.join("initiative-shadow-settled.txt"))
                 })();
                 if write.is_err() {
                     // Named, never silent: dedup across restart is

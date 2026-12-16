@@ -19,7 +19,8 @@ fn initiative_caller_production_wiring_and_shadow_receipts() {
     .unwrap();
     assert!(main_rs.contains("initiative-tasks.txt"));
     assert!(main_rs.contains("initiative.receipt"));
-    assert!(main_rs.contains("initiative-settled.txt"));
+    assert!(main_rs.contains("initiative-shadow-settled.txt"));
+    assert!(main_rs.contains("initiative-shadow.log.jsonl"));
     assert!(main_rs.contains("shadow_only"));
     // Shadow law: the caller must not present or execute receipts.
     assert!(!main_rs.contains("initiative_present"));
@@ -52,6 +53,17 @@ fn initiative_caller_production_wiring_and_shadow_receipts() {
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].decision, ShadowDecision::WouldAsk);
     assert!(r[0].folded >= 50);
+    // Burst bound (council 294): 10k ticks mint no extra receipts
+    // once settled — tick cost/receipts stay bounded per occurrence.
+    let mut burst = ShadowCore::new(30);
+    let mut minted = 0usize;
+    for i in 0..10_000u64 {
+        minted += burst.tick(&tasks[..1], 1_000 + i).len();
+    }
+    assert_eq!(minted, 3); // 1000, 4600, 8200 hourly occurrences only
+    // Crash-order duplicate is detectable by occurrence key.
+    let dup_key = (r[0].occurrence.task_id.clone(), r[0].occurrence.scheduled_for_secs);
+    assert_eq!(dup_key, ("old-ask".to_string(), 1_000 + 50 * 3_600));
     // Malformed records refuse whole file by name.
     assert_eq!(
         parse_task_records("x|1|0|burst|normal|0|50|0\n"),

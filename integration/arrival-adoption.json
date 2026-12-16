@@ -11,7 +11,8 @@
   },
   {
    "depends_declared": [
-    "supervisor-contract"
+    "supervisor-contract",
+    "initiative"
    ],
    "evidence": {
     "body_sha256": "b488052403a482d652ea5b00a0d2465e0e6ebac23312db570960fed21ba78f73",
@@ -75,6 +76,11 @@
    "part": "summary-gate",
    "reason": "built, eye->summary-gate proven Linux/state-logic only; glass rendering unproven (gate 128)",
    "trigger": "adopt when summary-gate->glass-island proven on Legion Windows/glass under Council 128 proof"
+  },
+  {
+   "part": "initiative",
+   "reason": "built shadow only (council 294): receipts journaled disposable namespace, never presented/executed; proven link means wiring only",
+   "trigger": "adopt only after arrival council: record provenance, presentation gate, timer/wake design, shadow namespace wiped"
   }
  ],
  "law": "Council 237 consumer-or-exit + authenticity-probes->arrival-package: no part enters the arrival package without re-derived evidence (a named test in a named file, present in this repo). Planned/paper parts are never adopted. Semi-orphans stay out until their consumer trigger fires. Authenticity probes produce the evidence and stay outside the installer.",
