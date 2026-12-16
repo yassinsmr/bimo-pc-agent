@@ -23,6 +23,60 @@ pub struct AppendReport {
     pub active_bytes_after: u64,
 }
 
+/// Settled-persist guard (council 298 condition 1): once any
+/// journal append fails in this process, settled watermarks must
+/// never persist again until restart — the in-memory snapshot
+/// already contains the unjournaled receipts, so a later
+/// successful tick persisting it would lose them silently.
+/// Restart re-emits everything since the failure; duplicates are
+/// detectable by (task, scheduled_for).
+#[derive(Debug, Default)]
+pub struct SettledGuard {
+    journal_failed: bool,
+}
+impl SettledGuard {
+    pub fn record_append(&mut self, ok: bool) {
+        if !ok {
+            self.journal_failed = true;
+        }
+    }
+    pub fn may_persist_settled(&self) -> bool {
+        !self.journal_failed
+    }
+}
+
+/// Append a batch of any size by chunking whole lines under the
+/// cap (council 298: an oversized post-sleep batch must make
+/// progress, never wedge). A single line over the cap is a named
+/// refusal; chunks already appended stay appended (duplicates on
+/// restart are detectable, loss is not silent).
+pub fn append_bounded_chunked(
+    dir: &Path,
+    file: &str,
+    batch: &str,
+    cap: u64,
+) -> Result<AppendReport, &'static str> {
+    if batch.is_empty() || !batch.ends_with('\n') {
+        return Err("shadow_journal_batch_malformed");
+    }
+    let mut chunk = String::new();
+    let mut last = AppendReport { rotated: false, active_bytes_after: 0 };
+    for line in batch.split_inclusive('\n') {
+        if line.len() as u64 > cap {
+            return Err("shadow_journal_line_too_large");
+        }
+        if !chunk.is_empty() && (chunk.len() + line.len()) as u64 > cap {
+            last = append_bounded(dir, file, &chunk, cap)?;
+            chunk.clear();
+        }
+        chunk.push_str(line);
+    }
+    if !chunk.is_empty() {
+        last = append_bounded(dir, file, &chunk, cap)?;
+    }
+    Ok(last)
+}
+
 /// Append one batch (complete newline-terminated lines) under a
 /// hard cap, rotating active -> `<file>.1` first when needed.
 /// Fail-closed: an oversized batch, a failed rotation, or a
@@ -49,26 +103,59 @@ pub fn append_bounded(
     };
     let mut rotated = false;
     if active_len > 0 && active_len + batch.len() as u64 > cap {
-        if rotated_path.exists() {
-            std::fs::remove_file(&rotated_path)
+        // Never destroy the old rotated generation before the new
+        // one lands (council 298): park it as .1.bak, restore on
+        // failure, remove only after success.
+        let bak = dir.join(format!("{file}.1.bak"));
+        let parked = if rotated_path.exists() {
+            std::fs::rename(&rotated_path, &bak)
                 .map_err(|_| "shadow_journal_rotate_failed")?;
+            true
+        } else {
+            false
+        };
+        if std::fs::rename(&active, &rotated_path).is_err() {
+            if parked {
+                let _ = std::fs::rename(&bak, &rotated_path);
+            }
+            return Err("shadow_journal_rotate_failed");
         }
-        std::fs::rename(&active, &rotated_path)
-            .map_err(|_| "shadow_journal_rotate_failed")?;
+        if parked {
+            let _ = std::fs::remove_file(&bak);
+        }
         rotated = true;
+    }
+    // Torn-tail isolation (council 298): a crash mid-append can
+    // leave a newline-less partial line; appending onto it would
+    // merge and eat the next receipt. Isolate it with a newline
+    // so it counts corrupt and the new batch stays whole.
+    let mut prefix = "";
+    if !rotated && active_len > 0 {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = std::fs::File::open(&active)
+            .map_err(|_| "shadow_journal_active_unreadable")?;
+        f.seek(SeekFrom::End(-1))
+            .map_err(|_| "shadow_journal_active_unreadable")?;
+        let mut last = [0u8; 1];
+        f.read_exact(&mut last)
+            .map_err(|_| "shadow_journal_active_unreadable")?;
+        if last[0] != b'\n' {
+            prefix = "\n";
+        }
     }
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&active)
         .map_err(|_| "shadow_journal_append_failed")?;
-    f.write_all(batch.as_bytes())
+    f.write_all(prefix.as_bytes())
+        .and_then(|()| f.write_all(batch.as_bytes()))
         .and_then(|()| f.sync_all())
         .map_err(|_| "shadow_journal_append_failed")?;
     let after = if rotated {
         batch.len() as u64
     } else {
-        active_len + batch.len() as u64
+        active_len + prefix.len() as u64 + batch.len() as u64
     };
     Ok(AppendReport { rotated, active_bytes_after: after })
 }
@@ -145,11 +232,14 @@ pub fn summarize_day<'a>(
             if ts < day_start || ts >= day_end {
                 continue;
             }
-            s.receipts += 1;
-            *by_decision.entry(decision).or_insert(0) += 1;
+            // Headline counts are unique-key counts (council 298):
+            // a crash re-emission must not inflate the rates.
             if !seen.insert((task.to_string(), scheduled_for)) {
                 s.duplicates += 1;
+                continue;
             }
+            s.receipts += 1;
+            *by_decision.entry(decision).or_insert(0) += 1;
             s.folded_total += field_u64(line, "folded").unwrap_or(0);
             s.attention_debt_max = s
                 .attention_debt_max
@@ -175,9 +265,25 @@ pub fn summarize_day<'a>(
 /// says what would have happened, never that anything ran.
 /// Corruption/duplicates appear only when real (never a lying 0
 /// claim about the whole journal — only this day window).
-pub fn render_plain_arabic(s: &ShadowDaySummary) -> String {
+fn civil_date(day_start: u64) -> String {
+    // Days-from-epoch to Y-M-D (Howard Hinnant algorithm), std-only.
+    let z = (day_start / 86_400) as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+pub fn render_plain_arabic(s: &ShadowDaySummary, day_start: u64) -> String {
     let mut out = format!(
-        "دفتر الظل اليوم: {} إيصال، كان غادي يبان {}، كان غادي يسول {}، تسكت {}، تفوت وتسجل {}، مجموع المطوي {}، أعلى دين انتباه {}. حتى حاجة ما تنفذات، غير قياس ظلي.",
+        "دفتر الظل نهار {} (النافذة المحفوظة فقط، ماشي بالضرورة النهار كامل): {} إيصال فريد، كان غادي يبان {}، كان غادي يسول {}، تسكت {}، تفوت وتسجل {}، مجموع المطوي {}، أعلى دين انتباه {}. حتى حاجة ما تنفذات، غير قياس ظلي.",
+        civil_date(day_start),
         s.receipts, s.would_surface, s.would_ask, s.suppressed,
         s.skip_reported, s.folded_total, s.attention_debt_max
     );
@@ -185,7 +291,7 @@ pub fn render_plain_arabic(s: &ShadowDaySummary) -> String {
         out += &format!(" تكرارات مكشوفة بعد انهيار: {}.", s.duplicates);
     }
     if s.corrupt_lines > 0 {
-        out += &format!(" سطور ناقصة ما تحسباتش إيصالات: {}.", s.corrupt_lines);
+        out += &format!(" سطور ناقصة بلا تاريخ في النافذة المحفوظة ما تحسباتش إيصالات: {}.", s.corrupt_lines);
     }
     if s.unknown_decision > 0 {
         out += &format!(" قرارات مجهولة الاسم: {}.", s.unknown_decision);
@@ -224,7 +330,7 @@ pub fn refresh_daily_summary(
     let day_start = now_secs - (now_secs % 86_400);
     let summary = summarize_day(texts.iter().map(|t| t.as_str()), day_start, day_start + 86_400);
     let tmp = dir.join("initiative-shadow-summary.tmp");
-    std::fs::write(&tmp, render_plain_arabic(&summary))
+    std::fs::write(&tmp, render_plain_arabic(&summary, day_start))
         .and_then(|()| {
             std::fs::rename(&tmp, dir.join("initiative-shadow-summary.txt"))
         })
@@ -305,11 +411,11 @@ mod tests {
         text += &receipt(1_700_000_300, "a", 2, "would_surface"); // duplicate key
         text += "{\"ts\":1700000400,\"event\":\"initiative.receipt\",\"task\":\"a\",\"sched";
         let s = summarize_day([text.as_str()], 1_699_920_000, 1_700_006_400);
-        assert_eq!(s.receipts, 2);
+        assert_eq!(s.receipts, 1); // unique-key headline (council 298)
         assert_eq!(s.duplicates, 1);
         assert_eq!(s.corrupt_lines, 1);
-        assert_eq!(s.folded_total, 4);
-        let plain = render_plain_arabic(&s);
+        assert_eq!(s.folded_total, 2);
+        let plain = render_plain_arabic(&s, 1_699_920_000);
         assert!(plain.contains("حتى حاجة ما تنفذات"));
         assert!(plain.contains("تكرارات مكشوفة"));
         assert!(plain.contains("سطور ناقصة"));
@@ -318,8 +424,9 @@ mod tests {
         let dir3 = tmpdir("blocked");
         append_bounded(&dir3, "initiative-shadow.log.jsonl",
                        &receipt(1_700_000_100, "a", 1, "suppressed_cooldown"), 200).unwrap();
-        std::fs::create_dir_all(dir3.join("initiative-shadow.log.jsonl.1")).unwrap();
-        std::fs::write(dir3.join("initiative-shadow.log.jsonl.1").join("x"), "y").unwrap();
+        std::fs::write(dir3.join("initiative-shadow.log.jsonl.1"), "old\n").unwrap();
+        std::fs::create_dir_all(dir3.join("initiative-shadow.log.jsonl.1.bak")).unwrap();
+        std::fs::write(dir3.join("initiative-shadow.log.jsonl.1.bak").join("x"), "y").unwrap();
         let before3 = std::fs::read_to_string(dir3.join("initiative-shadow.log.jsonl")).unwrap();
         assert_eq!(
             append_bounded(&dir3, "initiative-shadow.log.jsonl",
@@ -335,5 +442,34 @@ mod tests {
         let s = summarize_day([weird.as_str()], 1_699_920_000, 1_700_006_400);
         assert_eq!(s.unknown_decision, 1);
         assert_eq!(s.would_surface, 0);
+        // Council 298 regressions:
+        // (a) torn tail: append after partial line keeps next receipt whole.
+        let dir4 = tmpdir("torn");
+        std::fs::write(dir4.join("initiative-shadow.log.jsonl"),
+                       "{\"ts\":1700000100,\"event\":\"initiative.receipt\",\"task\":\"a\",\"sched").unwrap();
+        append_bounded(&dir4, "initiative-shadow.log.jsonl",
+                       &receipt(1_700_000_200, "a", 2, "would_surface"), 10_000).unwrap();
+        let text4 = std::fs::read_to_string(dir4.join("initiative-shadow.log.jsonl")).unwrap();
+        let s4 = summarize_day([text4.as_str()], 1_699_920_000, 1_700_006_400);
+        assert_eq!((s4.receipts, s4.corrupt_lines), (1, 1));
+        // (b) oversized batch chunks and makes progress under cap.
+        let dir5 = tmpdir("chunk");
+        let mut big_batch = String::new();
+        for i in 0..20u64 {
+            big_batch += &receipt(1_700_000_100 + i, "a", i, "would_ask");
+        }
+        append_bounded_chunked(&dir5, "initiative-shadow.log.jsonl", &big_batch, 400).unwrap();
+        let a5 = std::fs::metadata(dir5.join("initiative-shadow.log.jsonl")).unwrap().len();
+        let r5 = std::fs::metadata(dir5.join("initiative-shadow.log.jsonl.1")).map(|m| m.len()).unwrap_or(0);
+        assert!(a5 <= 400 && r5 <= 400);
+        // (c) settled guard: failure latches, later success never reopens.
+        let mut guard = SettledGuard::default();
+        assert!(guard.may_persist_settled());
+        guard.record_append(false);
+        guard.record_append(true);
+        assert!(!guard.may_persist_settled());
+        // (d) date stamp renders the real day.
+        assert!(render_plain_arabic(&ShadowDaySummary::default(), 1_699_920_000)
+            .contains("2023-11-14"));
     }
 }

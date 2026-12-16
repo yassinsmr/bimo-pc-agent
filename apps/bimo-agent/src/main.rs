@@ -226,12 +226,22 @@ fn main() {
                 "shadow_only": true, "execution_disabled": true}),
         );
         // Night-audio consumer exists even on a zero-receipt day.
-        let _ = bimo_core::shadow_journal::refresh_daily_summary(
+        // Boot refresh failure is named, never swallowed (298):
+        // a stale summary must not masquerade as today.
+        if let Err(reason) = bimo_core::shadow_journal::refresh_daily_summary(
             &data_dir,
             "initiative-shadow.log.jsonl",
             now_secs,
             bimo_core::shadow_journal::SHADOW_JOURNAL_CAP_BYTES,
-        );
+        ) {
+            bimo_hand::append_log_line(
+                &data_dir,
+                "hand.log.jsonl",
+                &serde_json::json!({"ts": now_secs,
+                    "event": "initiative.shadow_summary_failed",
+                    "reason": reason, "at_boot": true}),
+            );
+        }
         if log {
             let _ = writeln!(
                 std::io::stderr(),
@@ -242,6 +252,10 @@ fn main() {
         }
     }
 
+    // Council 298: once a journal append fails, settled never
+    // persists again this process; failure logged once (bounded).
+    let mut settled_guard = bimo_core::shadow_journal::SettledGuard::default();
+    let mut journal_failure_logged = false;
     let chain_data_dir = data_dir.clone();
     run(bus.rx, move |state, ev| {
         let now_secs = std::time::SystemTime::now()
@@ -313,13 +327,14 @@ fn main() {
                         );
                     }
                 }
-                match bimo_core::shadow_journal::append_bounded(
+                match bimo_core::shadow_journal::append_bounded_chunked(
                     &chain_data_dir,
                     "initiative-shadow.log.jsonl",
                     &batch,
                     bimo_core::shadow_journal::SHADOW_JOURNAL_CAP_BYTES,
                 ) {
                     Ok(_) => {
+                        settled_guard.record_append(true);
                         if let Err(reason) =
                             bimo_core::shadow_journal::refresh_daily_summary(
                                 &chain_data_dir,
@@ -339,20 +354,25 @@ fn main() {
                     }
                     Err(reason) => {
                         journal_ok = false;
-                        bimo_hand::append_log_line(
-                            &chain_data_dir,
-                            "hand.log.jsonl",
-                            &serde_json::json!({"ts": now_secs,
-                                "event": "initiative.journal_failed",
-                                "reason": reason,
-                                "receipts_unsettled": receipts.len()}),
-                        );
+                        settled_guard.record_append(false);
+                        if !journal_failure_logged {
+                            journal_failure_logged = true;
+                            bimo_hand::append_log_line(
+                                &chain_data_dir,
+                                "hand.log.jsonl",
+                                &serde_json::json!({"ts": now_secs,
+                                    "event": "initiative.journal_failed",
+                                    "reason": reason,
+                                    "receipts_unsettled": receipts.len(),
+                                    "settled_persist_latched_off": true}),
+                            );
+                        }
                     }
                 }
             }
             let mut after = initiative_core.scheduler.settled_snapshot();
             after.sort();
-            if journal_ok && after != before {
+            if journal_ok && settled_guard.may_persist_settled() && after != before {
                 let mut rows: Vec<String> =
                     after.iter().map(|(id, n)| format!("{id}={n}")).collect();
                 rows.sort();
