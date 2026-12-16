@@ -195,12 +195,12 @@ fn table_index(name: &str) -> Option<usize> {
 pub struct RefusalCounters {
     by_name: [u64; REFUSAL_TABLE.len()],
     unknown: u64,
-    unknown_escalated: bool,
+    escalated_up_to: u64,
 }
 
 impl Default for RefusalCounters {
     fn default() -> Self {
-        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, unknown_escalated: false }
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, escalated_up_to: 0 }
     }
 }
 
@@ -210,7 +210,7 @@ impl RefusalCounters {
     }
 
     pub const fn new_const() -> Self {
-        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, unknown_escalated: false }
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, escalated_up_to: 0 }
     }
 
     /// Record one refusal; returns its category (unknown = corruption).
@@ -257,6 +257,15 @@ impl RefusalCounters {
                 RefusalCategory::NamedCorruption => n = n.saturating_add(delta),
             }
         }
+        // Council 318: a backwards baseline (restart/reset/corrupt
+        // clone) must never render as silent zero.
+        if self.unknown < baseline.unknown
+            || self.by_name.iter().zip(baseline.by_name.iter()).any(|(c, b)| c < b) {
+            return Some(format!(
+                "عدادات الرفض تعاودات من الصفر (إعادة تشغيل أو تصفير): المجهولة منذ الإقلاع {}",
+                self.unknown
+            ));
+        }
         let unknown_delta = self.unknown.saturating_sub(baseline.unknown);
         if d == 0 && s == 0 && n == 0 && unknown_delta == 0 {
             return None;
@@ -267,19 +276,27 @@ impl RefusalCounters {
         ))
     }
 
-    /// Aggregated unknown escalation (council 273 I14): the first
-    /// call after unknown > 0 returns the cumulative unknown count
-    /// once per counter lifetime (one process); later calls return
-    /// None however many more unknowns arrive. The night delta above
-    /// still reports every later unknown change, so once-only
-    /// escalation never hides the count itself.
+    /// Delivery-safe escalation (council 318): peek the cumulative
+    /// unknown count awaiting escalation without consuming it; the
+    /// consumer acks only after the warning is durably delivered,
+    /// so a crash before ack replays it. Acking an older peek never
+    /// swallows unknowns that arrived after that peek.
+    pub fn peek_unknown_escalation(&self) -> Option<u64> {
+        if self.unknown > self.escalated_up_to { Some(self.unknown) } else { None }
+    }
+
+    pub fn ack_unknown_escalation(&mut self, acked_cumulative: u64) {
+        let acked = acked_cumulative.min(self.unknown);
+        if acked > self.escalated_up_to { self.escalated_up_to = acked; }
+    }
+
+    /// Aggregated unknown escalation (council 273 I14): immediate
+    /// peek+ack, once per batch of unknowns. Lossy if the caller
+    /// then fails to deliver — prefer peek/ack (council 318).
     pub fn take_unknown_escalation(&mut self) -> Option<u64> {
-        if self.unknown > 0 && !self.unknown_escalated {
-            self.unknown_escalated = true;
-            Some(self.unknown)
-        } else {
-            None
-        }
+        let pending = self.peek_unknown_escalation()?;
+        self.ack_unknown_escalation(pending);
+        Some(pending)
     }
 
     /// Totals per category; unknown names count as NamedCorruption.
@@ -491,10 +508,30 @@ mod tests {
         assert!(line.contains("مجهولة 2"), "{}", line);
         assert!(!line.contains("secret_detail"), "detail never leaks: {}", line);
         assert_eq!(c.take_unknown_escalation(), Some(2));
+        assert_eq!(c.take_unknown_escalation(), None, "same batch never re-escalates");
         c.record("third_foreign");
-        assert_eq!(c.take_unknown_escalation(), None);
+        assert_eq!(c.peek_unknown_escalation(), Some(3), "new unknown re-pends (council 318)");
         let line = c.night_delta_since(&base2).expect("later unknown in delta");
         assert!(line.contains("مجهولة 3"), "{}", line);
+    }
+
+    #[test]
+    fn escalation_peek_ack_replays_and_reset_baseline_never_silent() {
+        // Council 318 conditions: crash before ack replays; ack of an
+        // old peek does not swallow later unknowns; backwards
+        // baseline (restart/reset) is named, never silent zero.
+        let mut c = RefusalCounters::new();
+        c.record("foreign_a"); c.record("foreign_b");
+        assert_eq!(c.peek_unknown_escalation(), Some(2));
+        assert_eq!(c.peek_unknown_escalation(), Some(2), "peek must not consume");
+        c.record("foreign_c");
+        c.ack_unknown_escalation(2);
+        assert_eq!(c.peek_unknown_escalation(), Some(3), "post-peek unknown stays pending");
+        c.ack_unknown_escalation(3);
+        assert_eq!(c.peek_unknown_escalation(), None);
+        let fresh = RefusalCounters::new();
+        let line = fresh.night_delta_since(&c).expect("reset baseline speaks");
+        assert!(line.contains("تعاودات"), "{}", line);
     }
 
     #[test]

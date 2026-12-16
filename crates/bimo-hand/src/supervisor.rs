@@ -65,6 +65,32 @@ pub fn refusal_counters_snapshot(
         Err(_) => (Vec::new(), 0),
     }
 }
+/// Baseline clone for the night delta (council 318). Poisoned lock
+/// returns None — the caller must treat that as named unknown,
+/// never as zero refusals.
+pub fn refusal_counters_clone() -> Option<crate::refusal::RefusalCounters> {
+    REFUSAL_COUNTERS.lock().ok().map(|c| c.clone())
+}
+
+/// Night delta line from the live counters; silent only on a true
+/// zero delta. A poisoned lock speaks as named unknown.
+pub fn refusal_night_delta(baseline: &crate::refusal::RefusalCounters) -> Option<String> {
+    match REFUSAL_COUNTERS.lock() {
+        Ok(c) => c.night_delta_since(baseline),
+        Err(_) => Some("عدادات الرفض غير متاحة (قفل مسموم): الحالة مجهولة".to_string()),
+    }
+}
+
+pub fn refusal_unknown_escalation_peek() -> Option<u64> {
+    REFUSAL_COUNTERS.lock().ok().and_then(|c| c.peek_unknown_escalation())
+}
+
+pub fn refusal_unknown_escalation_ack(acked_cumulative: u64) {
+    if let Ok(mut c) = REFUSAL_COUNTERS.lock() {
+        c.ack_unknown_escalation(acked_cumulative);
+    }
+}
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 
