@@ -22,6 +22,11 @@ fn chain_dispatch_caller_production_wiring_and_bounds() {
         "chain.queue_refused",
         "outcome_rx.try_recv()",
         "CacheableVerdict::Block",
+        "ChainOutcomeReady",
+        "chain_in_flight",
+        "chain.dispatch_counters",
+        "chain.worker_dead",
+        "chain.identity_changed_after_scan",
     ] {
         assert!(main_rs.contains(needle), "missing wiring: {needle}");
     }
@@ -37,8 +42,8 @@ fn chain_dispatch_caller_production_wiring_and_bounds() {
         mtime_secs: 1,
         mtime_nanos: 0,
     };
-    assert!(cache.store(evil.clone(), CacheableVerdict::Block).is_err());
-    assert!(!cache.lookup_clear(&evil));
+    assert!(cache.store(evil.clone(), CacheableVerdict::Block, 1000).is_err());
+    assert!(!cache.lookup_clear(&evil, 1000));
 
     // Queue bound is the production cap and refusal is named.
     let (mut q, _rx) = BoundedWorkerQueue::<u32>::new(CHAIN_QUEUE_CAP);

@@ -107,10 +107,22 @@ fn main() {
     let (mut chain_queue, chain_rx) = bimo_core::chain_dispatch::BoundedWorkerQueue::<ChainJob>::new(
         bimo_core::chain_dispatch::CHAIN_QUEUE_CAP,
     );
+    // (fingerprint, identity_still_matches, queue_wait_secs, outcome)
     let (outcome_tx, outcome_rx) = std::sync::mpsc::channel::<(
         Option<bimo_core::chain_dispatch::FileFingerprint>,
+        bool,
+        u64,
         bimo_hand::chain::ChainOutcome,
     )>();
+    let wake_tx = bus.tx.clone();
+    // In-flight coalescing (council 307 survivor): duplicate events
+    // for a file already queued/scanning share that job instead of
+    // consuming queue slots; the eventual Block/Unknown alert is
+    // preserved because nothing is cached or suppressed by result.
+    let mut chain_in_flight: std::collections::HashSet<
+        bimo_core::chain_dispatch::FileFingerprint,
+    > = std::collections::HashSet::new();
+    let mut chain_worker_dead_logged = false;
     {
         let worker_guardian = guardian.clone();
         let worker_control = hand_control.clone();
@@ -119,22 +131,49 @@ fn main() {
             .unwrap_or_else(|| std::path::PathBuf::from(".bimo"));
         std::thread::spawn(move || {
             while let Ok(job) = chain_rx.recv() {
-                let now = std::time::SystemTime::now()
+                // verdict_ts is the worker scan time (council 306):
+                // queue wait is measured and journaled separately,
+                // it must not make a fresh verdict look stale.
+                let scan_now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
+                let queue_wait = scan_now.saturating_sub(job.verdict_ts);
                 let outcome = bimo_hand::chain::run_guardian_chain(
                     &worker_data_dir,
                     std::path::Path::new(&job.path),
                     &worker_guardian,
                     &worker_control,
                     &job.trace_id,
-                    job.verdict_ts,
-                    now,
+                    scan_now,
+                    scan_now,
                 );
-                if outcome_tx.send((job.fingerprint, outcome)).is_err() {
+                // Identity re-check after the scan: a file changed
+                // during queue/scan must not earn a Clear cache
+                // entry under its earlier fingerprint.
+                let identity_matches = match &job.fingerprint {
+                    Some(fp) => std::fs::metadata(&job.path)
+                        .map(|m| {
+                            let (secs, nanos) = m
+                                .modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map(|d| (d.as_secs(), d.subsec_nanos()))
+                                .unwrap_or((0, 0));
+                            m.len() == fp.size && secs == fp.mtime_secs && nanos == fp.mtime_nanos
+                        })
+                        .unwrap_or(false),
+                    None => false,
+                };
+                if outcome_tx
+                    .send((job.fingerprint, identity_matches, queue_wait, outcome))
+                    .is_err()
+                {
                     return;
                 }
+                // Wake the loop so the outcome is presented now,
+                // not at the next unrelated bus event.
+                let _ = wake_tx.send(Event::ChainOutcomeReady);
             }
         });
     }
@@ -339,8 +378,41 @@ fn main() {
         // Present finished chain outcomes (worker thread, cycle 448):
         // cache Clear only, present through the stale-surface gate,
         // refused surfaces journaled by name.
-        while let Ok((fp, outcome)) = outcome_rx.try_recv() {
+        loop {
+            let (fp, identity_matches, queue_wait, outcome) = match outcome_rx.try_recv() {
+                Ok(v) => v,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    if !chain_worker_dead_logged {
+                        chain_worker_dead_logged = true;
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "chain.worker_dead",
+                                "reason": "chain_queue_worker_disconnected",
+                                "degraded_latched": true}),
+                        );
+                        bimo_island::present(bimo_core::IslandState::Alert, ev);
+                        surface_presented = true;
+                    }
+                    break;
+                }
+            };
+            if let Some(fp) = &fp {
+                chain_in_flight.remove(fp);
+            }
             if let Some(fp) = fp {
+                if !identity_matches {
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "chain.identity_changed_after_scan",
+                            "trace_id": outcome.trace_id,
+                            "reason": "chain_identity_changed_not_cached"}),
+                    );
+                }
                 let verdict = if outcome.decision == "shadow_accepted_execution_disabled" {
                     bimo_core::chain_dispatch::CacheableVerdict::Clear
                 } else if outcome.reason.starts_with("blocked_") {
@@ -350,7 +422,9 @@ fn main() {
                 };
                 // Block/Unknown refusal here is the never-cache law
                 // working, counted inside the cache, not an error.
-                let _ = verdict_cache.store(fp, verdict);
+                if identity_matches {
+                    let _ = verdict_cache.store(fp, verdict, now_secs);
+                }
             }
             match surface_gate.accept(&outcome.surface) {
                 Some(geo) => {
@@ -385,6 +459,25 @@ fn main() {
                     outcome.trace_id, outcome.decision, outcome.reason
                 );
             }
+            // Bounded counters for supervisor/night audio (306/307).
+            bimo_hand::append_log_line(
+                &chain_data_dir,
+                "hand.log.jsonl",
+                &serde_json::json!({"ts": now_secs,
+                    "event": "chain.dispatch_counters",
+                    "trace_id": outcome.trace_id,
+                    "queue_wait_secs": queue_wait,
+                    "cache_hits": verdict_cache.hits,
+                    "cache_misses": verdict_cache.misses,
+                    "cache_evicted": verdict_cache.evicted,
+                    "cache_expired": verdict_cache.expired,
+                    "cache_refused_block": verdict_cache.refused_block,
+                    "cache_refused_unknown": verdict_cache.refused_unknown,
+                    "queue_pushed": chain_queue.pushed,
+                    "queue_refused_full": chain_queue.refused_full,
+                    "coalesced": chain_coalesced,
+                    "in_flight": chain_in_flight.len()}),
+            );
         }
         // Initiative shadow tick (cycle 442): receipts journaled,
         // never presented/executed; settled watermarks persisted
@@ -561,27 +654,39 @@ fn main() {
             let trace_id = format!("chain-{}-{}", boot_epoch, chain_seq);
             let target = std::path::Path::new(path);
             let meta = std::fs::metadata(target).ok();
-            let fingerprint = meta.as_ref().map(|m| {
-                let (secs, nanos) = m
-                    .modified()
+            // Unavailable mtime = no fingerprint = scan without
+            // caching; never manufacture (0,0) identity (306).
+            let fingerprint = meta.as_ref().and_then(|m| {
+                m.modified()
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| (d.as_secs(), d.subsec_nanos()))
-                    .unwrap_or((0, 0));
-                bimo_core::chain_dispatch::FileFingerprint {
-                    path: path.clone(),
-                    size: m.len(),
-                    mtime_secs: secs,
-                    mtime_nanos: nanos,
-                }
+                    .map(|d| bimo_core::chain_dispatch::FileFingerprint {
+                        path: path.clone(),
+                        size: m.len(),
+                        mtime_secs: d.as_secs(),
+                        mtime_nanos: d.subsec_nanos(),
+                    })
             });
             if let Some(fp) = &fingerprint {
-                if verdict_cache.lookup_clear(fp) {
+                if verdict_cache.lookup_clear(fp, now_secs) {
                     chain_coalesced += 1;
                     if log {
                         let _ = writeln!(
                             std::io::stderr(),
                             "[chain] coalesced clear-cache hit {path} (total {chain_coalesced})"
+                        );
+                    }
+                    bimo_island::present(state, ev);
+                    return;
+                }
+            }
+            if let Some(fp) = &fingerprint {
+                if chain_in_flight.contains(fp) {
+                    chain_coalesced += 1;
+                    if log {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "[chain] coalesced in-flight {path} (total {chain_coalesced})"
                         );
                     }
                     bimo_island::present(state, ev);
@@ -598,7 +703,14 @@ fn main() {
                     fingerprint,
                     verdict_ts: now_secs,
                 };
-                if let Err(reason) = chain_queue.try_push(job) {
+                let push_fp = job.fingerprint.clone();
+                match chain_queue.try_push(job) {
+                    Ok(()) => {
+                        if let Some(fp) = push_fp {
+                            chain_in_flight.insert(fp);
+                        }
+                    }
+                    Err(reason) => {
                     // Named refusal: burst overflow or dead worker.
                     // The file is NOT scanned and NOT cached; the
                     // refusal is journaled and shown as Alert.
@@ -617,6 +729,7 @@ fn main() {
                     surface_presented = true;
                     if log {
                         let _ = writeln!(std::io::stderr(), "[chain] {trace_id} refused {reason}");
+                    }
                     }
                 }
             } else {

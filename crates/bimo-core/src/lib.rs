@@ -42,6 +42,11 @@ pub enum Event {
     /// trusted from the wire. Execution stays disabled; a valid
     /// envelope only enqueues.
     LinkEnvelope { raw_json: String },
+    /// Internal wake: a guardian-chain worker outcome is ready to
+    /// drain (cycle 448, council 306). Carries no authority, is not
+    /// a warning, and never changes island state by itself; it only
+    /// stops a finished outcome waiting for an unrelated bus event.
+    ChainOutcomeReady,
     /// Graceful shutdown (Yassin can stop the agent any time).
     Shutdown,
 }
@@ -188,6 +193,7 @@ impl EyeProducer {
             Event::Alert { .. } => "eye.warning",
             Event::LinkHeartbeat => "link.heartbeat",
             Event::LinkEnvelope { .. } => "link.envelope",
+            Event::ChainOutcomeReady => "chain.outcome_ready",
             Event::Shutdown => "agent.stop",
         }
     }
