@@ -7,6 +7,8 @@
 use bimo_core::{mint_boot_epoch, run, Bus, Event, EyeProducer};
 use std::io::Write;
 
+mod link_intake_guard;
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -210,6 +212,13 @@ fn main() {
     // Alert the generic present cannot overwrite (council 284
     // condition 2, visible intake refusal).
     let mut link_last_seen: Option<u64> = None;
+    // Council 286-3: repeated intake refusals coalesce in the
+    // journal + Alert (first always visible, exact counts,
+    // shutdown flush); intake itself still refuses every time.
+    let link_refusals = std::rc::Rc::new(std::cell::RefCell::new(
+        link_intake_guard::RefusalCoalescer::new(),
+    ));
+    let link_refusals_loop = link_refusals.clone();
 
     // Supervisor-contract -> supervisor production caller (cycle
     // 439, integration law): every boot verifies the production
@@ -628,17 +637,42 @@ fn main() {
                 }
                 Err(e) => ("refused", format!("intake_error:{e}")),
             };
-            bimo_hand::append_log_line(
-                &chain_data_dir,
-                "hand.log.jsonl",
-                &serde_json::json!({"ts": now_secs,
-                    "event": "link.intake",
-                    "outcome": name, "detail": detail}),
-            );
+            // Council 286-3: refusals coalesce (first of a reason
+            // journals + alerts, repeats counted exactly, every
+            // 100th re-journals); enqueued/duplicate always
+            // journal. Suppression never skips intake itself.
+            let refusal_decision = if name == "refused" {
+                Some(link_refusals_loop.borrow_mut().observe(&detail))
+            } else {
+                None
+            };
+            let journal_now = match &refusal_decision {
+                None => true,
+                Some(link_intake_guard::RefusalDecision::Journal { .. }) => true,
+                Some(link_intake_guard::RefusalDecision::Suppress) => false,
+            };
+            if journal_now {
+                let coalesced = match &refusal_decision {
+                    Some(link_intake_guard::RefusalDecision::Journal {
+                        coalesced,
+                    }) => *coalesced,
+                    _ => 0,
+                };
+                bimo_hand::append_log_line(
+                    &chain_data_dir,
+                    "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "link.intake",
+                        "outcome": name, "detail": detail,
+                        "coalesced": coalesced,
+                        "refused_total":
+                            link_refusals_loop.borrow().total_refused()}),
+                );
+            }
             if log {
                 let _ = writeln!(std::io::stderr(), "[link] intake {name} {detail}");
             }
-            if name == "refused" {
+            if name == "refused" && journal_now {
                 // Contract-vocabulary refusals are explained through
                 // the supervisor contract surface (cycle 439, counted
                 // once there). Foreign intake reasons (secure_link_*
@@ -792,6 +826,17 @@ fn main() {
             &serde_json::json!({"event": "chain.surface_refused_flush",
                 "coalesced": flushed,
                 "suppressed_total": surface_gate.borrow().suppressed_total()}));
+    }
+    // Council 286-3: same shutdown flush for coalesced intake
+    // refusals, so the exact refused total survives clean exit.
+    let link_flushed = link_refusals.borrow_mut().flush();
+    if link_flushed > 0 {
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "link.intake_refused_flush",
+                "coalesced": link_flushed,
+                "refused_total": link_refusals.borrow().total_refused(),
+                "suppressed_total":
+                    link_refusals.borrow().total_suppressed()}));
     }
 }
 
