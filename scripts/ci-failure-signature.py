@@ -44,7 +44,7 @@ def first_failed(steps, order):
     ids = [i for i in order if i in steps]
     ids += sorted(i for i in steps if i not in order)
     for i in ids:
-        if (steps.get(i) or {}).get("outcome") == "failure":
+        if (steps.get(i) or {}).get("outcome") in ("failure", "cancelled"):
             return i
     return None
 
@@ -53,8 +53,11 @@ def signature(steps, order, env):
     failed = first_failed(steps, order)
     workflow = clean(env.get("GITHUB_WORKFLOW"))
     job = clean(env.get("GITHUB_JOB"))
-    basis = f"{workflow}|{job}|{failed or 'none'}"
-    return {
+    job_status = clean(env.get("JOB_STATUS"))
+    # No failed step (e.g. job cancelled between steps): job status
+    # enters the basis so unrelated |none signatures never collide.
+    basis = f"{workflow}|{job}|{failed or ('none:' + job_status)}"
+    sig = {
         "schema": "ci-failure-signature-v1",
         "signature_id": hashlib.sha256(basis.encode()).hexdigest()[:16],
         "workflow": workflow,
@@ -68,7 +71,14 @@ def signature(steps, order, env):
         "run_id": clean(env.get("GITHUB_RUN_ID")),
         "run_attempt": clean(env.get("GITHUB_RUN_ATTEMPT")),
         "event": clean(env.get("GITHUB_EVENT_NAME")),
+        "job_status": job_status,
+        # Flake-rule comparison key: step signature + shape, never
+        # signature_id alone (same step, different cause).
+        "compare_key": None,  # filled below
     }
+    sig["compare_key"] = sig["signature_id"] + "+" + ",".join(
+        sig["failed_steps"])
+    return sig
 
 
 def render_md(sig):
@@ -77,8 +87,12 @@ def render_md(sig):
         f"- signature_id: `{sig['signature_id']}`\n"
         f"- workflow/job: {sig['workflow']} / {sig['job']}\n"
         f"- first_failed_step: `{sig['first_failed_step']}`\n"
+        f"- failed_steps: {', '.join(sig['failed_steps']) or 'none'}\n"
+        f"- compare_key: `{sig['compare_key']}`"
+        " (flake rule compares this, not signature_id alone)\n"
         f"- head_sha: `{sig['head_sha']}` run {sig['run_id']}"
-        f" attempt {sig['run_attempt']}\n")
+        f" attempt {sig['run_attempt']} ref {sig['ref']}"
+        f" event {sig['event']} job_status {sig['job_status']}\n")
 
 
 def selftest():
@@ -106,13 +120,57 @@ def selftest():
     dirty = signature({}, [], {"GITHUB_WORKFLOW": "x\ne=Name:abc|y"})
     assert "\n" not in dirty["workflow"] and "|" not in dirty["workflow"]
     assert "e=Name" not in json.dumps(dirty).replace("e_Name", "")
+    # Cancelled outcome is classifiable; |none basis splits by status.
+    assert first_failed({"build": {"outcome": "cancelled"}},
+                        ["build"]) == "build"
+    a = signature({}, [], dict(env, JOB_STATUS="cancelled"))
+    b = signature({}, [], dict(env, JOB_STATUS="failure"))
+    assert a["signature_id"] != b["signature_id"]
+    assert sig["compare_key"].startswith(sig["signature_id"] + "+")
     print("ci-failure-signature selftest PASS")
+
+
+def check_workflow(path):
+    """Drift guard (council 312): every step has an id, --order in
+    the workflow equals declared ids in order excluding the
+    signature/upload tail steps, and this script contains exactly
+    one step-summary write (the inventoried sink)."""
+    text = open(path, encoding="utf-8").read()
+    ids, names = [], 0
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if re.match(r"^      - name:", line):
+            names += 1
+            nxt = lines[i + 1] if i + 1 < len(lines) else ""
+            m = re.match(r"^        id: ([a-z0-9-]+)$", nxt)
+            if not m:
+                print(f"drift: step without id at line {i + 1}")
+                return 1
+            ids.append(m.group(1))
+    m = re.search(r"--order ([a-z0-9,-]+)", text)
+    if not m:
+        print("drift: no --order found")
+        return 1
+    order = m.group(1).split(",")
+    expected = [i for i in ids
+                if i not in ("ci-failure-signature", "upload-results")]
+    if order != expected:
+        print(f"drift: --order {order} != declared {expected}")
+        return 1
+    own = open(__file__, encoding="utf-8").read()
+    if own.count("GITHUB_STEP_SUMMARY") != 3:  # doc+write+this check
+        print("drift: step-summary sink count changed; re-inventory")
+        return 1
+    print(f"ci-failure-signature workflow check PASS steps={names}")
+    return 0
 
 
 def main(argv):
     if "--selftest" in argv:
         selftest()
         return 0
+    if "--check-workflow" in argv:
+        return check_workflow(argv[argv.index("--check-workflow") + 1])
     order, out = [], None
     it = iter(argv)
     for a in it:

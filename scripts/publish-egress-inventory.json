@@ -133,7 +133,7 @@
     },
     ".github/workflows/windows-hand.yml": {
       "classification": "redacted-e",
-      "rationale": "hand-self-test.json canary-checked, salt-redacted, scanner-checked before hand-results publish; artifact uploads this-run RUNNER_TEMP copy re-redacted+scanned in its own step (never stale branch copy); flake log scanner+flake-rule checked, no e= segment; Cargo.lock push e-free; stdout verdict only; ci-failure-signature.json + step summary (via scripts/ci-failure-signature.py) carry allowlisted step ids/workflow/sha/run only (council 287-1), scanner-checked before artifact upload, no e= by construction",
+      "rationale": "hand-self-test.json canary-checked, salt-redacted, scanner-checked before hand-results publish; artifact uploads this-run RUNNER_TEMP copy re-redacted+scanned in its own step (never stale branch copy); flake log scanner+flake-rule checked, no e= segment; Cargo.lock push e-free; stdout verdict only; ci-failure-signature summary (script or inline fallback, mutually exclusive) is allowlisted by construction, NOT scanner-gated; signature JSON scanner-checked before artifact upload, scan failure drops only that file (councils 287-1/312)",
       "sinks": {
         "git-push": 3,
         "upload-artifact": 1,

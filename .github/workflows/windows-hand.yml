@@ -67,6 +67,13 @@ jobs:
       # must never erode now is (1) the exact workspace member set,
       # (2) no workflow referencing secrets, (3) execution disabled
       # by default in the hand config.
+      - name: Stage signature scripts to RUNNER_TEMP
+        id: stage-scripts
+        shell: pwsh
+        run: |
+          Copy-Item scripts/ci-failure-signature.py "$env:RUNNER_TEMP\ci-failure-signature.py" -Force
+          Copy-Item scripts/check-publish-egress.py "$env:RUNNER_TEMP\check-publish-egress.py" -Force
+
       - name: Guard — public covenant (members, no secrets, exec disabled)
         id: public-covenant-guard
         shell: pwsh
@@ -404,20 +411,6 @@ jobs:
             if ($stopTriggered) { throw "STOP-CLAUSE-TRIGGERED: run $runNumber failed 8.1 with cancel-cap-tree-alive — split approval drops to (c) automatically (council 46 cond. 4)" }
           }
 
-      # Council 287 survivor 1: publish the first-failed-step
-      # signature (summary + artifact JSON) so an early failure is
-      # classifiable without authenticated log access (286-2).
-      # Sinks: $GITHUB_STEP_SUMMARY + existing artifact (inventoried).
-      - name: CI failure signature (first failed step)
-        if: failure()
-        shell: pwsh
-        env:
-          STEPS_JSON: ${{ toJSON(steps) }}
-        run: |
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\hand-results" | Out-Null
-          python scripts/ci-failure-signature.py --order checkout,public-covenant-guard,egress-scanner,install-rust,build-unlocked,build-locked,test-locked,vlc-constants-check,env-fingerprint,run-self-test,lifecycle-invariants,ordering-pin,merge-fingerprint,publish-results,egress-scan --out "$env:RUNNER_TEMP\hand-results\ci-failure-signature.json"
-          if ($LASTEXITCODE -ne 0) { Write-Host "ci-failure-signature failed to write (named, non-masking)" }
-
       - name: Publish egress scan — artifact files
         id: egress-scan
         if: always()
@@ -427,26 +420,68 @@ jobs:
           # never the workspace root, which may hold a stale tracked
           # copy from the hand-results branch. Redact it here too:
           # scan-only cannot distinguish salted from original.
+          $checker = "$env:RUNNER_TEMP\check-publish-egress.py"
+          if (-not (Test-Path $checker)) { $checker = "scripts/check-publish-egress.py" }
           $tempJson = "$env:RUNNER_TEMP\hand-results\hand-self-test.json"
           if (Test-Path $tempJson) {
             python "$env:RUNNER_TEMP\redact-element-hashes.py" $tempJson
             if ($LASTEXITCODE -ne 0) { throw "redact-element-hashes failed closed; upload blocked" }
-            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file $tempJson
+            python $checker --scan-file $tempJson
             if ($LASTEXITCODE -ne 0) { throw "publish-egress artifact scan failed closed; upload blocked" }
           } else {
             Write-Host "publish-egress artifact scan: no this-run hand-self-test.json in RUNNER_TEMP"
           }
-          $sigJson = "$env:RUNNER_TEMP\hand-results\ci-failure-signature.json"
-          if (Test-Path $sigJson) {
-            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file $sigJson
-            if ($LASTEXITCODE -ne 0) { throw "publish-egress signature scan failed closed; upload blocked" }
-          }
           if (Test-Path hand-flake-log.md) {
-            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file hand-flake-log.md
+            python $checker --scan-file hand-flake-log.md
             if ($LASTEXITCODE -ne 0) { throw "publish-egress flake-log scan failed closed; upload blocked" }
           }
 
+      # Council 287-1 + 312 conditions: first-failed-step signature
+      # (summary + artifact JSON), classifiable without log auth.
+      # After egress-scan so its failure is signed; upload/runner
+      # death unsigned (named exclusion). Summary writes: script or
+      # inline fallback, mutually exclusive, allowlisted by
+      # construction; JSON scanner-checked before upload.
+      - name: CI failure signature (first failed step)
+        id: ci-failure-signature
+        if: failure() || cancelled()
+        shell: pwsh
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\hand-results" | Out-Null
+          $sigJson = "$env:RUNNER_TEMP\hand-results\ci-failure-signature.json"
+          $script = "$env:RUNNER_TEMP\ci-failure-signature.py"
+          if (-not (Test-Path $script)) { $script = "scripts/ci-failure-signature.py" }
+          $ok = $false
+          if (Test-Path $script) {
+            python $script --order checkout,stage-scripts,public-covenant-guard,egress-scanner,install-rust,build-unlocked,build-locked,test-locked,vlc-constants-check,env-fingerprint,run-self-test,lifecycle-invariants,ordering-pin,merge-fingerprint,publish-results,egress-scan --out $sigJson
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $sigJson)) { $ok = $true }
+          }
+          if (-not $ok) {
+            $failed = "unknown"
+            try {
+              $steps = $env:STEPS_JSON | ConvertFrom-Json
+              foreach ($prop in $steps.PSObject.Properties) {
+                if ($prop.Value.outcome -eq "failure" -or $prop.Value.outcome -eq "cancelled") { $failed = $prop.Name; break }
+              }
+            } catch { }
+            Add-Content $env:GITHUB_STEP_SUMMARY "## CI failure signature (fallback) - signature unavailable (script missing/failed); first failed step (unordered): $failed; job_status $env:JOB_STATUS sha $env:GITHUB_SHA run $env:GITHUB_RUN_ID"
+          } else {
+            $checker = "$env:RUNNER_TEMP\check-publish-egress.py"
+            if (-not (Test-Path $checker)) { $checker = "scripts/check-publish-egress.py" }
+            if (Test-Path $checker) {
+              python $checker --scan-file $sigJson
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "signature scan failed: dropping signature JSON only, artifact evidence preserved"
+                Remove-Item $sigJson -Force
+              }
+            }
+          }
+
       - name: Upload hand-self-test results
+        id: upload-results
         if: always() && steps.egress-scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
