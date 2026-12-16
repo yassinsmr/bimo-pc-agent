@@ -86,6 +86,7 @@ jobs:
           cargo test -p bimo-agent --test initiative_caller initiative_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-core poll_matches_reference_oracle_over_random_schedules 2>&1 | tee -a executed.log
           cargo test -p bimo-core replay_yassin_archetypes_over_sleep_and_off_gaps 2>&1 | tee -a executed.log
+          cargo test -p bimo-core golden_edge_table_and_crash_point_restart 2>&1 | tee -a executed.log
       - name: Proven evidence actually executed (Council 245 survivor 10)
         run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
       - name: Breaking mutant per proven link (Council 247 survivor O2)

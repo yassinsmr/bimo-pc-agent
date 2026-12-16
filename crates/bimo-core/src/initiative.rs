@@ -866,4 +866,75 @@ mod tests {
         assert!(core2.tick(&tasks, last).is_empty());
     }
 
+    // Council 296 now-conditions (B 4-1): hand-derived golden edge
+    // table written from council policy, not from poll code;
+    // crash-point restart before settlement; promotion fence:
+    // this closes SHADOW accounting only — execution and wake
+    // remain disabled pending separate gates, never inferred.
+    #[test]
+    fn golden_edge_table_and_crash_point_restart() {
+        // Exact due instant: on time, folded 1.
+        let mut t = TaskRecord::new("g", 10_000);
+        t.interval_secs = 3_600;
+        t.misfire = MisfirePolicy::Coalesce;
+        let mut s = Scheduler::new();
+        let out = s.poll(&t, 10_000);
+        assert_eq!(out.occurrences.len(), 1);
+        assert_eq!(out.occurrences[0].id.scheduled_for_secs, 10_000);
+        assert!(!out.occurrences[0].was_misfire);
+        // Same instant again: nothing (dedup).
+        assert!(s.poll(&t, 10_000).occurrences.is_empty());
+        // Clock back across accounted boundary, then forward again:
+        // still nothing re-emitted.
+        assert!(s.poll(&t, 9_000).occurrences.is_empty());
+        assert!(s.poll(&t, 10_500).occurrences.is_empty());
+        // Next grid point exactly: on time.
+        let out = s.poll(&t, 13_600);
+        assert_eq!(out.occurrences[0].id.scheduled_for_secs, 13_600);
+        assert!(!out.occurrences[0].was_misfire);
+        // Sleep 5 intervals, wake 1s after a grid point: coalesce
+        // folds exactly the 5 unseen, latest = last grid point.
+        let out = s.poll(&t, 13_600 + 5 * 3_600 + 1);
+        assert_eq!(out.occurrences[0].folded, 5);
+        assert_eq!(out.occurrences[0].id.scheduled_for_secs, 13_600 + 5 * 3_600);
+        assert!(out.occurrences[0].was_misfire);
+        // One-shot at grace boundary: 899s late on time, 900s misfire.
+        let once = TaskRecord::new("once", 5_000);
+        assert!(!Scheduler::new().poll(&once, 5_899).occurrences[0].was_misfire);
+        let late = Scheduler::new().poll(&once, 5_900);
+        assert!(late.skipped.is_some()); // default SkipAndReport, reported
+        // Stale settled ahead of total due (clock moved back days):
+        // nothing emitted, nothing erased; catching up past the
+        // watermark resumes exactly at the next unseen grid point.
+        let mut s2 = Scheduler::new();
+        s2.restore_settled([("g".to_string(), 10u64)]);
+        assert!(s2.poll(&t, 10_000).occurrences.is_empty());
+        let out = s2.poll(&t, 10_000 + 10 * 3_600);
+        assert_eq!(out.occurrences.len(), 1);
+        assert_eq!(out.occurrences[0].folded, 1);
+        assert_eq!(out.occurrences[0].id.scheduled_for_secs, 10_000 + 10 * 3_600);
+        // Crash before settlement persisted: restore OLD snapshot,
+        // re-poll — the same occurrence identity returns (duplicate
+        // detectable by id, never a new/fabricated occurrence).
+        let mut s3 = Scheduler::new();
+        let before = s3.settled_snapshot();
+        let first = s3.poll(&t, 10_000).occurrences[0].id.clone();
+        let mut s4 = Scheduler::new();
+        s4.restore_settled(before);
+        let again = s4.poll(&t, 10_000).occurrences[0].id.clone();
+        assert_eq!(first, again);
+        // Archetype visibility (296): urgent ask surfaces at
+        // visibility 2, quiet low-worth never visible.
+        let mut core = ShadowCore::new(30);
+        let mut urgent = TaskRecord::new("night-summary", 0);
+        urgent.interval_secs = 86_400;
+        urgent.misfire = MisfirePolicy::Ask;
+        urgent.tier = Tier::Urgent;
+        urgent.worth = 90;
+        let r = core.tick(&[urgent], 3 * 86_400);
+        assert_eq!(r[0].decision, ShadowDecision::WouldAsk);
+        assert_eq!(r[0].visibility, 2);
+        assert_eq!(r[0].folded, 4);
+    }
+
 }
