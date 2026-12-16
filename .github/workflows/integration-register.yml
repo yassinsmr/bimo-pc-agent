@@ -11,6 +11,7 @@ on:
       - "integration/**"
       - "scripts/check-integration-register.py"
       - "scripts/gen-required-links.py"
+      - "scripts/scan-caller-candidates.py"
       - "scripts/check-arrival-adoption.py"
       - "scripts/check-safety-invariants.py"
       - "scripts/check-link-mutants.py"
@@ -43,6 +44,10 @@ jobs:
         run: |
           python3 scripts/gen-required-links.py --check
           python3 scripts/gen-required-links.py --selftest
+      - name: Caller candidates propose only, never promote (council 281 I2)
+        run: |
+          python3 scripts/scan-caller-candidates.py --selftest
+          python3 scripts/scan-caller-candidates.py
       - name: Safety invariants (Council 245 survivor 5)
         run: |
           python3 scripts/check-safety-invariants.py

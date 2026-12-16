@@ -22,3 +22,16 @@ Proven split (council 280): proven-in-test 11; of those wired production/CI 11 [
 | summary-gate (built) | island (built) | surface | proven | production: apps/bimo-agent/src/main.rs::accept_and_present (cycle 440 summary presented on island in agent loop, Alert latched against generic present, calm does not cancel Working/Speaking; glass rendering unproven gate 128) | apps/bimo-agent/tests/summary_island_caller.rs::summary_island_caller_production_wiring_and_presentation |
 | supervisor (built) | hand (built) | liveness | proven | production: apps/bimo-agent/src/main.rs::run_guardian_chain (production loop; FileChanged producer demo-only, Windows hooks arrival; bounded+dedup, execution disabled) | crates/bimo-hand/src/chain.rs::chain_cut_supervisor_named |
 | supervisor-contract (semi-orphan) | supervisor (built) | contract | proven | production: apps/bimo-agent/src/main.rs::refusal_surface (cycle 439 boot fence check: attempt_production_lease refusal explained via supervisor contract surface + counters snapshot journaled; link-intake contract refusals classified in loop, foreign reasons excluded; actor identity/auth arrival) | crates/bimo-hand/src/refusal.rs::refusal_table_covers_every_emitted_name |
+
+## Orphan burn board (council 281 survivor I4)
+
+Semi-orphan parts and none-caller links, sorted by class; each row
+names an owner, the next step and a review date. A debt without a
+row, or a row without a debt, fails validation above.
+
+| subject | kind | class | owner | next step | review |
+|---|---|---|---|---|---|
+| arrival-package | semi-orphan-part | adoption-gate | project cycles | frozen installer dry-run receipt on cloud runner before arrival | 2026-12-23 |
+| supervisor-contract | semi-orphan-part | contract | project cycles | actor identity/auth binding at arrival; refusal table already production-consumed | 2026-12-23 |
+| secure-link | semi-orphan-part | intake | project cycles | authenticated transport producer at arrival; heartbeat demo-only until then | 2026-12-23 |
+| summary-gate->glass-island | none-link | surface | project cycles | glass rendering gate 128 on real Legion; summary-gate->island state link already proven | 2026-12-23 |

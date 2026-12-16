@@ -10,6 +10,7 @@ cannot pass CI. Caller honesty is explicit: 'production:' names a real
 production call site, 'ci:' a CI gate, 'none:' means contract/test
 proof only with zero production caller (visible, never hidden).
 """
+import datetime
 import json
 import pathlib
 import sys
@@ -50,6 +51,33 @@ def validate(reg: dict) -> list[str]:
             errors.append(f"link {link.get('id')}: caller must start production:/ci:/none:, got {caller!r}")
         if link.get("status") == "unproven" and not caller.startswith("none:"):
             errors.append(f"link {link.get('id')}: unproven but caller claims {caller!r}")
+    # Council 281 survivor I4: orphan burn board. Every semi-orphan part
+    # and every none-caller link carries exactly one burn entry with a
+    # named owner, next step and review date; extras are rejected so the
+    # board can never claim debt that no longer exists (or hide new debt).
+    expected = {(p["name"], "semi-orphan-part") for p in reg.get("parts", [])
+                if p.get("status") == "semi-orphan"}
+    expected |= {(l["id"], "none-link") for l in reg.get("links", [])
+                 if str(l.get("caller", "")).startswith("none:")}
+    seen_burn = set()
+    for entry in reg.get("orphan_burn", []):
+        key = (entry.get("subject"), entry.get("kind"))
+        if key in seen_burn:
+            errors.append(f"orphan_burn {key}: duplicate entry")
+        seen_burn.add(key)
+        if key not in expected:
+            errors.append(f"orphan_burn {key}: no such semi-orphan/none-link debt")
+        if entry.get("class") not in CLASSES:
+            errors.append(f"orphan_burn {key}: unknown/missing class {entry.get('class')!r}")
+        for field in ("owner", "next_step"):
+            if not str(entry.get(field, "")).strip():
+                errors.append(f"orphan_burn {key}: missing {field}")
+        try:
+            datetime.date.fromisoformat(str(entry.get("review_date", "")))
+        except ValueError:
+            errors.append(f"orphan_burn {key}: review_date not ISO date {entry.get('review_date')!r}")
+    for key in sorted(expected - seen_burn):
+        errors.append(f"orphan_burn {key}: debt without burn entry (owner/next/review required)")
     return errors
 
 
@@ -69,6 +97,11 @@ def render(reg: dict) -> str:
     planned = [p["name"] for p in reg["parts"] if p.get("status") == "planned"]
     no_caller = sorted(l["id"] for l in reg["links"]
                        if str(l.get("caller", "")).startswith("none:"))
+    burn_rows = [
+        f"| {e['subject']} | {e['kind']} | {e['class']} | {e['owner']} "
+        f"| {e['next_step']} | {e['review_date']} |"
+        for e in sorted(reg.get("orphan_burn", []),
+                        key=lambda e: (e.get("class", ""), e.get("subject", "")))]
     wired = sorted(l["id"] for l in reg["links"] if l.get("status") == "proven"
                    and not str(l.get("caller", "")).startswith("none:"))
     return "\n".join([
@@ -87,6 +120,16 @@ def render(reg: dict) -> str:
         "| producer | consumer | class | status | caller | evidence |",
         "|---|---|---|---|---|---|",
         *rows,
+        "",
+        "## Orphan burn board (council 281 survivor I4)",
+        "",
+        "Semi-orphan parts and none-caller links, sorted by class; each row",
+        "names an owner, the next step and a review date. A debt without a",
+        "row, or a row without a debt, fails validation above.",
+        "",
+        "| subject | kind | class | owner | next step | review |",
+        "|---|---|---|---|---|---|",
+        *burn_rows,
         "",
     ])
 
@@ -123,7 +166,23 @@ def selftest() -> int:
     # mutant 7: duplicate link id rejected
     mut = json.loads(json.dumps(reg)); mut["links"].append(dict(mut["links"][0]))
     assert validate(mut), "duplicate-id mutant not rejected"
-    print("required-links selftest: OK (7 mutants rejected)")
+    # mutant 8: burn entry removed -> debt without owner/next/review
+    mut = json.loads(json.dumps(reg)); mut["orphan_burn"] = mut["orphan_burn"][1:]
+    assert validate(mut), "missing-burn-entry mutant not rejected"
+    # mutant 9: burn entry for a debt that does not exist
+    mut = json.loads(json.dumps(reg))
+    mut["orphan_burn"].append({"subject": "guardian", "kind": "semi-orphan-part",
+        "class": "intake", "owner": "x", "next_step": "y", "review_date": "2026-12-23"})
+    assert validate(mut), "phantom-burn-entry mutant not rejected"
+    # mutant 10: burn entry without owner / bad review date
+    mut = json.loads(json.dumps(reg)); mut["orphan_burn"][0]["owner"] = ""
+    assert validate(mut), "ownerless-burn mutant not rejected"
+    mut = json.loads(json.dumps(reg)); mut["orphan_burn"][0]["review_date"] = "soon"
+    assert validate(mut), "bad-review-date mutant not rejected"
+    # mutant 11: duplicate burn entry
+    mut = json.loads(json.dumps(reg)); mut["orphan_burn"].append(dict(mut["orphan_burn"][0]))
+    assert validate(mut), "duplicate-burn mutant not rejected"
+    print("required-links selftest: OK (11 mutants rejected)")
     return 0
 
 
