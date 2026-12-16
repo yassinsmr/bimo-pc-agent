@@ -77,6 +77,8 @@ def read_cache(path, repo, sha, expect, now, max_age):
         return None
     if not isinstance(data, dict) or data.get("schema") != CACHE_SCHEMA:
         return None
+    if set(data) != {"schema", "key", "verdict", "lines", "timestamp"}:
+        return None  # strict schema: unknown fields = untrusted
     if data.get("key") != _cache_key(repo, sha, expect):
         return None
     if data.get("verdict") != "green":
@@ -189,13 +191,23 @@ def selftest():
         v, _, cached, _, _ = classify_head(
             FakeClf, "o/r", "a" * 40, ["A"], cache, now=5002.0)
         assert (v, cached, calls["n"]) == ("green", False, 6)
+        import json as _json
+        with open(cache, "w", encoding="utf-8") as f:
+            _json.dump({"schema": CACHE_SCHEMA,
+                        "key": _cache_key("o/r", "a" * 40, ["A"]),
+                        "verdict": "green", "lines": [],
+                        "timestamp": 5002.0, "extra": 1}, f)
+        v, _, cached, _, _ = classify_head(
+            FakeClf, "o/r", "a" * 40, ["A"], cache, now=5002.0)
+        assert (cached, calls["n"]) == (False, 7), \
+            "unknown cache field must force re-query"
         FakeClf.runs = red_runs
         v, _, cached, _, _ = classify_head(
             FakeClf, "o/r", "c" * 40, ["A"], cache, now=5003.0)
         assert (v, cached) == ("red", False)
         v, _, cached, _, _ = classify_head(
             FakeClf, "o/r", "c" * 40, ["A"], cache, now=5004.0)
-        assert (v, cached, calls["n"]) == ("red", False, 8), \
+        assert (v, cached, calls["n"]) == ("red", False, 9), \
             "red must be re-queried, never served from cache"
     print("head_receipt_selftest: True")
     return 0
@@ -228,8 +240,12 @@ def main(argv):
         print(receipt_line(sha, "unknown", [], manifest_floor())
               + f" error={err}")
         return 3
+    age = max(0, int(time.time() - ts))
     print(receipt_line(sha, verdict, lines, manifest_floor())
-          + f" cached={1 if cached else 0} receipt_ts={int(ts)}")
+          + f" cached={1 if cached else 0} receipt_ts={int(ts)}"
+          + f" cache_age_secs={age if cached else 0}"
+          + (" advisory=not_for_stacking_use_--refresh" if cached
+             else ""))
     return {"green": 0, "red": 1, "pending": 2, "unknown": 3}[verdict]
 
 
