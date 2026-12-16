@@ -26,6 +26,14 @@ the condition.
       (adversarial vectors name this); authenticity is arrival work.
 - [ ] Gate restart volatility is named to the consumer: a fresh gate
       reopens the replay window until epoch rollover/state persist.
+- [ ] Approval is bound to an exact head: the dev-log entry names
+      the caller, the head SHA, and the fixture-run evidence on
+      that head; an old tick never covers a later caller or change.
+- [ ] Double-producer disposition: two producers sharing one epoch
+      are OUTSIDE the supported invariant — the exclusive mint lock
+      is the sole protection, baseline theft is counted and named,
+      and no second caller is adopted until producer identity /
+      session binding exists (ordering is not authenticity).
 
 ## Fixtures (exact expected behaviour)
 Minting fixtures, proven by `mint_boot_epoch_increases_and_fails_closed`
