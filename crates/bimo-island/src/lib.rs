@@ -205,6 +205,35 @@ impl SummaryGate {
     pub fn refusal_surface(&self, refusal: &'static str) -> (IslandGeometry, &'static str) {
         (IslandGeometry::for_state(IslandState::Alert), refusal)
     }
+    /// Summary -> island production consumption (cycle 440,
+    /// integration law): an accepted summary is presented on the
+    /// island surface (its state drives the window on Windows),
+    /// and a refused summary presents Alert — the gate output is
+    /// consumed, never discarded. Returns the presented state so
+    /// the caller can arbitrate priority (a summary Alert must
+    /// not be overwritten by the generic bus-state present; a
+    /// calm summary must not cancel Working/Speaking). Display
+    /// only, no authority; glass rendering stays unproven
+    /// (Council 128) — this proves state consumption, not glass.
+    pub fn accept_and_present(
+        &mut self,
+        summary: &EyeSummary,
+        now_secs: u64,
+    ) -> Result<(IslandGeometry, IslandState), &'static str> {
+        match self.accept(summary, now_secs) {
+            Ok(geo) => {
+                let state = summary.island_state();
+                #[cfg(windows)]
+                windows_impl::present(state);
+                Ok((geo, state))
+            }
+            Err(refusal) => {
+                #[cfg(windows)]
+                windows_impl::present(IslandState::Alert);
+                Err(refusal)
+            }
+        }
+    }
 }
 
 /// Windows proof-gate entry point. Runs the draw experiment and

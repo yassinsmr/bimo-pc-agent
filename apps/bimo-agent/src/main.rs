@@ -169,10 +169,28 @@ fn main() {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let summary = eye.observe(ev, now_secs);
-        if let Err(refusal) = summary_gate.accept(&summary, now_secs) {
-            let (_geo, name) = summary_gate.refusal_surface(refusal);
-            if log {
-                let _ = writeln!(std::io::stderr(), "[eye] summary refused: {name}");
+        // Summary -> island production caller (cycle 440): the
+        // gate output is presented on the island, never discarded.
+        // A summary Alert (warnings/gaps, or any refusal) is
+        // latched for this event so the generic bus-state present
+        // below cannot overwrite it with Done/Resting; a calm
+        // summary does not cancel Working/Speaking. Chain/link
+        // surfaces presented later in this same event still win
+        // (newer, more specific outcome). Glass unproven (128).
+        let summary_alert;
+        match summary_gate.accept_and_present(&summary, now_secs) {
+            Ok((_geo, presented)) => {
+                summary_alert = presented == bimo_core::IslandState::Alert;
+                if log && summary_alert {
+                    let _ = writeln!(std::io::stderr(), "[eye] summary alert presented");
+                }
+            }
+            Err(refusal) => {
+                let (_geo, name) = summary_gate.refusal_surface(refusal);
+                summary_alert = true;
+                if log {
+                    let _ = writeln!(std::io::stderr(), "[eye] summary refused: {name}");
+                }
             }
         }
         let mut surface_presented = false;
@@ -345,7 +363,7 @@ fn main() {
         // A presented chain surface is the island state for this
         // event; the generic present must not overwrite an Alert
         // refusal with the bus state machine's Done (cycle 437).
-        if !surface_presented {
+        if !surface_presented && !summary_alert {
             bimo_island::present(state, ev);
         }
         if log {

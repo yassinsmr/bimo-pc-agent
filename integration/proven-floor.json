@@ -9,6 +9,7 @@
   "hand->eye",
   "secure-link->hand",
   "supervisor->hand",
-  "supervisor-contract->supervisor"
+  "supervisor-contract->supervisor",
+  "summary-gate->island"
  ]
 }

@@ -130,6 +130,19 @@
    },
    "to": "island",
    "what": "production caller wired cycle 437: chain outcome carries exact journaled NeighbourSurface, agent loop presents it through SurfaceGate (stale/replayed refused named island_surface_stale_or_replayed, journaled); Linux/state-logic + production caller only, Windows/glass rendering unproven (gate 128)"
+  },
+  {
+   "caller": "production: apps/bimo-agent/src/main.rs::accept_and_present (cycle 440 summary presented on island in agent loop, Alert latched against generic present, calm does not cancel Working/Speaking; glass rendering unproven gate 128)",
+   "class": "surface",
+   "from": "summary-gate",
+   "id": "summary-gate->island",
+   "status": "proven",
+   "test": {
+    "file": "apps/bimo-agent/tests/summary_island_caller.rs",
+    "name": "summary_island_caller_production_wiring_and_presentation"
+   },
+   "to": "island",
+   "what": "accepted eye summary presented on island surface and refusal presents Alert in production loop; state consumption only, summary-gate->glass-island remains unproven planned endpoint (gate 128 arrival)"
   }
  ],
  "parts": [
