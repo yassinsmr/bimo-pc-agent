@@ -1014,3 +1014,75 @@ mod surface_gate_property_tests {
         assert_eq!(journaled, g2.suppressed_total());
     }
 }
+
+#[cfg(test)]
+mod epoch_adversarial_tests {
+    use super::*;
+    fn summary(epoch: u64, seq: u64, produced: u64) -> EyeSummary {
+        EyeSummary { boot_epoch: epoch, seq, produced_at_secs: produced,
+            events_total: 1, warnings: 0, gaps: Some(0),
+            last_event_type: "app.open".into() }
+    }
+    /// Council 275 survivor (15): full adversarial vectors, table
+    /// harness. Double producer on one epoch, race interleaving,
+    /// freshness attacks from a huge epoch, jump and MAX poisoning.
+    /// Named truth: ordering is not authenticity — a second
+    /// producer sharing the epoch steals the baseline by seq.
+    #[test]
+    fn epoch_adversarial_vectors_double_producer_race_and_table_harness() {
+        // (epoch, seq, produced_at, now, expected) — Err name or Ok.
+        let vectors: &[(u64, u64, u64, u64, Result<(), &str>)] = &[
+            (5, 1, 1000, 1000, Ok(())),                       // producer A
+            (5, 1, 1000, 1000, Err("eye_summary_replayed")),  // producer B same seq
+            (5, 2, 1000, 1000, Ok(())),                       // B steals baseline
+            (5, 2, 1000, 1000, Err("eye_summary_replayed")),  // A now replayed
+            (5, 3, 1000, 1000, Ok(())),
+            (4, 99, 1000, 1000, Err("eye_summary_stale_epoch")),
+            (0, 99, 1000, 1000, Err("eye_summary_epoch_unknown")),
+            (99, 1, 2000, 1000, Err("eye_summary_from_future")),
+            (6, 1, 1000, 1000, Ok(())),  // future attack did not advance epoch
+            (99, 1, 800, 1000, Err("eye_summary_stale")),
+            (6, 2, 1000, 1000, Ok(())),  // stale attack did not advance epoch
+            (7, 0, 1000, 1000, Err("eye_summary_silent")),
+            (6, 3, 1000, 1000, Ok(())),  // silent attack did not advance epoch
+            (100, 1, 1000, 1000, Ok(())), // epoch jump (missed boots)
+            (99, 999, 1000, 1000, Err("eye_summary_stale_epoch")),
+            (100, 1, 1000, 1000, Err("eye_summary_replayed")),
+            (100, 2, 1000, 1000, Ok(())),
+            (u64::MAX, 1, 1000, 1000, Ok(())), // poisoning locks this gate
+            (100, 3, 1000, 1000, Err("eye_summary_stale_epoch")),
+            (u64::MAX, 2, 1000, 1000, Ok(())),
+            (u64::MAX, 2, 1000, 1000, Err("eye_summary_replayed")),
+        ];
+        let mut gate = SummaryGate::new();
+        for (i, &(epoch, seq, produced, now, expected)) in vectors.iter().enumerate() {
+            let got = gate.accept(&summary(epoch, seq, produced), now).map(|_| ());
+            assert_eq!(got, expected, "vector {i} epoch={epoch} seq={seq}");
+        }
+        let c = gate.refusal_counters();
+        assert_eq!((c.replayed, c.stale_epoch, c.epoch_unknown,
+                    c.from_future, c.stale, c.silent), (4, 3, 1, 1, 1, 1));
+        // Deterministic random harness: accepted (epoch, seq) is
+        // strictly lexicographically increasing; every refusal is
+        // counted exactly once; nothing panics on hostile input.
+        let mut seed = 0x2545f4914f6cdd1du64;
+        let mut rnd = move || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed };
+        let mut g = SummaryGate::new();
+        let (mut accepted, mut last) = (0u64, (0u64, 0u64));
+        for _ in 0..5000 {
+            let epoch = rnd() % 9;               // includes corrupt 0
+            let seq = rnd() % 21;                // includes silent 0
+            let produced = 1000 + (rnd() % 3) * 500 - 500; // stale/fresh/future
+            if g.accept(&summary(epoch, seq, produced), 1000).is_ok() {
+                assert!((epoch, seq) > last, "accepted not increasing");
+                last = (epoch, seq);
+                accepted += 1;
+            }
+        }
+        let c = g.refusal_counters();
+        let refused = c.silent + c.from_future + c.stale + c.replayed
+            + c.epoch_unknown + c.stale_epoch;
+        assert_eq!(accepted + refused, 5000);
+        assert!(accepted > 0 && refused > 0);
+    }
+}

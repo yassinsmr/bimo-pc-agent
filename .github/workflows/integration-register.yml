@@ -22,6 +22,7 @@ on:
       - "scripts/check-feature-receipt.py"
       - "scripts/ci-head-classifier.py"
       - "scripts/ci-failure-signature.py"
+      - "scripts/check-epoch-minting-checklist.py"
       - ".github/workflows/windows-hand.yml"
       - "crates/**"
       - "apps/**"
@@ -101,6 +102,9 @@ jobs:
           cargo test -p bimo-agent --test chain_dispatch_caller chain_dispatch_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-island surface_gate_golden_trace_alert_done_restart_coalesce 2>&1 | tee -a executed.log
           cargo test -p bimo-island surface_gate_property_monotonic_exact_accounting 2>&1 | tee -a executed.log
+          cargo test -p bimo-island epoch_adversarial_vectors_double_producer_race_and_table_harness 2>&1 | tee -a executed.log
+          python3 scripts/check-epoch-minting-checklist.py --selftest
+          python3 scripts/check-epoch-minting-checklist.py
           python3 scripts/ci-head-classifier.py --selftest
           python3 scripts/ci-failure-signature.py --selftest
           python3 scripts/ci-failure-signature.py --check-workflow .github/workflows/windows-hand.yml
