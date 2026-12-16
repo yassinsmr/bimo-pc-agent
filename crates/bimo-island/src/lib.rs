@@ -109,6 +109,27 @@ pub fn present_surface(surface: &NeighbourSurface) -> IslandGeometry {
     IslandGeometry::for_state(surface.state)
 }
 
+/// Stub scope (council 290 condition 3): summary->island proves
+/// state consumption only. Not Windows-visual, not glass
+/// (Council 128 gate + Yassin blind judgment), not integration
+/// completeness. Registry/capsule must keep this label.
+pub const SUMMARY_ISLAND_SCOPE: &str =
+    "state-consumption-only; glass unproven council128; not windows-visual";
+
+/// Priority arbitration (council 290 condition 2 / 291 survivor):
+/// a summary Alert latch or a presented chain/link surface wins
+/// over the generic bus-state present for this event; otherwise
+/// the generic state presents (so a calm summary never cancels
+/// Working/Speaking, and a later specific surface still wins
+/// because it sets surface_presented). Pure + table-tested.
+pub fn arbitrate_generic_present(
+    summary_alert: bool,
+    surface_presented: bool,
+    generic: IslandState,
+) -> Option<IslandState> {
+    if summary_alert || surface_presented { None } else { Some(generic) }
+}
+
 /// Stale-surface gate (Council 259 survivor S24): accepts a surface
 /// only if its sequence is newer than the last accepted one, so a
 /// replayed/stale clear cannot erase a current refusal. Display
@@ -245,10 +266,41 @@ pub struct SummaryRefusalCounters {
     pub stale_epoch: u64,
 }
 #[derive(Debug, Default)]
-pub struct SummaryGate { last_epoch: u64, last_seq: u64, counters: SummaryRefusalCounters }
+pub struct SummaryGate {
+    last_epoch: u64,
+    last_seq: u64,
+    counters: SummaryRefusalCounters,
+    // Alert discipline (council 290 condition 4): repeated same
+    // refusal re-presents Alert only first + every 100th; a name
+    // change or an accepted summary resets. Latch semantics are
+    // unchanged: every refusal still blocks the generic present.
+    last_refusal_alert: Option<&'static str>,
+    refusal_alert_run: u64,
+    refusal_alert_presented: u64,
+    refusal_alert_coalesced: u64,
+}
 impl SummaryGate {
     pub fn new() -> Self { SummaryGate::default() }
     pub fn refusal_counters(&self) -> SummaryRefusalCounters { self.counters }
+    /// (presented, coalesced) refusal-Alert counts, exact.
+    pub fn refusal_alert_counts(&self) -> (u64, u64) {
+        (self.refusal_alert_presented, self.refusal_alert_coalesced)
+    }
+    fn refusal_alert_decision(&mut self, refusal: &'static str) -> bool {
+        if self.last_refusal_alert == Some(refusal) {
+            self.refusal_alert_run = self.refusal_alert_run.saturating_add(1);
+        } else {
+            self.last_refusal_alert = Some(refusal);
+            self.refusal_alert_run = 1;
+        }
+        let present = self.refusal_alert_run == 1 || self.refusal_alert_run % 100 == 0;
+        if present {
+            self.refusal_alert_presented = self.refusal_alert_presented.saturating_add(1);
+        } else {
+            self.refusal_alert_coalesced = self.refusal_alert_coalesced.saturating_add(1);
+        }
+        present
+    }
     fn refuse(&mut self, name: &'static str) -> &'static str {
         let c = &mut self.counters;
         let slot = match name {
@@ -276,6 +328,8 @@ impl SummaryGate {
         // epoch accepted; requiring +1 would wedge after two restarts).
         self.last_epoch = summary.boot_epoch;
         self.last_seq = summary.seq;
+        self.last_refusal_alert = None;
+        self.refusal_alert_run = 0;
         Ok(IslandGeometry::for_state(summary.island_state()))
     }
     /// Refusal display (council 266): a refused summary shows Alert
@@ -307,8 +361,10 @@ impl SummaryGate {
                 Ok((geo, state))
             }
             Err(refusal) => {
-                #[cfg(windows)]
-                windows_impl::present(IslandState::Alert);
+                if self.refusal_alert_decision(refusal) {
+                    #[cfg(windows)]
+                    windows_impl::present(IslandState::Alert);
+                }
                 Err(refusal)
             }
         }

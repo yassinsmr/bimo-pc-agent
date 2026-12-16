@@ -863,8 +863,10 @@ fn main() {
         // A presented chain surface is the island state for this
         // event; the generic present must not overwrite an Alert
         // refusal with the bus state machine's Done (cycle 437).
-        if !surface_presented && !summary_alert {
-            bimo_island::present(state, ev);
+        if let Some(generic) =
+            bimo_island::arbitrate_generic_present(summary_alert, surface_presented, state)
+        {
+            bimo_island::present(generic, ev);
         }
         if log {
             let _ = writeln!(

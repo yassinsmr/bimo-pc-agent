@@ -98,7 +98,7 @@ jobs:
           python3 scripts/head-receipt.py --selftest
           cargo test -p bimo-hand halt_tombstone_preserves_first_cause_only 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test eye_glass_link eye_summary 2>&1 | tee -a executed.log
-          cargo test -p bimo-agent --test summary_island_caller summary_island_caller 2>&1 | tee -a executed.log
+          cargo test -p bimo-agent --test summary_island_caller summary_island 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test initiative_caller initiative_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-core poll_matches_reference_oracle_over_random_schedules 2>&1 | tee -a executed.log
           cargo test -p bimo-core replay_yassin_archetypes_over_sleep_and_off_gaps 2>&1 | tee -a executed.log

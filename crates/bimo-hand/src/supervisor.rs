@@ -923,10 +923,10 @@ mod refusal_wiring_tests {
                 .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(super::write_halt_tombstone(&dir, "caller_refused:first_cause", 100));
-        assert!(!super::write_halt_tombstone(&dir, "caller_refused:second_cause", 200));
+        assert!(super::write_halt_tombstone(&dir, "caller_refused:journal_corrupt", 100));
+        assert!(!super::write_halt_tombstone(&dir, "caller_refused:already_decided", 200));
         let text = std::fs::read_to_string(dir.join("boot-halt-tombstone.json")).unwrap();
-        assert!(text.contains("first_cause") && !text.contains("second_cause"), "{text}");
+        assert!(text.contains("journal_corrupt") && !text.contains("already_decided"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
