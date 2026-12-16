@@ -113,5 +113,26 @@ fn summary_island_priority_matrix_alert_coalesce_golden_replay() {
     assert_eq!(traces[0], traces[1]);
     assert_eq!(traces[0][1].0, IslandState::Alert);
     assert_eq!(traces[0][1].1, None);
+    // Council 324: tail never lost (99 = 1 presented + 98
+    // coalesced, exact) and alternating-name churn is globally
+    // bounded (<=5 presented per 100 refusals, exact total).
+    let mut eye = EyeProducer::new(1);
+    let mut gate = bimo_island::SummaryGate::new();
+    let s = eye.observe(&Event::Alert { text: "x".into() }, 3_000);
+    gate.accept_and_present(&s, 3_000).unwrap();
+    for _ in 0..99 { let _ = gate.accept_and_present(&s, 3_000); }
+    assert_eq!(gate.refusal_alert_counts(), (1, 98));
+    let mut eye = EyeProducer::new(1);
+    let mut gate = bimo_island::SummaryGate::new();
+    let a = eye.observe(&Event::Alert { text: "x".into() }, 4_000);
+    gate.accept_and_present(&a, 4_000).unwrap();
+    for i in 0..1000 {
+        // Alternate replayed / stale refusal names.
+        if i % 2 == 0 { let _ = gate.accept_and_present(&a, 4_000); }
+        else { let _ = gate.accept_and_present(&a, 4_000 + 121); }
+    }
+    let (presented, coalesced) = gate.refusal_alert_counts();
+    assert_eq!(presented + coalesced, 1000);
+    assert!(presented <= 50, "churn flood: {presented}");
 }
 }

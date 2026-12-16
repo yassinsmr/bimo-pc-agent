@@ -278,6 +278,11 @@ pub struct SummaryGate {
     refusal_alert_run: u64,
     refusal_alert_presented: u64,
     refusal_alert_coalesced: u64,
+    // Global bucket (council 324): name/accept churn cannot buy
+    // unbounded presentations — at most 5 presented per rolling
+    // 100-refusal window; counts stay exact globally.
+    refusal_window: u64,
+    refusal_window_presented: u64,
 }
 impl SummaryGate {
     pub fn new() -> Self { SummaryGate::default() }
@@ -293,8 +298,16 @@ impl SummaryGate {
             self.last_refusal_alert = Some(refusal);
             self.refusal_alert_run = 1;
         }
-        let present = self.refusal_alert_run == 1 || self.refusal_alert_run % 100 == 0;
+        if self.refusal_window >= 100 {
+            self.refusal_window = 0;
+            self.refusal_window_presented = 0;
+        }
+        self.refusal_window = self.refusal_window.saturating_add(1);
+        let due = self.refusal_alert_run == 1 || self.refusal_alert_run % 100 == 0;
+        let present = due && self.refusal_window_presented < 5;
         if present {
+            self.refusal_window_presented =
+                self.refusal_window_presented.saturating_add(1);
             self.refusal_alert_presented = self.refusal_alert_presented.saturating_add(1);
         } else {
             self.refusal_alert_coalesced = self.refusal_alert_coalesced.saturating_add(1);

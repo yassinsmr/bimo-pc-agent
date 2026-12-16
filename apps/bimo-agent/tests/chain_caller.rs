@@ -30,7 +30,7 @@ fn chain_caller_production_wiring_and_pairing() {
     assert!(main_rs.contains("SurfaceGate::new()") && main_rs.contains("surface_gate_volatile_restart") && main_rs.contains("flush_suppressed"));
     assert!(main_rs.contains("surface_gate_loop.borrow_mut().decide(&outcome.surface)") && main_rs.contains("surface_decision.code()") && main_rs.contains("surface_coalesced"));
     assert!(main_rs.contains("surface_decision.code()")); // reason code lives in bimo-island SurfaceDecision
-    assert!(main_rs.contains("if !surface_presented"));
+    assert!(main_rs.contains("arbitrate_generic_present(summary_alert, surface_presented, state)"));
 
     let d = temp_dir("pairing");
     let target = d.join("clean.bin");
