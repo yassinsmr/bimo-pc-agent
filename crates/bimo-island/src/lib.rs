@@ -1155,3 +1155,99 @@ mod epoch_adversarial_tests {
         assert!(accepted > 0 && refused > 0);
     }
 }
+
+#[cfg(test)]
+mod summary_gate_property_tests {
+    use super::*;
+    fn summary(epoch: u64, seq: u64, produced: u64) -> EyeSummary {
+        EyeSummary { boot_epoch: epoch, seq, produced_at_secs: produced,
+            events_total: 1, warnings: 0, gaps: Some(0),
+            last_event_type: "app.open".into() }
+    }
+    /// Council 303 survivor I2: property/fuzz sequences (duplicates,
+    /// out-of-order, epoch jumps/regressions, freshness attacks)
+    /// against an independent oracle + gate invariants. Oracle:
+    /// accept iff fresh (seq>0, not future, age<=120) AND epoch>0
+    /// AND (epoch,seq) strictly greater than last accepted; every
+    /// refusal is named, counted once, alert-accounted exactly
+    /// (presented+coalesced=refusals), presented bounded by the
+    /// global bucket (<=5 per 100-refusal window), and a refusal
+    /// never advances the baseline (oracle equality proves it).
+    /// Deterministic seeds: a failure replays byte-for-byte.
+    #[test]
+    fn summary_gate_property_sequences_match_oracle_and_invariants() {
+        for seed0 in [0x1234_5678_9abc_def0u64, 0x0fed_cba9_8765_4321,
+                      0x9e37_79b9_7f4a_7c15] {
+            let mut seed = seed0;
+            let mut rnd = move || {
+                seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+                seed
+            };
+            let mut gate = SummaryGate::new();
+            let mut last: Option<(u64, u64)> = None;
+            let (mut accepted, mut refused) = (0u64, 0u64);
+            // History pool forces true duplicates/replays, not just
+            // random near-misses.
+            let mut history: Vec<(u64, u64, u64)> = Vec::new();
+            for step in 0..6000u64 {
+                let (epoch, seq, produced) = if step % 7 == 3
+                    && !history.is_empty() {
+                    history[(rnd() as usize) % history.len()]
+                } else {
+                    // Epochs cluster near the baseline so regressions,
+                    // equal-epoch replays and jumps all occur often.
+                    let base = last.map(|(e, _)| e).unwrap_or(3);
+                    let epoch = match rnd() % 10 {
+                        0 => 0,
+                        1 => base.saturating_sub(1),
+                        2 => base + 1 + rnd() % 5,
+                        _ => base,
+                    };
+                    let seq = rnd() % 30; // includes silent 0
+                    let produced = match rnd() % 6 {
+                        0 => 1000 + 1 + rnd() % 500,   // future
+                        1 => 1000 - 121 - rnd() % 500, // stale
+                        _ => 1000 - rnd() % 121,       // fresh
+                    };
+                    (epoch, seq, produced)
+                };
+                history.push((epoch, seq, produced));
+                let fresh = seq > 0 && produced <= 1000
+                    && 1000 - produced <= 120;
+                let expect_ok = fresh && epoch > 0
+                    && last.map_or(true, |l| (epoch, seq) > l);
+                let got = gate.accept_and_present(
+                    &summary(epoch, seq, produced), 1000);
+                assert_eq!(got.is_ok(), expect_ok,
+                    "seed {seed0:#x} step {step} epoch={epoch} \
+                     seq={seq} produced={produced} last={last:?}");
+                if expect_ok {
+                    last = Some((epoch, seq));
+                    accepted += 1;
+                } else {
+                    refused += 1;
+                    let name = got.unwrap_err();
+                    assert!(matches!(name,
+                        "eye_summary_silent" | "eye_summary_from_future"
+                        | "eye_summary_stale" | "eye_summary_replayed"
+                        | "eye_summary_epoch_unknown"
+                        | "eye_summary_stale_epoch"),
+                        "unnamed refusal {name}");
+                }
+            }
+            assert!(accepted > 0 && refused > 1000,
+                "sequence must exercise both paths: {accepted}/{refused}");
+            let c = gate.refusal_counters();
+            assert_eq!(c.silent + c.from_future + c.stale + c.replayed
+                + c.epoch_unknown + c.stale_epoch, refused,
+                "every refusal counted exactly once");
+            let (presented, coalesced) = gate.refusal_alert_counts();
+            assert_eq!(presented + coalesced, refused,
+                "alert accounting exact: none lost, none invented");
+            assert!(presented <= 5 * refused.div_ceil(100),
+                "global bucket bound: {presented} presented / \
+                 {refused} refusals");
+            assert!(presented > 0, "first refusal must present");
+        }
+    }
+}

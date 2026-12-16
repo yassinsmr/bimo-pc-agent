@@ -111,6 +111,7 @@ jobs:
           cargo test -p bimo-island surface_gate_golden_trace_alert_done_restart_coalesce 2>&1 | tee -a executed.log
           cargo test -p bimo-island surface_gate_property_monotonic_exact_accounting 2>&1 | tee -a executed.log
           cargo test -p bimo-island epoch_adversarial_vectors_double_producer_race_and_table_harness 2>&1 | tee -a executed.log
+          cargo test -p bimo-island summary_gate_property_sequences_match_oracle_and_invariants 2>&1 | tee -a executed.log
           cargo test -p bimo-core mint_boot_epoch_increases_and_fails_closed 2>&1 | tee -a executed.log
           python3 scripts/check-epoch-minting-checklist.py --selftest
           python3 scripts/check-epoch-minting-checklist.py
