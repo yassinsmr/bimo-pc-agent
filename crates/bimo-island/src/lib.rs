@@ -124,12 +124,19 @@ pub enum SurfaceDecision {
     /// Seq not newer than last accepted: suppressed, counted,
     /// journal-coalesced (council 284 condition 4).
     SuppressedStaleOrReplayed,
+    /// Same seq as last accepted, identical payload: duplicate.
+    SuppressedDuplicate,
+    /// Same seq, different payload: producer bug, never lumped
+    /// silently with stale (council 308 condition).
+    SuppressedEqualSeqConflict,
 }
 impl SurfaceDecision {
     pub fn code(self) -> &'static str {
         match self {
             SurfaceDecision::ShownNewer => "surface_shown_newer",
             SurfaceDecision::SuppressedStaleOrReplayed => "island_surface_stale_or_replayed",
+            SurfaceDecision::SuppressedDuplicate => "island_surface_duplicate",
+            SurfaceDecision::SuppressedEqualSeqConflict => "island_surface_equal_seq_conflict",
         }
     }
 }
@@ -141,6 +148,7 @@ pub struct SurfaceGate {
     suppressed_total: u64,
     suppressed_since_journal: u64,
     last_was_suppressed: bool,
+    last_fingerprint: Option<(IslandState, String, String)>,
 }
 
 impl SurfaceGate {
@@ -155,6 +163,10 @@ impl SurfaceGate {
     }
 
     pub fn current_state(&self) -> Option<IslandState> { self.current }
+    /// True until first surface accepted: gate state is volatile,
+    /// restart reopens low-seq window (epoch = arrival). Caller
+    /// journals this marker at boot (council 308).
+    pub fn volatile_restart(&self) -> bool { self.last_seq == 0 }
     pub fn suppressed_total(&self) -> u64 { self.suppressed_total }
 
     /// Decide + present. Returns (geometry if shown, decision,
@@ -164,16 +176,24 @@ impl SurfaceGate {
     /// producer epoch exists (arrival); tested, named, not hidden.
     pub fn decide(&mut self, surface: &NeighbourSurface) -> (Option<IslandGeometry>, SurfaceDecision, bool, u64) {
         if surface.seq <= self.last_seq {
+            let decision = if surface.seq == self.last_seq {
+                match &self.last_fingerprint {
+                    Some((st, ti, ca)) if *st == surface.state && *ti == surface.title && *ca == surface.cause
+                        => SurfaceDecision::SuppressedDuplicate,
+                    _ => SurfaceDecision::SuppressedEqualSeqConflict,
+                }
+            } else { SurfaceDecision::SuppressedStaleOrReplayed };
             self.suppressed_total = self.suppressed_total.saturating_add(1);
             self.suppressed_since_journal = self.suppressed_since_journal.saturating_add(1);
             let journal = !self.last_was_suppressed
                 || self.suppressed_since_journal >= Self::JOURNAL_EVERY;
             self.last_was_suppressed = true;
             let coalesced = if journal { let c = self.suppressed_since_journal; self.suppressed_since_journal = 0; c } else { 0 };
-            return (None, SurfaceDecision::SuppressedStaleOrReplayed, journal, coalesced);
+            return (None, decision, journal, coalesced);
         }
         self.last_seq = surface.seq;
         self.last_was_suppressed = false;
+        self.last_fingerprint = Some((surface.state, surface.title.clone(), surface.cause.clone()));
         self.current = Some(surface.state);
         (Some(present_surface(surface)), SurfaceDecision::ShownNewer, true, 0)
     }
@@ -929,7 +949,7 @@ mod surface_gate_tests {
             (1, IslandState::Alert, "surface_shown_newer", Some(IslandState::Alert)),
             (2, IslandState::Done, "surface_shown_newer", Some(IslandState::Done)),
             (1, IslandState::Alert, "island_surface_stale_or_replayed", Some(IslandState::Done)),
-            (2, IslandState::Alert, "island_surface_stale_or_replayed", Some(IslandState::Done)),
+            (2, IslandState::Alert, "island_surface_equal_seq_conflict", Some(IslandState::Done)),
             (3, IslandState::Alert, "surface_shown_newer", Some(IslandState::Alert)),
             (4, IslandState::Resting, "surface_shown_newer", Some(IslandState::Resting)),
         ];
@@ -956,5 +976,41 @@ mod surface_gate_tests {
         assert!(journal_lines <= 12, "journal flood: {journal_lines}");
         assert_eq!(coalesced_sum + g2.flush_suppressed(), 1000);
         assert_eq!(g2.current_state(), Some(IslandState::Alert));
+    }
+}
+
+#[cfg(test)]
+mod surface_gate_property_tests {
+    use super::*;
+    fn surf(seq: u64, state: IslandState, title: &str) -> NeighbourSurface {
+        NeighbourSurface { trace_id: "t".into(), part: "g".into(), seq, state,
+            title: title.into(), cause: "c".into(), fix_button: "f".into() }
+    }
+    #[test]
+    fn surface_gate_property_monotonic_exact_accounting() {
+        // Equal-seq duplicate vs conflict distinct codes.
+        let mut g = SurfaceGate::new();
+        assert!(g.volatile_restart());
+        g.decide(&surf(5, IslandState::Alert, "a"));
+        assert!(!g.volatile_restart());
+        assert_eq!(g.decide(&surf(5, IslandState::Alert, "a")).1.code(), "island_surface_duplicate");
+        assert_eq!(g.decide(&surf(5, IslandState::Done, "b")).1.code(), "island_surface_equal_seq_conflict");
+        assert_eq!(g.current_state(), Some(IslandState::Alert));
+        // Randomized invariant: shown seq strictly increasing,
+        // every decision accounted exactly once.
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut rnd = move || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed };
+        let mut g2 = SurfaceGate::new();
+        let (mut shown, mut last_shown) = (0u64, 0u64);
+        let mut journaled = 0u64;
+        for _ in 0..5000 {
+            let seq = rnd() % 200;
+            let (geo, d, journal, coalesced) = g2.decide(&surf(seq, IslandState::Working, "x"));
+            if geo.is_some() { assert!(seq > last_shown); last_shown = seq; shown += 1; assert_eq!(d, SurfaceDecision::ShownNewer); }
+            if journal { journaled += coalesced; }
+        }
+        journaled += g2.flush_suppressed();
+        assert_eq!(shown + journaled, 5000);
+        assert_eq!(journaled, g2.suppressed_total());
     }
 }

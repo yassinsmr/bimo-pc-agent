@@ -189,7 +189,15 @@ fn main() {
     // through the stale-surface gate in this loop, so a replayed
     // clear can never overwrite a newer refusal on the island.
     // Display only; glass rendering stays unproven (Council 128).
-    let mut surface_gate = bimo_island::SurfaceGate::new();
+    let surface_gate = std::rc::Rc::new(std::cell::RefCell::new(bimo_island::SurfaceGate::new()));
+    let surface_gate_loop = surface_gate.clone();
+    // Council 308: volatile-restart marker journaled at boot —
+    // low-seq replay window is named, never disguised as durable.
+    if surface_gate.borrow().volatile_restart() {
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "chain.surface_gate_volatile_restart",
+                "reason": "surface_gate_volatile_restart_epoch_arrival"}));
+    }
     // Secure-link -> Hand production caller (cycle 438, integration
     // law): LinkEnvelope bus events run the full Hand intake in
     // this loop (classification/expiry/dedup recomputed, execution
@@ -430,7 +438,7 @@ fn main() {
             // reason code; stale-refusal journal lines coalesce
             // (first of run + every 100, exact count carried).
             let (surface_geo, surface_decision, surface_journal, surface_coalesced) =
-                surface_gate.decide(&outcome.surface);
+                surface_gate_loop.borrow_mut().decide(&outcome.surface);
             match surface_geo {
                 Some(geo) => {
                     surface_presented = true;
@@ -455,7 +463,7 @@ fn main() {
                                 "trace_id": outcome.trace_id,
                                 "reason": surface_decision.code(),
                                 "coalesced": surface_coalesced,
-                                "suppressed_total": surface_gate.suppressed_total(),
+                                "suppressed_total": surface_gate_loop.borrow().suppressed_total(),
                                 "seq": outcome.surface.seq}),
                         );
                     }
@@ -775,4 +783,15 @@ fn main() {
             );
         }
     });
+    // Council 308: flush coalesced suppressions at shutdown so
+    // the exact count survives clean exit (crash loss bounded by
+    // JOURNAL_EVERY-1, named in the gate contract).
+    let flushed = surface_gate.borrow_mut().flush_suppressed();
+    if flushed > 0 {
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "chain.surface_refused_flush",
+                "coalesced": flushed,
+                "suppressed_total": surface_gate.borrow().suppressed_total()}));
+    }
 }
+

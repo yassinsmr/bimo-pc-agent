@@ -98,6 +98,7 @@ jobs:
           cargo test -p bimo-core chain_dispatch_cache_clear_only_and_bounded_queue_named_refusal 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test chain_dispatch_caller chain_dispatch_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-island surface_gate_golden_trace_alert_done_restart_coalesce 2>&1 | tee -a executed.log
+          cargo test -p bimo-island surface_gate_property_monotonic_exact_accounting 2>&1 | tee -a executed.log
           python3 scripts/ci-head-classifier.py --selftest
       - name: Proven evidence actually executed (Council 245 survivor 10)
         run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
