@@ -124,7 +124,7 @@
       "kind": "cargo"
     },
     {
-      "name": "summary_island_caller_production_wiring_and_presentation",
+      "name": "summary_island::summary_island_caller_production_wiring_and_presentation",
       "kind": "cargo"
     }
   ]

@@ -5,6 +5,7 @@
 //! named and presents Alert (never quiet calm). State
 //! consumption only — glass rendering unproven (Council 128),
 //! summary-gate->glass-island stays unproven/planned.
+mod summary_island {
 use bimo_core::{Event, EyeProducer, IslandState};
 
 #[test]
@@ -42,4 +43,10 @@ fn summary_island_caller_production_wiring_and_presentation() {
         gate.accept_and_present(&stale, 1_020 + 121).unwrap_err(),
         "eye_summary_stale"
     );
+    // Latch lifecycle (council 290): Alert is per-event; the next
+    // fresh calm summary presents Resting again — no stuck Alert.
+    let calm2 = eye2.observe(&Event::LinkHeartbeat, 1_030);
+    let (_geo, presented) = gate.accept_and_present(&calm2, 1_030).unwrap();
+    assert_eq!(presented, IslandState::Resting);
+}
 }
