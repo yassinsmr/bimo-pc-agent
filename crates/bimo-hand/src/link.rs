@@ -39,6 +39,45 @@ pub const MAX_CLASS_BYTES: usize = 32;
 pub const MAX_DEDUP_KEY_BYTES: usize = 256;
 pub const MAX_ARGS_BYTES: usize = 32 * 1024;
 pub const MAX_REVERT_PLAN_BYTES: usize = 16 * 1024;
+/// Structural caps (council 316): small bytes can still be deep or
+/// node-heavy; bound both iteratively before recursive cloning.
+pub const MAX_VALUE_DEPTH: usize = 32;
+pub const MAX_VALUE_NODES: usize = 4096;
+/// Aggregate cap (council 316): many valid at-cap envelopes must
+/// not exhaust the queue; link intake refuses by name past this
+/// many queued/running commands (queue file itself rotates at
+/// MAX_QUEUE_BYTES in queue.rs).
+pub const MAX_LINK_QUEUED: usize = 512;
+
+const _: () = {
+    assert!(MAX_ARGS_BYTES <= MAX_ENVELOPE_BYTES / 2);
+    assert!(MAX_REVERT_PLAN_BYTES <= MAX_ENVELOPE_BYTES / 2);
+    assert!(
+        MAX_ID_BYTES + MAX_KIND_BYTES + MAX_CLASS_BYTES + MAX_DEDUP_KEY_BYTES
+            + MAX_ARGS_BYTES + MAX_REVERT_PLAN_BYTES
+            < MAX_ENVELOPE_BYTES
+    );
+};
+
+fn structure_violation(v: &Value) -> Option<&'static str> {
+    let mut stack: Vec<(&Value, usize)> = vec![(v, 1)];
+    let mut nodes = 0usize;
+    while let Some((cur, depth)) = stack.pop() {
+        nodes += 1;
+        if nodes > MAX_VALUE_NODES {
+            return Some("too_many_nodes");
+        }
+        if depth > MAX_VALUE_DEPTH {
+            return Some("too_deep");
+        }
+        match cur {
+            Value::Array(items) => stack.extend(items.iter().map(|i| (i, depth + 1))),
+            Value::Object(map) => stack.extend(map.values().map(|i| (i, depth + 1))),
+            _ => {}
+        }
+    }
+    None
+}
 
 fn value_bytes(v: &Value) -> usize {
     serde_json::to_string(v).map(|s| s.len()).unwrap_or(usize::MAX)
@@ -57,6 +96,10 @@ fn oversized_field(env: &LinkEnvelope) -> Option<&'static str> {
         Some("args_too_large")
     } else if value_bytes(&env.revert_plan) > MAX_REVERT_PLAN_BYTES {
         Some("revert_plan_too_large")
+    } else if structure_violation(&env.args).is_some() {
+        Some("args_structure_too_complex")
+    } else if structure_violation(&env.revert_plan).is_some() {
+        Some("revert_plan_structure_too_complex")
     } else {
         None
     }
@@ -209,8 +252,20 @@ pub fn intake_envelope(
     // Nonce uniqueness against everything already queued (council
     // 262): shape alone is not replay defence; a reused nonce with
     // tweaked args (fresh dedup key) still refuses by name.
-    if queue.read_all()?.iter().any(|c| c.nonce == env.nonce && c.dedup_key != env.dedup_key) {
+    let existing = queue.read_all()?;
+    if existing.iter().any(|c| c.nonce == env.nonce && c.dedup_key != env.dedup_key) {
         return Ok(refused("nonce_reused", Some("secure-link")));
+    }
+    // Aggregate bound: duplicates still report Duplicate via append,
+    // but a fresh envelope past the cap refuses by name.
+    let active = existing
+        .iter()
+        .filter(|c| c.state == "queued" || c.state == "running")
+        .count();
+    if active >= MAX_LINK_QUEUED
+        && !existing.iter().any(|c| c.dedup_key == env.dedup_key)
+    {
+        return Ok(refused("link_queue_full", Some("secure-link")));
     }
     match queue.append(&mut cmd)? {
         EnqueueOutcome::Enqueued => Ok(IntakeOutcome::Enqueued {
@@ -634,5 +689,67 @@ mod tests {
             IntakeOutcome::Enqueued { .. }
         ));
         assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn link_council316_structure_multibyte_and_flood() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("c316");
+        let now = utc_now_secs();
+        // Deep nesting well under byte caps refuses by name.
+        let mut deep = json!(1);
+        for _ in 0..(MAX_VALUE_DEPTH + 2) {
+            deep = json!([deep]);
+        }
+        let e = envelope("download", deep, now);
+        assert!(matches!(
+            intake_envelope(&d, &e, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. }
+                if reason == "args_structure_too_complex"
+        ));
+        // Node-heavy flat args refuse too.
+        let e = envelope(
+            "download",
+            json!({"items": (0..=MAX_VALUE_NODES).collect::<Vec<_>>()}),
+            now,
+        );
+        assert!(matches!(
+            intake_envelope(&d, &e, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. }
+                if reason == "args_structure_too_complex"
+        ));
+        // Multibyte: char count under cap, serialized bytes over.
+        let e = envelope(
+            "download",
+            json!({"blob": "é".repeat(MAX_ARGS_BYTES / 2)}),
+            now,
+        );
+        assert!(matches!(
+            intake_envelope(&d, &e, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "args_too_large"
+        ));
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 0);
+        // Flood: fill to aggregate cap, fresh envelope refuses named,
+        // a duplicate of an existing one still reports Duplicate.
+        let mut first = None;
+        for i in 0..MAX_LINK_QUEUED {
+            let e = envelope("download", json!({"i": i}), now);
+            if i == 0 {
+                first = Some(e.clone());
+            }
+            assert!(matches!(
+                intake_envelope(&d, &e, now, now).unwrap(),
+                IntakeOutcome::Enqueued { .. }
+            ));
+        }
+        let fresh = envelope("download", json!({"i": "fresh"}), now);
+        assert!(matches!(
+            intake_envelope(&d, &fresh, now, now).unwrap(),
+            IntakeOutcome::Refused { ref reason, .. } if reason == "link_queue_full"
+        ));
+        assert!(matches!(
+            intake_envelope(&d, &first.unwrap(), now, now).unwrap(),
+            IntakeOutcome::Duplicate { .. }
+        ));
     }
 }
