@@ -655,4 +655,215 @@ mod tests {
         assert_eq!(parse_settled("rent-check\n"), Err("initiative_settled_malformed"));
         assert_eq!(parse_settled("a=1\na=2\n"), Err("initiative_settled_malformed"));
     }
+    // Council 293 survivor 1: property/oracle test. A reference
+    // model recomputes every poll from first principles (grid
+    // arithmetic only, no shared code with Scheduler::poll) over
+    // deterministic pseudo-random schedules: faithful polls, sleep
+    // gaps, clock steps backwards, restarts via settled restore.
+    // Invariants: exact outcome match, no duplicate occurrence id,
+    // folded accounting sums to total due, grid alignment, cap.
+    #[test]
+    fn poll_matches_reference_oracle_over_random_schedules() {
+        // Deterministic LCG: same schedules every run, no deps.
+        let mut seed: u64 = 0x2930_2026_1216;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        for case in 0..300u32 {
+            let interval = [0u64, 60, 3_600, 86_400][(rnd() % 4) as usize];
+            let first = 1_000 + (rnd() % 10_000) as u64;
+            let mut task = TaskRecord::new("oracle-task", first);
+            task.interval_secs = interval;
+            task.misfire = [MisfirePolicy::Coalesce, MisfirePolicy::SkipAndReport, MisfirePolicy::Ask]
+                [(rnd() % 3) as usize];
+            let mut sched = Scheduler::new();
+            // Reference model state: settled count only.
+            let mut ref_settled: u64 = 0;
+            let mut accounted: u64 = 0; // sum of folded over all outcomes
+            let mut seen_ids = std::collections::HashSet::new();
+            let mut now = first.saturating_sub(500);
+            for step in 0..60u32 {
+                // Advance by 0..3 intervals, sometimes step back,
+                // sometimes sleep many intervals.
+                let jump = match rnd() % 10 {
+                    0 => 0,
+                    1 => (rnd() % 50) as u64 * interval.max(60), // long sleep
+                    2 => {
+                        now = now.saturating_sub((rnd() % 7_200) as u64); // clock back
+                        0
+                    }
+                    _ => (rnd() % 3) as u64 * interval.max(60) + (rnd() % 120) as u64,
+                };
+                now = now.saturating_add(jump);
+                if step == 30 {
+                    // Restart: restore settled into a fresh scheduler;
+                    // subsequent outcomes must match the oracle still.
+                    let snap = sched.settled_snapshot();
+                    sched = Scheduler::new();
+                    sched.restore_settled(snap);
+                }
+                // --- reference model ---
+                let total_due: u64 = if now < first {
+                    0
+                } else if interval == 0 {
+                    1
+                } else {
+                    1 + (now - first) / interval
+                };
+                let unseen = total_due.saturating_sub(ref_settled);
+                let latest = if interval == 0 || total_due == 0 {
+                    first
+                } else {
+                    first + (total_due - 1) * interval
+                };
+                let grace = if interval == 0 { Scheduler::ONE_SHOT_GRACE_SECS } else { interval };
+                let on_time = unseen == 1 && now.saturating_sub(latest) < grace;
+                // --- system under test ---
+                let out = sched.poll(&task, now);
+                let ctx = format!("case {case} step {step} now {now} interval {interval} first {first}");
+                assert!(out.occurrences.len() <= Scheduler::MAX_PER_POLL, "{ctx}");
+                assert!(!(out.skipped.is_some() && out.ask.is_some()), "{ctx}");
+                if unseen == 0 {
+                    assert!(out.occurrences.is_empty() && out.skipped.is_none() && out.ask.is_none(), "{ctx}");
+                    continue;
+                }
+                ref_settled = total_due;
+                let emitted: Vec<&Occurrence> = out
+                    .occurrences
+                    .iter()
+                    .chain(out.skipped.iter())
+                    .chain(out.ask.iter())
+                    .collect();
+                assert_eq!(emitted.len(), 1, "{ctx}: exactly one folded outcome");
+                let occ = emitted[0];
+                assert_eq!(occ.folded, unseen, "{ctx}: folded = unseen");
+                assert_eq!(occ.id.scheduled_for_secs, latest, "{ctx}: latest grid point");
+                assert_eq!(occ.was_misfire, !on_time, "{ctx}");
+                if interval > 0 {
+                    assert_eq!((occ.id.scheduled_for_secs - first) % interval, 0, "{ctx}: grid aligned");
+                }
+                assert!(occ.id.scheduled_for_secs <= now, "{ctx}: never from future");
+                match task.misfire {
+                    MisfirePolicy::Coalesce => assert_eq!(out.occurrences.len(), 1, "{ctx}"),
+                    MisfirePolicy::SkipAndReport if !on_time => assert!(out.skipped.is_some(), "{ctx}"),
+                    MisfirePolicy::Ask if !on_time => assert!(out.ask.is_some(), "{ctx}"),
+                    _ => assert_eq!(out.occurrences.len(), 1, "{ctx}: on-time always emitted"),
+                }
+                accounted += occ.folded;
+                assert!(
+                    seen_ids.insert((occ.id.task_id.clone(), occ.id.scheduled_for_secs, occ.folded)),
+                    "{ctx}: duplicate outcome identity"
+                );
+            }
+            // Every due occurrence accounted exactly once.
+            assert_eq!(accounted, ref_settled, "case {case}: folded sum = settled");
+        }
+    }
+
+    // Council 293 survivor 2: replay simulator over Yassin task
+    // archetypes (hourly project cycle, twice-daily watch, nightly
+    // summary, weekly review, one-shot purchase day) across a
+    // 30-day timeline with night sleep gaps and a 3-day machine-off
+    // stretch. Shadow only: receipts measured, nothing executes,
+    // wake never acted on, debt ack-able, no duplicate receipts.
+    #[test]
+    fn replay_yassin_archetypes_over_sleep_and_off_gaps() {
+        const DAY: u64 = 86_400;
+        let t0: u64 = 1_800_000_000; // fixed replay epoch
+        let mk = |id: &str, first: u64, interval: u64, misfire: MisfirePolicy, tier: Tier, worth: u8| {
+            let mut t = TaskRecord::new(id, first);
+            t.interval_secs = interval;
+            t.misfire = misfire;
+            t.tier = tier;
+            t.worth = worth;
+            t
+        };
+        let tasks = vec![
+            mk("pc-tool-cycle", t0, 3_600, MisfirePolicy::Coalesce, Tier::Normal, 80),
+            mk("loq-watch", t0 + 8 * 3_600, 12 * 3_600, MisfirePolicy::SkipAndReport, Tier::Normal, 60),
+            mk("night-summary", t0 + 22 * 3_600, DAY, MisfirePolicy::Ask, Tier::Urgent, 90),
+            mk("weekly-review", t0 + 2 * DAY, 7 * DAY, MisfirePolicy::Ask, Tier::Normal, 70),
+            mk("purchase-day", t0 + 20 * DAY, 0, MisfirePolicy::Ask, Tier::Urgent, 100),
+            mk("low-worth-noise", t0, 3_600, MisfirePolicy::Coalesce, Tier::Quiet, 5),
+        ];
+        let mut core = ShadowCore::new(30);
+        let mut ids = std::collections::HashSet::new();
+        let mut per_task: std::collections::HashMap<String, u64> = Default::default();
+        // Tick hourly while awake (07:00-23:00), sleep at night,
+        // machine off days 10..13 entirely.
+        for day in 0..30u64 {
+            if (10..13).contains(&day) {
+                continue; // off: no ticks at all
+            }
+            for hour in 7..23u64 {
+                let now = t0 + day * DAY + hour * 3_600;
+                for r in core.tick(&tasks, now) {
+                    assert!(
+                        ids.insert((r.occurrence.task_id.clone(), r.occurrence.scheduled_for_secs)),
+                        "duplicate receipt {} @ {}",
+                        r.occurrence.task_id,
+                        r.occurrence.scheduled_for_secs
+                    );
+                    *per_task.entry(r.occurrence.task_id.clone()).or_default() += r.folded;
+                    // Shadow ceiling: strongest outcome is a receipt.
+                    assert!(matches!(
+                        r.decision,
+                        ShadowDecision::WouldSurface
+                            | ShadowDecision::WouldAsk
+                            | ShadowDecision::SkippedMisfire
+                            | ShadowDecision::SuppressedLowWorth
+                            | ShadowDecision::SuppressedCooldown
+                    ));
+                    if r.occurrence.task_id == "low-worth-noise" {
+                        assert_eq!(r.decision, ShadowDecision::SuppressedLowWorth);
+                        assert_eq!(r.visibility, 0);
+                    }
+                }
+            }
+        }
+        // Folded accounting per task equals occurrences due by the
+        // last tick (day 29, 22:00) — nothing lost in sleep/off gaps,
+        // nothing double-counted.
+        let last = t0 + 29 * DAY + 22 * 3_600;
+        for t in &tasks {
+            let due = if last < t.first_due_secs {
+                0
+            } else if t.interval_secs == 0 {
+                1
+            } else {
+                1 + (last - t.first_due_secs) / t.interval_secs
+            };
+            assert_eq!(per_task.get(&t.id).copied().unwrap_or(0), due, "task {}", t.id);
+        }
+        // Purchase-day one-shot asked exactly once (machine was on).
+        let purchase: Vec<_> = core
+            .receipts
+            .iter()
+            .filter(|r| r.occurrence.task_id == "purchase-day")
+            .collect();
+        assert_eq!(purchase.len(), 1);
+        assert_eq!(purchase[0].folded, 1);
+        // Attention debt exists, and acknowledging drains it exactly.
+        let debt = core.attention_debt();
+        assert!(debt > 0);
+        let surfaced: Vec<OccurrenceId> = core
+            .receipts
+            .iter()
+            .filter(|r| matches!(r.decision, ShadowDecision::WouldSurface | ShadowDecision::WouldAsk))
+            .map(|r| r.occurrence.clone())
+            .collect();
+        assert_eq!(surfaced.len(), debt);
+        for id in &surfaced {
+            core.acknowledge(id);
+        }
+        assert_eq!(core.attention_debt(), 0);
+        // Restart dedup: settled snapshot into a fresh core, replay
+        // the last tick — zero new receipts.
+        let snap = core.scheduler.settled_snapshot();
+        let mut core2 = ShadowCore::new(30);
+        core2.scheduler.restore_settled(snap);
+        assert!(core2.tick(&tasks, last).is_empty());
+    }
+
 }
