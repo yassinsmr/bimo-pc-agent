@@ -1095,6 +1095,12 @@ def main(argv):
         mut("group-enabled-gained",
             lambda d: d["token"]["fingerprint"]["parent"][
                 "groups"][2].update(attrs=11))
+        def _bound_gain(d):
+            # parent+restricted lose enabled bit, bound keeps it:
+            # only bound-group-enabled-gained can reject this.
+            d["token"]["fingerprint"]["parent"]["groups"][2].update(attrs=11)
+            d["token"]["fingerprint"]["restricted"]["groups"][2].update(attrs=11)
+        mut("bound-group-enabled-gained", _bound_gain)
         mut("logon-hash-mismatch",
             lambda d: d["token"]["fingerprint"]["restricted"].update(
                 logon_session_hmac="0" * 64))

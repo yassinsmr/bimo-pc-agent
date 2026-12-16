@@ -145,6 +145,11 @@ ALLOWED_ACCEPTED = {
      ("token", "fingerprint", "restricted", "groups", "[]", "attrs")),
     ("check_windows_probe",
      ("token", "fingerprint", "parent", "groups", "[]", "attrs")),
+    # Same equivalence for the bound child (cycle 445: new acl fields
+    # shifted the deterministic sequence onto this path); enabled-bit
+    # gain vs parent is still rejected by bound-group-enabled-gained.
+    ("check_windows_probe",
+     ("token", "bound_child", "fingerprint", "groups", "[]", "attrs")),
 }
 ACCEPTED_CAP = 40
 
