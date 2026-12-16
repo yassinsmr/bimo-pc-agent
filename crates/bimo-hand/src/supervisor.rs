@@ -152,6 +152,23 @@ pub fn refusal_unknown_escalation_ack(acked_cumulative: u64) {
     }
 }
 
+/// Halt-cause tombstone (council 322 condition / 323 survivor):
+/// the FIRST halt cause survives journal rotation and crash loops.
+/// Create-new only — a later halt never overwrites the first cause.
+/// Returns true when this call created the tombstone.
+pub fn write_halt_tombstone(data_dir: &std::path::Path, refusal: &str, ts: u64) -> bool {
+    use std::io::Write;
+    let path = data_dir.join("boot-halt-tombstone.json");
+    let body = serde_json::json!({
+        "event": "supervisor.boot_halt_tombstone",
+        "refusal": refusal, "ts": ts, "execution_disabled": true,
+    });
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(mut f) => f.write_all(format!("{body}\n").as_bytes()).is_ok(),
+        Err(_) => false,
+    }
+}
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -895,5 +912,21 @@ mod refusal_wiring_tests {
         assert_eq!(count_of("caller_refused:quota_must_be_positive"), before + 1);
         let (_, unknown_after) = super::refusal_counters_snapshot();
         assert_eq!(unknown_after, unknown_before, "brake vocabulary must not inflate unknown");
+    }
+
+    #[test]
+    fn halt_tombstone_preserves_first_cause_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "bimo-tombstone-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(super::write_halt_tombstone(&dir, "caller_refused:first_cause", 100));
+        assert!(!super::write_halt_tombstone(&dir, "caller_refused:second_cause", 200));
+        let text = std::fs::read_to_string(dir.join("boot-halt-tombstone.json")).unwrap();
+        assert!(text.contains("first_cause") && !text.contains("second_cause"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

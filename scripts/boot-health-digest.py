@@ -40,8 +40,13 @@ def latest_boot_check(paths):
     return found
 
 
-def digest(ev, now, max_age=DEFAULT_MAX_AGE_SECS):
+def digest(ev, now, max_age=DEFAULT_MAX_AGE_SECS, tombstone=None):
     """Returns (exit_code, arabic_line)."""
+    if tombstone:
+        return 3, (
+            "خطر: كاين شاهد وقوف إقلاع محفوظ "
+            f"({tombstone.get('refusal', 'unknown')}) — خاص تدخل"
+        )
     if ev is None:
         return 2, "صحة الإقلاع مجهولة: ما كاين حتى فحص بوابة في الجورنال"
     ts = ev.get("ts")
@@ -66,13 +71,16 @@ def digest(ev, now, max_age=DEFAULT_MAX_AGE_SECS):
             f"مسبار الإقلاع {unknown}، التشغيلية {operational_unknown}"
         )
     counters = ev.get("refusal_counters") or []
-    probe_total = sum(
-        c.get("count", 0) for c in counters
-        if isinstance(c, dict) and c.get("scope") == "boot_probe"
-    )
+    probe = [c for c in counters
+             if isinstance(c, dict) and c.get("scope") == "boot_probe"]
+    probe_total = sum(c.get("count", 0) for c in probe)
+    probe_names = "، ".join(
+        f"{c.get('name')}×{c.get('count', 0)}" for c in probe) or "حتى واحد"
+    age_hours = int(age // 3600)
     return 0, (
-        f"صحة الإقلاع مزيانة: بوابة التنفيذ مسدودة، "
-        f"فحوص المسبار {probe_total}، حتى رفض مجهول"
+        f"صحة الإقلاع مزيانة: بوابة التنفيذ مسدودة، آخر فحص قبل "
+        f"{age_hours} ساعة، فحوص المسبار {probe_total} ({probe_names})، "
+        f"حتى رفض مجهول"
     )
 
 
@@ -94,6 +102,8 @@ def selftest():
     assert digest({**fresh, "refusal_unknown": 1}, now)[0] == 3
     assert digest({**fresh, "operational_refusal_unknown": 2}, now)[0] == 3
     assert digest({"event": EVENT}, now)[0] == 2
+    assert digest(fresh, now, tombstone={"refusal": "x"})[0] == 3
+    assert "ساعة" in digest(fresh, now)[1]
     print("boot_health_digest_selftest: True")
     return 0
 
@@ -111,7 +121,16 @@ def main(argv):
     if "--max-age-secs" in argv:
         max_age = int(argv[argv.index("--max-age-secs") + 1])
     ev = latest_boot_check([journal, journal + ".1"])
-    code, line = digest(ev, now, max_age)
+    tombstone = None
+    import os
+    tomb_path = os.path.join(os.path.dirname(journal) or ".",
+                             "boot-halt-tombstone.json")
+    try:
+        with open(tomb_path, encoding="utf-8") as f:
+            tombstone = json.load(f)
+    except (OSError, ValueError):
+        tombstone = None
+    code, line = digest(ev, now, max_age, tombstone)
     print(line)
     return code
 

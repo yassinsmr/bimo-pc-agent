@@ -290,6 +290,8 @@ fn main() {
             );
         }
         if halt {
+            // First halt cause survives rotation (council 322/323).
+            bimo_hand::supervisor::write_halt_tombstone(&data_dir, &refusal, now_secs);
             // Fail closed (council 288-1): a mint door found open
             // or an unrecognised fence answer stops the agent.
             std::process::exit(78);
