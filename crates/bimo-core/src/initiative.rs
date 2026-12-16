@@ -380,6 +380,115 @@ impl ShadowCore {
     }
 }
 
+/// Stable journal names for shadow decisions (cycle 442 caller).
+pub fn decision_name(d: ShadowDecision) -> &'static str {
+    match d {
+        ShadowDecision::SuppressedLowWorth => "suppressed_low_worth",
+        ShadowDecision::SuppressedCooldown => "suppressed_cooldown",
+        ShadowDecision::WouldSurface => "would_surface",
+        ShadowDecision::WouldAsk => "would_ask",
+        ShadowDecision::SkippedMisfire => "skipped_misfire",
+    }
+}
+
+pub fn tier_name(t: Tier) -> &'static str {
+    match t {
+        Tier::Quiet => "quiet",
+        Tier::Normal => "normal",
+        Tier::Urgent => "urgent",
+    }
+}
+
+/// Parse approved task records (cycle 442 production caller).
+/// One record per line, strict pipe format:
+/// `id|first_due_secs|interval_secs|misfire|tier|cooldown_secs|worth|wake`
+/// misfire: coalesce|skip|ask; tier: quiet|normal|urgent;
+/// wake: 0|1 (carried, never acted on in shadow). Blank lines and
+/// `#` comments are ignored. ANY malformed line, duplicate id,
+/// unknown vocabulary or cap breach refuses the WHOLE file by
+/// name — a partially trusted task list never ticks. Who may
+/// write this file is an arrival authenticity item; until then
+/// the file is local-only and receipts stay shadow.
+pub fn parse_task_records(text: &str) -> Result<Vec<TaskRecord>, &'static str> {
+    const MAX_TASKS: usize = 128;
+    const MAX_ID_LEN: usize = 64;
+    let mut out: Vec<TaskRecord> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if out.len() >= MAX_TASKS {
+            return Err("initiative_tasks_too_many");
+        }
+        let f: Vec<&str> = line.split('|').collect();
+        if f.len() != 8 {
+            return Err("initiative_task_malformed");
+        }
+        let id = f[0].trim();
+        if id.is_empty()
+            || id.len() > MAX_ID_LEN
+            || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err("initiative_task_bad_id");
+        }
+        if out.iter().any(|t: &TaskRecord| t.id == id) {
+            return Err("initiative_task_duplicate_id");
+        }
+        let num = |s: &str| s.trim().parse::<u64>().map_err(|_| "initiative_task_bad_number");
+        let worth = num(f[6])?;
+        if worth > 100 {
+            return Err("initiative_task_worth_over_100");
+        }
+        out.push(TaskRecord {
+            id: id.to_string(),
+            first_due_secs: num(f[1])?,
+            interval_secs: num(f[2])?,
+            misfire: match f[3].trim() {
+                "coalesce" => MisfirePolicy::Coalesce,
+                "skip" => MisfirePolicy::SkipAndReport,
+                "ask" => MisfirePolicy::Ask,
+                _ => return Err("initiative_task_bad_misfire"),
+            },
+            tier: match f[4].trim() {
+                "quiet" => Tier::Quiet,
+                "normal" => Tier::Normal,
+                "urgent" => Tier::Urgent,
+                _ => return Err("initiative_task_bad_tier"),
+            },
+            cooldown_secs: num(f[5])?,
+            worth: worth as u8,
+            wake_opt_in: match f[7].trim() {
+                "0" => false,
+                "1" => true,
+                _ => return Err("initiative_task_bad_wake"),
+            },
+        });
+    }
+    Ok(out)
+}
+
+/// Parse persisted settled watermarks (`id=count` per line).
+/// Any malformed line refuses the whole file by name: guessing a
+/// watermark would re-emit or swallow occurrences silently.
+pub fn parse_settled(text: &str) -> Result<Vec<(String, u64)>, &'static str> {
+    let mut out = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (id, count) = line.split_once('=').ok_or("initiative_settled_malformed")?;
+        let id = id.trim();
+        if id.is_empty() || out.iter().any(|(k, _): &(String, u64)| k == id) {
+            return Err("initiative_settled_malformed");
+        }
+        let count: u64 = count.trim().parse().map_err(|_| "initiative_settled_malformed")?;
+        out.push((id.to_string(), count));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,5 +627,32 @@ mod tests {
         };
         assert_eq!(g.judge(&t2, &occ, false, 10).decision, ShadowDecision::WouldSurface);
         assert_eq!(g.judge(&t2, &occ, true, 20).decision, ShadowDecision::WouldAsk);
+    }
+
+    #[test]
+    fn task_records_parse_strict_whole_file_refusal() {
+        let ok = parse_task_records(
+            "# approved\nrent-check|1000|3600|skip|normal|0|50|0\nask-me|2000|0|ask|urgent|600|90|1\n",
+        )
+        .unwrap();
+        assert_eq!(ok.len(), 2);
+        assert!(!ok[0].wake_opt_in && ok[1].wake_opt_in);
+        assert_eq!(ok[1].tier, Tier::Urgent);
+        // One bad line refuses everything, by name — never partial.
+        for (text, name) in [
+            ("a|1|0|skip|normal|0|50\n", "initiative_task_malformed"),
+            ("a b|1|0|skip|normal|0|50|0\n", "initiative_task_bad_id"),
+            ("a|1|0|skip|normal|0|50|0\na|2|0|skip|normal|0|50|0\n", "initiative_task_duplicate_id"),
+            ("a|x|0|skip|normal|0|50|0\n", "initiative_task_bad_number"),
+            ("a|1|0|skip|normal|0|101|0\n", "initiative_task_worth_over_100"),
+            ("a|1|0|burst|normal|0|50|0\n", "initiative_task_bad_misfire"),
+            ("a|1|0|skip|loud|0|50|0\n", "initiative_task_bad_tier"),
+            ("a|1|0|skip|normal|0|50|yes\n", "initiative_task_bad_wake"),
+        ] {
+            assert_eq!(parse_task_records(text), Err(name), "{text}");
+        }
+        assert_eq!(parse_settled("rent-check=3\n").unwrap(), vec![("rent-check".into(), 3)]);
+        assert_eq!(parse_settled("rent-check\n"), Err("initiative_settled_malformed"));
+        assert_eq!(parse_settled("a=1\na=2\n"), Err("initiative_settled_malformed"));
     }
 }

@@ -10,6 +10,7 @@
   "secure-link->hand",
   "supervisor->hand",
   "supervisor-contract->supervisor",
-  "summary-gate->island"
+  "summary-gate->island",
+  "initiative->supervisor"
  ]
 }

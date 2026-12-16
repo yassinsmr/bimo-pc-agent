@@ -162,6 +162,66 @@ fn main() {
         }
     }
 
+    // Initiative -> supervisor production caller (cycle 442,
+    // integration law): the shadow scheduler/gate core (441) gets
+    // its named consumer — every bus event ticks it over the
+    // approved task records in initiative-tasks.txt (event-driven,
+    // no timer, idle stays ~0), receipts are journaled to
+    // hand.log.jsonl for supervisor/night-audio demand measurement,
+    // and settled watermarks persist atomically so a restart never
+    // re-emits an occurrence. Shadow only: WouldSurface/WouldAsk
+    // are logged, never presented or executed; wake_opt_in is
+    // carried, never acted on. A malformed tasks/settled file
+    // refuses by name and nothing ticks (fail-closed, journaled).
+    // Who may write the records file is arrival authenticity.
+    let mut initiative_core = bimo_core::initiative::ShadowCore::new(30);
+    let mut initiative_tasks: Vec<bimo_core::initiative::TaskRecord> = Vec::new();
+    let mut initiative_blocked: Option<&'static str> = None;
+    {
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        match std::fs::read_to_string(data_dir.join("initiative-tasks.txt")) {
+            Ok(text) if text.len() <= 256 * 1024 => {
+                match bimo_core::initiative::parse_task_records(&text) {
+                    Ok(tasks) => initiative_tasks = tasks,
+                    Err(name) => initiative_blocked = Some(name),
+                }
+            }
+            Ok(_) => initiative_blocked = Some("initiative_tasks_too_large"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => initiative_blocked = Some("initiative_tasks_unreadable"),
+        }
+        if initiative_blocked.is_none() {
+            match std::fs::read_to_string(data_dir.join("initiative-settled.txt")) {
+                Ok(text) => match bimo_core::initiative::parse_settled(&text) {
+                    Ok(settled) => initiative_core.scheduler.restore_settled(settled),
+                    Err(name) => initiative_blocked = Some(name),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => initiative_blocked = Some("initiative_settled_unreadable"),
+            }
+        }
+        bimo_hand::append_log_line(
+            &data_dir,
+            "hand.log.jsonl",
+            &serde_json::json!({"ts": now_secs,
+                "event": "initiative.boot",
+                "tasks": initiative_tasks.len(),
+                "blocked": initiative_blocked,
+                "shadow_only": true, "execution_disabled": true}),
+        );
+        if log {
+            let _ = writeln!(
+                std::io::stderr(),
+                "[initiative] boot tasks={} blocked={:?} shadow_only",
+                initiative_tasks.len(),
+                initiative_blocked
+            );
+        }
+    }
+
     let chain_data_dir = data_dir.clone();
     run(bus.rx, move |state, ev| {
         let now_secs = std::time::SystemTime::now()
@@ -194,6 +254,62 @@ fn main() {
             }
         }
         let mut surface_presented = false;
+        // Initiative shadow tick (cycle 442): receipts journaled,
+        // never presented/executed; settled watermarks persisted
+        // atomically whenever they move so restart dedup is real.
+        if initiative_blocked.is_none() && !initiative_tasks.is_empty() {
+            let mut before = initiative_core.scheduler.settled_snapshot();
+            before.sort();
+            let receipts = initiative_core.tick(&initiative_tasks, now_secs);
+            for r in &receipts {
+                bimo_hand::append_log_line(
+                    &chain_data_dir,
+                    "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "initiative.receipt",
+                        "task": r.occurrence.task_id,
+                        "scheduled_for": r.occurrence.scheduled_for_secs,
+                        "decision": bimo_core::initiative::decision_name(r.decision),
+                        "tier": bimo_core::initiative::tier_name(r.tier),
+                        "worth": r.worth, "age_secs": r.age_secs,
+                        "visibility": r.visibility, "folded": r.folded,
+                        "attention_debt": initiative_core.attention_debt(),
+                        "shadow_only": true}),
+                );
+                if log {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[initiative] {} {} debt={}",
+                        r.occurrence.task_id,
+                        bimo_core::initiative::decision_name(r.decision),
+                        initiative_core.attention_debt()
+                    );
+                }
+            }
+            let mut after = initiative_core.scheduler.settled_snapshot();
+            after.sort();
+            if after != before {
+                let mut rows: Vec<String> =
+                    after.iter().map(|(id, n)| format!("{id}={n}")).collect();
+                rows.sort();
+                let tmp = chain_data_dir.join("initiative-settled.tmp");
+                let write = (|| -> std::io::Result<()> {
+                    std::fs::write(&tmp, rows.join("\n") + "\n")?;
+                    std::fs::rename(&tmp, chain_data_dir.join("initiative-settled.txt"))
+                })();
+                if write.is_err() {
+                    // Named, never silent: dedup across restart is
+                    // at risk until the next successful persist.
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "initiative.settled_persist_failed",
+                            "reason": "initiative_settled_persist_failed"}),
+                    );
+                }
+            }
+        }
         if matches!(ev, Event::LinkHeartbeat) {
             link_last_seen = Some(now_secs);
             if log {

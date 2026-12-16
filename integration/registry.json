@@ -143,6 +143,19 @@
    },
    "to": "island",
    "what": "accepted eye summary presented on island surface and refusal presents Alert in production loop; state consumption only, summary-gate->glass-island remains unproven planned endpoint (gate 128 arrival)"
+  },
+  {
+   "caller": "production: apps/bimo-agent/src/main.rs::ShadowCore (cycle 442 every bus event ticks shadow core over initiative-tasks.txt, receipts journaled hand.log.jsonl, settled persisted atomically; shadow only, never presented/executed, wake never acted on; record provenance arrival)",
+   "class": "liveness",
+   "from": "initiative",
+   "id": "initiative->supervisor",
+   "status": "proven",
+   "test": {
+    "file": "apps/bimo-agent/tests/initiative_caller.rs",
+    "name": "initiative_caller_production_wiring_and_shadow_receipts"
+   },
+   "to": "supervisor",
+   "what": "shadow scheduler/gate receipts consumed by supervisor journal for demand/attention-debt measurement before any adoption; malformed records/settled refuse whole file by name and nothing ticks; restart dedup via persisted settled watermarks"
   }
  ],
  "parts": [
@@ -341,6 +354,24 @@
    "name": "summary-gate",
    "produces": [
     "gated island geometry / named refusal"
+   ],
+   "status": "built"
+  },
+  {
+   "allowed_to_know": "approved task records and its own receipts only; due/worth never permission",
+   "consumes": [
+    "initiative-tasks.txt approved records",
+    "bus events as tick clock (no timer)"
+   ],
+   "exposes": [
+    "ShadowCore::tick",
+    "parse_task_records",
+    "attention-debt receipts"
+   ],
+   "name": "initiative",
+   "produces": [
+    "shadow attention receipts journaled for supervisor/night audio",
+    "settled watermarks"
    ],
    "status": "built"
   }
