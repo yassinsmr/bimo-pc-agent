@@ -225,6 +225,13 @@ fn main() {
                 "blocked": initiative_blocked,
                 "shadow_only": true, "execution_disabled": true}),
         );
+        // Night-audio consumer exists even on a zero-receipt day.
+        let _ = bimo_core::shadow_journal::refresh_daily_summary(
+            &data_dir,
+            "initiative-shadow.log.jsonl",
+            now_secs,
+            bimo_core::shadow_journal::SHADOW_JOURNAL_CAP_BYTES,
+        );
         if log {
             let _ = writeln!(
                 std::io::stderr(),
@@ -274,11 +281,18 @@ fn main() {
             let mut before = initiative_core.scheduler.settled_snapshot();
             before.sort();
             let receipts = initiative_core.tick(&initiative_tasks, now_secs);
-            for r in &receipts {
-                bimo_hand::append_log_line(
-                    &chain_data_dir,
-                    "initiative-shadow.log.jsonl",
-                    &serde_json::json!({"ts": now_secs, "schema": 1,
+            // Bounded shadow journal (council 295+297, cycle 444):
+            // one batch append under a hard cap with one rotated
+            // generation. A failed append is NAMED and blocks the
+            // settled persist below, so a restart re-emits these
+            // receipts (duplicate-detectable) instead of the old
+            // silent-append loss. Daily plain summary refreshed for
+            // the night audio after every successful batch.
+            let mut journal_ok = true;
+            if !receipts.is_empty() {
+                let mut batch = String::new();
+                for r in &receipts {
+                    batch.push_str(&serde_json::json!({"ts": now_secs, "schema": 1,
                         "event": "initiative.receipt",
                         "task": r.occurrence.task_id,
                         "scheduled_for": r.occurrence.scheduled_for_secs,
@@ -287,21 +301,58 @@ fn main() {
                         "worth": r.worth, "age_secs": r.age_secs,
                         "visibility": r.visibility, "folded": r.folded,
                         "attention_debt": initiative_core.attention_debt(),
-                        "shadow_only": true}),
-                );
-                if log {
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "[initiative] {} {} debt={}",
-                        r.occurrence.task_id,
-                        bimo_core::initiative::decision_name(r.decision),
-                        initiative_core.attention_debt()
-                    );
+                        "shadow_only": true}).to_string());
+                    batch.push('\n');
+                    if log {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "[initiative] {} {} debt={}",
+                            r.occurrence.task_id,
+                            bimo_core::initiative::decision_name(r.decision),
+                            initiative_core.attention_debt()
+                        );
+                    }
+                }
+                match bimo_core::shadow_journal::append_bounded(
+                    &chain_data_dir,
+                    "initiative-shadow.log.jsonl",
+                    &batch,
+                    bimo_core::shadow_journal::SHADOW_JOURNAL_CAP_BYTES,
+                ) {
+                    Ok(_) => {
+                        if let Err(reason) =
+                            bimo_core::shadow_journal::refresh_daily_summary(
+                                &chain_data_dir,
+                                "initiative-shadow.log.jsonl",
+                                now_secs,
+                                bimo_core::shadow_journal::SHADOW_JOURNAL_CAP_BYTES,
+                            )
+                        {
+                            bimo_hand::append_log_line(
+                                &chain_data_dir,
+                                "hand.log.jsonl",
+                                &serde_json::json!({"ts": now_secs,
+                                    "event": "initiative.shadow_summary_failed",
+                                    "reason": reason}),
+                            );
+                        }
+                    }
+                    Err(reason) => {
+                        journal_ok = false;
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "initiative.journal_failed",
+                                "reason": reason,
+                                "receipts_unsettled": receipts.len()}),
+                        );
+                    }
                 }
             }
             let mut after = initiative_core.scheduler.settled_snapshot();
             after.sort();
-            if after != before {
+            if journal_ok && after != before {
                 let mut rows: Vec<String> =
                     after.iter().map(|(id, n)| format!("{id}={n}")).collect();
                 rows.sort();

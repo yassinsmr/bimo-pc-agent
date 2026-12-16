@@ -155,7 +155,7 @@
     "name": "initiative_caller_production_wiring_and_shadow_receipts"
    },
    "to": "supervisor",
-   "what": "shadow scheduler/gate receipts consumed by supervisor journal for demand/attention-debt measurement before any adoption; malformed records/settled refuse whole file by name and nothing ticks; restart dedup via persisted settled watermarks Council 294 semantic freeze: bus-dependent ticking, no delivery guarantee, attention_debt shadow-only, proven=wiring only; disposable initiative-shadow-* namespace wiped on adoption so shadow never consumes a real occurrence; journal-first crash ordering, duplicates detectable by (task,scheduled_for)."
+   "what": "shadow scheduler/gate receipts consumed by supervisor journal for demand/attention-debt measurement before any adoption; malformed records/settled refuse whole file by name and nothing ticks; restart dedup via persisted settled watermarks Council 294 semantic freeze: bus-dependent ticking, no delivery guarantee, attention_debt shadow-only, proven=wiring only; disposable initiative-shadow-* namespace wiped on adoption so shadow never consumes a real occurrence; journal-first crash ordering, duplicates detectable by (task,scheduled_for). Cycle 444 (council 295+297): shadow journal bounded (256KiB active + one rotated generation), append failure named and blocks settled persist, crash duplicates/corrupt lines counted in a plain-Arabic daily summary for the night audio; still shadow only."
   }
  ],
  "parts": [

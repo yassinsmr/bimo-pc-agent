@@ -8,6 +8,7 @@
 //! Zero external dependencies on purpose: std only.
 
 pub mod initiative;
+pub mod shadow_journal;
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::SystemTime;

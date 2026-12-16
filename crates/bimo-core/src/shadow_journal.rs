@@ -1,0 +1,339 @@
+//! Bounded initiative shadow journal + plain daily summary
+//! (council 295 + 297 survivors, merged cycle 444).
+//!
+//! The shadow journal is measurement only: it never presents,
+//! executes, wakes, or permits anything. Two files maximum
+//! (active + one rotated generation), each capped, so shadow
+//! accounting can never grow without bound on Yassin's disk.
+//! Append failures are named errors, never silent: the caller
+//! must not persist settled watermarks for receipts whose journal
+//! append failed, so a restart re-emits them (duplicate-detectable
+//! by (task, scheduled_for)) instead of silently losing them.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::Path;
+
+/// Per-generation cap. Active + rotated together stay <= 2x this.
+pub const SHADOW_JOURNAL_CAP_BYTES: u64 = 256 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppendReport {
+    pub rotated: bool,
+    pub active_bytes_after: u64,
+}
+
+/// Append one batch (complete newline-terminated lines) under a
+/// hard cap, rotating active -> `<file>.1` first when needed.
+/// Fail-closed: an oversized batch, a failed rotation, or a
+/// failed append writes nothing new and returns a named error.
+pub fn append_bounded(
+    dir: &Path,
+    file: &str,
+    batch: &str,
+    cap: u64,
+) -> Result<AppendReport, &'static str> {
+    if batch.is_empty() || !batch.ends_with('\n') {
+        return Err("shadow_journal_batch_malformed");
+    }
+    if batch.len() as u64 > cap {
+        return Err("shadow_journal_batch_too_large");
+    }
+    let active = dir.join(file);
+    let rotated_path = dir.join(format!("{file}.1"));
+    let active_len = match std::fs::metadata(&active) {
+        Ok(m) if m.is_file() => m.len(),
+        Ok(_) => return Err("shadow_journal_active_not_file"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => return Err("shadow_journal_active_unreadable"),
+    };
+    let mut rotated = false;
+    if active_len > 0 && active_len + batch.len() as u64 > cap {
+        if rotated_path.exists() {
+            std::fs::remove_file(&rotated_path)
+                .map_err(|_| "shadow_journal_rotate_failed")?;
+        }
+        std::fs::rename(&active, &rotated_path)
+            .map_err(|_| "shadow_journal_rotate_failed")?;
+        rotated = true;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&active)
+        .map_err(|_| "shadow_journal_append_failed")?;
+    f.write_all(batch.as_bytes())
+        .and_then(|()| f.sync_all())
+        .map_err(|_| "shadow_journal_append_failed")?;
+    let after = if rotated {
+        batch.len() as u64
+    } else {
+        active_len + batch.len() as u64
+    };
+    Ok(AppendReport { rotated, active_bytes_after: after })
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ShadowDaySummary {
+    pub receipts: u64,
+    pub would_surface: u64,
+    pub would_ask: u64,
+    pub suppressed: u64,
+    pub skip_reported: u64,
+    pub unknown_decision: u64,
+    pub folded_total: u64,
+    pub attention_debt_max: u64,
+    /// Same (task, scheduled_for) seen again: crash-between-journal
+    /// -and-settled duplicates, counted, never hidden.
+    pub duplicates: u64,
+    /// Lines that claim to be receipts but do not parse whole
+    /// (e.g. a partial append cut by a crash). Counted, never
+    /// silently dropped, never counted as receipts.
+    pub corrupt_lines: u64,
+}
+
+fn field_str<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("\"{key}\":\"");
+    let start = line.find(&pat)? + pat.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(&rest[..end])
+}
+
+fn field_u64(line: &str, key: &str) -> Option<u64> {
+    let pat = format!("\"{key}\":");
+    let start = line.find(&pat)? + pat.len();
+    let digits: String = line[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// Summarize receipt lines whose ts falls in [day_start, day_end).
+/// Non-receipt lines are ignored; receipt-shaped lines missing a
+/// required field are corrupt, by count.
+pub fn summarize_day<'a>(
+    texts: impl IntoIterator<Item = &'a str>,
+    day_start: u64,
+    day_end: u64,
+) -> ShadowDaySummary {
+    let mut s = ShadowDaySummary::default();
+    let mut seen: HashSet<(String, u64)> = HashSet::new();
+    let mut by_decision: HashMap<&str, u64> = HashMap::new();
+    for text in texts {
+        for line in text.lines() {
+            if !line.contains("\"initiative.receipt\"") {
+                continue;
+            }
+            let parsed = (
+                field_u64(line, "ts"),
+                field_str(line, "task"),
+                field_u64(line, "scheduled_for"),
+                field_str(line, "decision"),
+            );
+            let (ts, task, scheduled_for, decision) = match parsed {
+                (Some(a), Some(b), Some(c), Some(d)) => (a, b, c, d),
+                _ => {
+                    s.corrupt_lines += 1;
+                    continue;
+                }
+            };
+            if ts < day_start || ts >= day_end {
+                continue;
+            }
+            s.receipts += 1;
+            *by_decision.entry(decision).or_insert(0) += 1;
+            if !seen.insert((task.to_string(), scheduled_for)) {
+                s.duplicates += 1;
+            }
+            s.folded_total += field_u64(line, "folded").unwrap_or(0);
+            s.attention_debt_max = s
+                .attention_debt_max
+                .max(field_u64(line, "attention_debt").unwrap_or(0));
+        }
+    }
+    s.would_surface = by_decision.get("would_surface").copied().unwrap_or(0);
+    s.would_ask = by_decision.get("would_ask").copied().unwrap_or(0);
+    s.suppressed = by_decision.get("suppressed_low_worth").copied().unwrap_or(0)
+        + by_decision.get("suppressed_cooldown").copied().unwrap_or(0);
+    s.skip_reported = by_decision.get("skipped_misfire").copied().unwrap_or(0);
+    s.unknown_decision = by_decision
+        .iter()
+        .filter(|(k, _)| {
+            !matches!(**k, "would_surface" | "would_ask" | "suppressed_low_worth" | "suppressed_cooldown" | "skipped_misfire")
+        })
+        .map(|(_, v)| *v)
+        .sum();
+    s
+}
+
+/// One plain-language line for the night audio. Shadow only: it
+/// says what would have happened, never that anything ran.
+/// Corruption/duplicates appear only when real (never a lying 0
+/// claim about the whole journal — only this day window).
+pub fn render_plain_arabic(s: &ShadowDaySummary) -> String {
+    let mut out = format!(
+        "دفتر الظل اليوم: {} إيصال، كان غادي يبان {}، كان غادي يسول {}، تسكت {}، تفوت وتسجل {}، مجموع المطوي {}، أعلى دين انتباه {}. حتى حاجة ما تنفذات، غير قياس ظلي.",
+        s.receipts, s.would_surface, s.would_ask, s.suppressed,
+        s.skip_reported, s.folded_total, s.attention_debt_max
+    );
+    if s.duplicates > 0 {
+        out += &format!(" تكرارات مكشوفة بعد انهيار: {}.", s.duplicates);
+    }
+    if s.corrupt_lines > 0 {
+        out += &format!(" سطور ناقصة ما تحسباتش إيصالات: {}.", s.corrupt_lines);
+    }
+    if s.unknown_decision > 0 {
+        out += &format!(" قرارات مجهولة الاسم: {}.", s.unknown_decision);
+    }
+    out.push('\n');
+    out
+}
+
+/// Refresh `initiative-shadow-summary.txt` atomically from the
+/// active + rotated generations (each read bounded by the cap;
+/// an oversized generation is a named error, never read whole).
+pub fn refresh_daily_summary(
+    dir: &Path,
+    journal_file: &str,
+    now_secs: u64,
+    cap: u64,
+) -> Result<ShadowDaySummary, &'static str> {
+    let mut texts = Vec::new();
+    for name in [format!("{journal_file}.1"), journal_file.to_string()] {
+        let path = dir.join(&name);
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => {
+                if m.len() > cap {
+                    return Err("shadow_journal_generation_oversized");
+                }
+                texts.push(
+                    std::fs::read_to_string(&path)
+                        .map_err(|_| "shadow_journal_read_failed")?,
+                );
+            }
+            Ok(_) => return Err("shadow_journal_active_not_file"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("shadow_journal_read_failed"),
+        }
+    }
+    let day_start = now_secs - (now_secs % 86_400);
+    let summary = summarize_day(texts.iter().map(|t| t.as_str()), day_start, day_start + 86_400);
+    let tmp = dir.join("initiative-shadow-summary.tmp");
+    std::fs::write(&tmp, render_plain_arabic(&summary))
+        .and_then(|()| {
+            std::fs::rename(&tmp, dir.join("initiative-shadow-summary.txt"))
+        })
+        .map_err(|_| "shadow_summary_write_failed")?;
+    Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmpdir(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "bimo-shadow-journal-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn receipt(ts: u64, task: &str, sched: u64, decision: &str) -> String {
+        format!(
+            "{{\"ts\":{ts},\"event\":\"initiative.receipt\",\"task\":\"{task}\",\"scheduled_for\":{sched},\"decision\":\"{decision}\",\"folded\":2,\"attention_debt\":3,\"shadow_only\":true}}\n"
+        )
+    }
+
+    // proves: initiative->supervisor (bounded shadow journal leg)
+    #[test]
+    fn shadow_journal_bounded_rotation_faults_and_daily_summary() {
+        let dir = tmpdir("main");
+        let cap = 400u64;
+        // Fill past the cap repeatedly: total on disk stays bounded.
+        for i in 0..30u64 {
+            let batch = receipt(1_700_000_000 + i, "t1", 100 + i, "would_surface");
+            append_bounded(&dir, "initiative-shadow.log.jsonl", &batch, cap).unwrap();
+            let active = std::fs::metadata(dir.join("initiative-shadow.log.jsonl"))
+                .unwrap()
+                .len();
+            let rotated = std::fs::metadata(dir.join("initiative-shadow.log.jsonl.1"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            assert!(active <= cap && rotated <= cap, "unbounded: {active}+{rotated}");
+        }
+        // Oversized batch: named refusal, nothing written.
+        let before = std::fs::read_to_string(dir.join("initiative-shadow.log.jsonl")).unwrap();
+        let big = "x".repeat((cap + 1) as usize) + "\n";
+        assert_eq!(
+            append_bounded(&dir, "initiative-shadow.log.jsonl", &big, cap),
+            Err("shadow_journal_batch_too_large")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("initiative-shadow.log.jsonl")).unwrap(),
+            before
+        );
+        // Malformed batch (no trailing newline = partial line) refused.
+        assert_eq!(
+            append_bounded(&dir, "initiative-shadow.log.jsonl", "half-line", cap),
+            Err("shadow_journal_batch_malformed")
+        );
+
+        // Crash-point matrix on a fresh dir:
+        // (1) crash before append: no journal, nothing settled.
+        let dir2 = tmpdir("crash");
+        assert!(!dir2.join("initiative-shadow.log.jsonl").exists());
+        // (2) crash after rotate, before append: rotated generation
+        // preserved whole, active absent, summary still reads it.
+        append_bounded(&dir2, "initiative-shadow.log.jsonl",
+                       &receipt(1_700_000_100, "a", 1, "would_ask"), 10_000).unwrap();
+        std::fs::rename(dir2.join("initiative-shadow.log.jsonl"),
+                        dir2.join("initiative-shadow.log.jsonl.1")).unwrap();
+        let s = refresh_daily_summary(&dir2, "initiative-shadow.log.jsonl",
+                                      1_700_000_100, 10_000).unwrap();
+        assert_eq!((s.receipts, s.would_ask), (1, 1));
+        // (3) partial append cut by crash + duplicate after restart:
+        // corrupt counted, duplicate counted, neither hidden.
+        let mut text = receipt(1_700_000_200, "a", 2, "would_surface");
+        text += &receipt(1_700_000_300, "a", 2, "would_surface"); // duplicate key
+        text += "{\"ts\":1700000400,\"event\":\"initiative.receipt\",\"task\":\"a\",\"sched";
+        let s = summarize_day([text.as_str()], 1_699_920_000, 1_700_006_400);
+        assert_eq!(s.receipts, 2);
+        assert_eq!(s.duplicates, 1);
+        assert_eq!(s.corrupt_lines, 1);
+        assert_eq!(s.folded_total, 4);
+        let plain = render_plain_arabic(&s);
+        assert!(plain.contains("حتى حاجة ما تنفذات"));
+        assert!(plain.contains("تكرارات مكشوفة"));
+        assert!(plain.contains("سطور ناقصة"));
+        // (4) rotation target blocked (non-empty dir): named failure,
+        // active untouched — caller must not persist settled.
+        let dir3 = tmpdir("blocked");
+        append_bounded(&dir3, "initiative-shadow.log.jsonl",
+                       &receipt(1_700_000_100, "a", 1, "suppressed_cooldown"), 200).unwrap();
+        std::fs::create_dir_all(dir3.join("initiative-shadow.log.jsonl.1")).unwrap();
+        std::fs::write(dir3.join("initiative-shadow.log.jsonl.1").join("x"), "y").unwrap();
+        let before3 = std::fs::read_to_string(dir3.join("initiative-shadow.log.jsonl")).unwrap();
+        assert_eq!(
+            append_bounded(&dir3, "initiative-shadow.log.jsonl",
+                           &receipt(1_700_000_200, "a", 2, "suppressed_cooldown"), 200),
+            Err("shadow_journal_rotate_failed")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir3.join("initiative-shadow.log.jsonl")).unwrap(),
+            before3
+        );
+        // Unknown decision names surface, never soften into a known one.
+        let weird = receipt(1_700_000_200, "a", 9, "permitted_now");
+        let s = summarize_day([weird.as_str()], 1_699_920_000, 1_700_006_400);
+        assert_eq!(s.unknown_decision, 1);
+        assert_eq!(s.would_surface, 0);
+    }
+}
