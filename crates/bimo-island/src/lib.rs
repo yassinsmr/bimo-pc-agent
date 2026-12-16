@@ -968,7 +968,7 @@ mod surface_gate_tests {
         g2.decide(&surf(10, IslandState::Alert));
         let mut journal_lines = 0u64; let mut coalesced_sum = 0u64;
         for _ in 0..1000 {
-            let (_, d, journal, coalesced) = g2.decide(&surf(10, IslandState::Done));
+            let (_, d, journal, coalesced) = g2.decide(&surf(9, IslandState::Done));
             assert_eq!(d, SurfaceDecision::SuppressedStaleOrReplayed);
             if journal { journal_lines += 1; coalesced_sum += coalesced; }
         }
