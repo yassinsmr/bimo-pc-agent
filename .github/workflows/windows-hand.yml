@@ -42,6 +42,7 @@ on:
       - "scripts/check-lifecycle-invariants.py"
       - "scripts/redact-element-hashes.py"
       - "scripts/check-publish-egress.py"
+      - "scripts/ci-failure-signature.py"
       - "scripts/publish-egress-inventory.json"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -55,6 +56,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -66,6 +68,7 @@ jobs:
       # (2) no workflow referencing secrets, (3) execution disabled
       # by default in the hand config.
       - name: Guard — public covenant (members, no secrets, exec disabled)
+        id: public-covenant-guard
         shell: pwsh
         run: |
           $members = @(Select-String -Path Cargo.toml -Pattern 'crates/bimo-[a-z]+' | ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
@@ -81,6 +84,7 @@ jobs:
       # leaked canary, malformed e=); the inventory check fails on
       # any unclassified CI egress sink in any workflow.
       - name: Publish egress scanner + inventory (N14/M14)
+        id: egress-scanner
         shell: pwsh
         run: |
           python scripts/check-publish-egress.py --self-test
@@ -95,6 +99,7 @@ jobs:
           Write-Host "publish-egress: explicit CI evidence PASS (self-test + inventory)"
 
       - name: Install Rust toolchain
+        id: install-rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -104,6 +109,7 @@ jobs:
       # changed (same git config/commit/push pattern as the
       # results-publish step below).
       - name: Build once without --locked and commit Cargo.lock if it changed
+        id: build-unlocked
         shell: pwsh
         run: |
           cargo build --release --target x86_64-pc-windows-msvc -p bimo-hand --all-features
@@ -118,14 +124,17 @@ jobs:
           }
 
       - name: Build bimo-hand (locked)
+        id: build-locked
         shell: pwsh
         run: cargo build --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
 
       - name: Test bimo-hand (locked)
+        id: test-locked
         shell: pwsh
         run: cargo test --release --target x86_64-pc-windows-msvc --locked -p bimo-hand --all-features
 
       - name: Check no VLC constants outside self_test.rs
+        id: vlc-constants-check
         shell: pwsh
         run: |
           $hits = Get-ChildItem -Recurse -File crates/bimo-hand/src -Filter *.rs |
@@ -143,6 +152,7 @@ jobs:
       # hand-self-test.json as env_fingerprint, so a future flake can
       # be judged against the environment it ran in.
       - name: Capture env fingerprint (before test)
+        id: env-fingerprint
         shell: pwsh
         run: |
           $msi = @()
@@ -176,6 +186,7 @@ jobs:
           Write-Host "env-before captured: image=$env:ImageVersion runner=${{ runner.name }} msiexec_before=$($msi.Count) msiserver_precondition=$precondition"
 
       - name: Run bimo-hand-self-test
+        id: run-self-test
         shell: pwsh
         run: .\target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe --out hand-self-test.json
 
@@ -186,6 +197,7 @@ jobs:
       # when the self-test failed: malformed diagnostics fail
       # loudly instead of posing as repeatability.
       - name: Lifecycle invariants — external checker on request_lifecycles
+        id: lifecycle-invariants
         if: always()
         shell: pwsh
         run: |
@@ -205,6 +217,7 @@ jobs:
       # self-test itself failed — the pin must hold on a failing run
       # too. No DateTimeOffset::Parse anywhere (I1 guard).
       - name: Ordering pin — external assertion on probe_8_12e
+        id: ordering-pin
         if: always()
         shell: pwsh
         run: |
@@ -228,6 +241,7 @@ jobs:
 
       # ENV FINGERPRINT, part 2: merge env-before.json into the report.
       - name: Merge env fingerprint into hand-self-test.json
+        id: merge-fingerprint
         if: always()
         shell: pwsh
         run: |
@@ -281,6 +295,7 @@ jobs:
       # A rebase + retry covers the race with the slice workflow,
       # which publishes to this same branch.
       - name: Publish hand-self-test.json + flake log to hand-results
+        id: publish-results
         if: always()
         shell: pwsh
         run: |
@@ -389,6 +404,20 @@ jobs:
             if ($stopTriggered) { throw "STOP-CLAUSE-TRIGGERED: run $runNumber failed 8.1 with cancel-cap-tree-alive — split approval drops to (c) automatically (council 46 cond. 4)" }
           }
 
+      # Council 287 survivor 1: publish the first-failed-step
+      # signature (summary + artifact JSON) so an early failure is
+      # classifiable without authenticated log access (286-2).
+      # Sinks: $GITHUB_STEP_SUMMARY + existing artifact (inventoried).
+      - name: CI failure signature (first failed step)
+        if: failure()
+        shell: pwsh
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\hand-results" | Out-Null
+          python scripts/ci-failure-signature.py --order checkout,public-covenant-guard,egress-scanner,install-rust,build-unlocked,build-locked,test-locked,vlc-constants-check,env-fingerprint,run-self-test,lifecycle-invariants,ordering-pin,merge-fingerprint,publish-results,egress-scan --out "$env:RUNNER_TEMP\hand-results\ci-failure-signature.json"
+          if ($LASTEXITCODE -ne 0) { Write-Host "ci-failure-signature failed to write (named, non-masking)" }
+
       - name: Publish egress scan — artifact files
         id: egress-scan
         if: always()
@@ -407,6 +436,11 @@ jobs:
           } else {
             Write-Host "publish-egress artifact scan: no this-run hand-self-test.json in RUNNER_TEMP"
           }
+          $sigJson = "$env:RUNNER_TEMP\hand-results\ci-failure-signature.json"
+          if (Test-Path $sigJson) {
+            python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file $sigJson
+            if ($LASTEXITCODE -ne 0) { throw "publish-egress signature scan failed closed; upload blocked" }
+          }
           if (Test-Path hand-flake-log.md) {
             python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file hand-flake-log.md
             if ($LASTEXITCODE -ne 0) { throw "publish-egress flake-log scan failed closed; upload blocked" }
@@ -419,6 +453,7 @@ jobs:
           name: hand-self-test
           path: |
             ${{ runner.temp }}\hand-results\hand-self-test.json
+            ${{ runner.temp }}\hand-results\ci-failure-signature.json
             hand-flake-log.md
             target\x86_64-pc-windows-msvc\release\bimo-hand-self-test.exe
             target\x86_64-pc-windows-msvc\release\bimo-hand-supervisor.exe

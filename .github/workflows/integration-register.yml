@@ -21,6 +21,8 @@ on:
       - "scripts/check-rule-mutant-ledger.py"
       - "scripts/check-feature-receipt.py"
       - "scripts/ci-head-classifier.py"
+      - "scripts/ci-failure-signature.py"
+      - ".github/workflows/windows-hand.yml"
       - "crates/**"
       - "apps/**"
       - "tools/**"
@@ -100,6 +102,7 @@ jobs:
           cargo test -p bimo-island surface_gate_golden_trace_alert_done_restart_coalesce 2>&1 | tee -a executed.log
           cargo test -p bimo-island surface_gate_property_monotonic_exact_accounting 2>&1 | tee -a executed.log
           python3 scripts/ci-head-classifier.py --selftest
+          python3 scripts/ci-failure-signature.py --selftest
       - name: Proven evidence actually executed (Council 245 survivor 10)
         run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
       - name: Breaking mutant per proven link (Council 247 survivor O2)
