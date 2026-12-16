@@ -111,11 +111,14 @@ impl Guardian {
         match fs::metadata(path) {
             Ok(m) if m.is_file() => {}
             Ok(_) => return Verdict::Unknown("not_regular_file".to_string()),
-            Err(_) => return Verdict::Unknown("file_not_found".to_string()),
+            // Council 314: only genuine absence is file_not_found;
+            // permission/other errors keep their own name so the
+            // explanation never claims a locked file is missing.
+            Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
         }
         let mut f = match fs::File::open(path) {
             Ok(f) => f,
-            Err(_) => return Verdict::Unknown("file_not_found".to_string()),
+            Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
         };
         match f.metadata() {
             Ok(m) if m.is_file() => {}
@@ -144,6 +147,15 @@ impl Guardian {
             Verdict::Block(reason) => Err(format!("blocked_{}", reason)),
             Verdict::Unknown(reason) => Err(reason),
         }
+    }
+}
+
+fn metadata_error_name(e: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::NotFound => "file_not_found".to_string(),
+        ErrorKind::PermissionDenied => "permission_denied".to_string(),
+        kind => format!("metadata_failed:{kind:?}"),
     }
 }
 
@@ -209,6 +221,18 @@ mod tests {
             g.verdict_bounded(&dir.join("absent.bin"), 4096),
             Verdict::Unknown("file_not_found".to_string())
         );
+    }
+
+    #[test]
+    fn metadata_error_names_are_truthful() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(metadata_error_name(&Error::from(ErrorKind::NotFound)), "file_not_found");
+        assert_eq!(
+            metadata_error_name(&Error::from(ErrorKind::PermissionDenied)),
+            "permission_denied"
+        );
+        assert!(metadata_error_name(&Error::from(ErrorKind::InvalidData))
+            .starts_with("metadata_failed:"));
     }
 
     #[test]
