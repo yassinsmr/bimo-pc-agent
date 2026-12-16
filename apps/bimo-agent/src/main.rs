@@ -116,6 +116,52 @@ fn main() {
     // condition 2, visible intake refusal).
     let mut link_last_seen: Option<u64> = None;
 
+    // Supervisor-contract -> supervisor production caller (cycle
+    // 439, integration law): every boot verifies the production
+    // mint fence is still shut and explains the refusal through
+    // the supervisor contract surface (closed refusal table,
+    // counted exactly once at that choke point). The expected
+    // refusal classifies SafeStop; a mint door found open is
+    // named corruption, journaled as such, never silent. The
+    // counters snapshot is journaled with it so supervisor health
+    // / night audio consume real production data, not tests.
+    // Execution stays DISABLED; actor identity/auth is arrival.
+    {
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let (refusal, fence_shut) = match bimo_hand::caller::attempt_production_lease() {
+            Err(name) => (name, true),
+            Ok(()) => (
+                "caller_refused:production_mint_unexpectedly_open".to_string(),
+                false,
+            ),
+        };
+        let (category, title) = bimo_hand::supervisor::refusal_surface(&refusal);
+        let (rows, unknown) = bimo_hand::supervisor::refusal_counters_snapshot();
+        bimo_hand::append_log_line(
+            &data_dir,
+            "hand.log.jsonl",
+            &serde_json::json!({"ts": now_secs,
+                "event": "supervisor.contract_boot_check",
+                "refusal": refusal, "fence_shut": fence_shut,
+                "category": category.as_str(), "title": title,
+                "execution_disabled": true,
+                "refusal_counters": rows.iter().map(|(n, c, k)|
+                    serde_json::json!({"name": n, "category": c.as_str(), "count": k}))
+                    .collect::<Vec<_>>(),
+                "refusal_unknown": unknown}),
+        );
+        if log {
+            let _ = writeln!(
+                std::io::stderr(),
+                "[supervisor] contract boot check fence_shut={fence_shut} {refusal} {} {title}",
+                category.as_str()
+            );
+        }
+    }
+
     let chain_data_dir = data_dir.clone();
     run(bus.rx, move |state, ev| {
         let now_secs = std::time::SystemTime::now()
@@ -167,6 +213,27 @@ fn main() {
                 let _ = writeln!(std::io::stderr(), "[link] intake {name} {detail}");
             }
             if name == "refused" {
+                // Contract-vocabulary refusals are explained through
+                // the supervisor contract surface (cycle 439, counted
+                // once there). Foreign intake reasons (secure_link_*
+                // etc.) are NOT contract names and are never fed to
+                // it, so they cannot inflate the corruption bucket.
+                if detail.starts_with("caller_refused:")
+                    || detail.starts_with("enable_refused:")
+                    || detail.starts_with("enable_act_refused:")
+                    || detail.starts_with("enable_undo_refused:")
+                {
+                    let (category, title) =
+                        bimo_hand::supervisor::refusal_surface(&detail);
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "supervisor.refusal_surface",
+                            "refusal": detail,
+                            "category": category.as_str(), "title": title}),
+                    );
+                }
                 // Visible refusal (council 284-2): Alert surface,
                 // generic present must not overwrite it.
                 bimo_island::present(bimo_core::IslandState::Alert, ev);

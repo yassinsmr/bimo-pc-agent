@@ -80,6 +80,7 @@ jobs:
           cargo test -p bimo-agent --test vertical_slice guardian_island_journal_slice 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test chain_caller chain_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test link_caller link_caller 2>&1 | tee -a executed.log
+          cargo test -p bimo-agent --test supervisor_contract_caller supervisor_contract_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test eye_glass_link eye_summary 2>&1 | tee -a executed.log
       - name: Proven evidence actually executed (Council 245 survivor 10)
         run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
