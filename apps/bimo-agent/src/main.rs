@@ -85,11 +85,59 @@ fn main() {
         30,
     );
     let mut chain_seq: u64 = 0;
-    // Burst dedup (council 282): same path+size+mtime repeat events
-    // are coalesced into a counter, not re-scanned or re-logged.
-    let mut chain_seen: std::collections::HashMap<String, (u64, u64)> =
-        std::collections::HashMap::new();
+    // Verdict cache + bounded worker queue (council 283, cycle 448):
+    // only a Clear verdict is cached by path+size+mtime, so an
+    // unchanged clean file is not re-scanned, while Block/Unknown
+    // are never cached and re-alert on every repeat. Chain jobs run
+    // on one worker thread fed by a bounded queue (cap 64); a full
+    // or dead queue is a named journaled refusal, never a silent
+    // drop and never a frozen event loop under a burst. Outcomes
+    // return over a channel and are presented in this loop through
+    // the stale-surface gate. Cache identity is not a content hash
+    // (same-size same-mtime swap residual named in chain_dispatch).
+    let mut verdict_cache =
+        bimo_core::chain_dispatch::VerdictCache::new(bimo_core::chain_dispatch::VERDICT_CACHE_CAP);
     let mut chain_coalesced: u64 = 0;
+    struct ChainJob {
+        trace_id: String,
+        path: String,
+        fingerprint: Option<bimo_core::chain_dispatch::FileFingerprint>,
+        verdict_ts: u64,
+    }
+    let (mut chain_queue, chain_rx) = bimo_core::chain_dispatch::BoundedWorkerQueue::<ChainJob>::new(
+        bimo_core::chain_dispatch::CHAIN_QUEUE_CAP,
+    );
+    let (outcome_tx, outcome_rx) = std::sync::mpsc::channel::<(
+        Option<bimo_core::chain_dispatch::FileFingerprint>,
+        bimo_hand::chain::ChainOutcome,
+    )>();
+    {
+        let worker_guardian = guardian.clone();
+        let worker_control = hand_control.clone();
+        let worker_data_dir = std::env::var_os("BIMO_DATA_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(".bimo"));
+        std::thread::spawn(move || {
+            while let Ok(job) = chain_rx.recv() {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let outcome = bimo_hand::chain::run_guardian_chain(
+                    &worker_data_dir,
+                    std::path::Path::new(&job.path),
+                    &worker_guardian,
+                    &worker_control,
+                    &job.trace_id,
+                    job.verdict_ts,
+                    now,
+                );
+                if outcome_tx.send((job.fingerprint, outcome)).is_err() {
+                    return;
+                }
+            }
+        });
+    }
     let data_dir = std::env::var_os("BIMO_DATA_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(".bimo"));
@@ -288,6 +336,56 @@ fn main() {
             }
         }
         let mut surface_presented = false;
+        // Present finished chain outcomes (worker thread, cycle 448):
+        // cache Clear only, present through the stale-surface gate,
+        // refused surfaces journaled by name.
+        while let Ok((fp, outcome)) = outcome_rx.try_recv() {
+            if let Some(fp) = fp {
+                let verdict = if outcome.decision == "shadow_accepted_execution_disabled" {
+                    bimo_core::chain_dispatch::CacheableVerdict::Clear
+                } else if outcome.reason.starts_with("blocked_") {
+                    bimo_core::chain_dispatch::CacheableVerdict::Block
+                } else {
+                    bimo_core::chain_dispatch::CacheableVerdict::Unknown
+                };
+                // Block/Unknown refusal here is the never-cache law
+                // working, counted inside the cache, not an error.
+                let _ = verdict_cache.store(fp, verdict);
+            }
+            match surface_gate.accept(&outcome.surface) {
+                Some(geo) => {
+                    surface_presented = true;
+                    if log {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "[island] surface seq={} state={} geo={}x{}",
+                            outcome.surface.seq,
+                            outcome.surface.state.name(),
+                            geo.width,
+                            geo.height
+                        );
+                    }
+                }
+                None => {
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "chain.surface_refused",
+                            "trace_id": outcome.trace_id,
+                            "reason": "island_surface_stale_or_replayed",
+                            "seq": outcome.surface.seq}),
+                    );
+                }
+            }
+            if log {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "[chain] {} {} {}",
+                    outcome.trace_id, outcome.decision, outcome.reason
+                );
+            }
+        }
         // Initiative shadow tick (cycle 442): receipts journaled,
         // never presented/executed; settled watermarks persisted
         // atomically whenever they move so restart dedup is real.
@@ -464,83 +562,62 @@ fn main() {
             let target = std::path::Path::new(path);
             let meta = std::fs::metadata(target).ok();
             let fingerprint = meta.as_ref().map(|m| {
-                (
-                    m.len(),
-                    m.modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0),
-                )
+                let (secs, nanos) = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| (d.as_secs(), d.subsec_nanos()))
+                    .unwrap_or((0, 0));
+                bimo_core::chain_dispatch::FileFingerprint {
+                    path: path.clone(),
+                    size: m.len(),
+                    mtime_secs: secs,
+                    mtime_nanos: nanos,
+                }
             });
-            if let Some(fp) = fingerprint {
-                if chain_seen.get(path) == Some(&fp) {
+            if let Some(fp) = &fingerprint {
+                if verdict_cache.lookup_clear(fp) {
                     chain_coalesced += 1;
                     if log {
                         let _ = writeln!(
                             std::io::stderr(),
-                            "[chain] coalesced duplicate {path} (total {chain_coalesced})"
+                            "[chain] coalesced clear-cache hit {path} (total {chain_coalesced})"
                         );
                     }
                     bimo_island::present(state, ev);
                     return;
                 }
-                chain_seen.insert(path.clone(), fp);
             }
             let eligible = meta
                 .map(|m| m.is_file() && m.len() <= MAX_CHAIN_FILE_BYTES)
                 .unwrap_or(false);
             if eligible {
-                let outcome = bimo_hand::chain::run_guardian_chain(
-                    &chain_data_dir,
-                    target,
-                    &guardian,
-                    &hand_control,
-                    &trace_id,
-                    now_secs,
-                    now_secs,
-                );
-                match surface_gate.accept(&outcome.surface) {
-                    Some(geo) => {
-                        surface_presented = true;
-                        if log {
-                            let _ = writeln!(
-                                std::io::stderr(),
-                                "[island] surface seq={} state={} geo={}x{}",
-                                outcome.surface.seq,
-                                outcome.surface.state.name(),
-                                geo.width,
-                                geo.height
-                            );
-                        }
-                    }
-                    None => {
-                        // Named, never silent: stale/replayed surface
-                        // refused, current island state kept.
-                        bimo_hand::append_log_line(
-                            &chain_data_dir,
-                            "hand.log.jsonl",
-                            &serde_json::json!({"ts": now_secs,
-                                "event": "chain.surface_refused",
-                                "trace_id": outcome.trace_id,
-                                "reason": "island_surface_stale_or_replayed",
-                                "seq": outcome.surface.seq}),
-                        );
-                        if log {
-                            let _ = writeln!(
-                                std::io::stderr(),
-                                "[island] surface refused island_surface_stale_or_replayed seq={}",
-                                outcome.surface.seq
-                            );
-                        }
-                    }
-                }
-                if log {
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "[chain] {} {} {}",
-                        outcome.trace_id, outcome.decision, outcome.reason
+                let job = ChainJob {
+                    trace_id: trace_id.clone(),
+                    path: path.clone(),
+                    fingerprint,
+                    verdict_ts: now_secs,
+                };
+                if let Err(reason) = chain_queue.try_push(job) {
+                    // Named refusal: burst overflow or dead worker.
+                    // The file is NOT scanned and NOT cached; the
+                    // refusal is journaled and shown as Alert.
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "chain.queue_refused",
+                            "trace_id": trace_id,
+                            "reason": reason,
+                            "queue_cap": chain_queue.cap(),
+                            "refused_full": chain_queue.refused_full,
+                            "refused_disconnected": chain_queue.refused_disconnected}),
                     );
+                    bimo_island::present(bimo_core::IslandState::Alert, ev);
+                    surface_presented = true;
+                    if log {
+                        let _ = writeln!(std::io::stderr(), "[chain] {trace_id} refused {reason}");
+                    }
                 }
             } else {
                 // Named refusal, no unbounded read, no silent skip.

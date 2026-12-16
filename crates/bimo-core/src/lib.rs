@@ -7,6 +7,7 @@
 //!
 //! Zero external dependencies on purpose: std only.
 
+pub mod chain_dispatch;
 pub mod initiative;
 pub mod shadow_journal;
 
