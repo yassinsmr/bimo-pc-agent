@@ -23,7 +23,8 @@ CLASSES = {"verdict-chain", "liveness", "intake", "boundary", "surface",
 CALLER_PREFIXES = ("production:", "ci:", "none:")
 
 
-def validate(reg: dict) -> list[str]:
+def validate(reg: dict, today=None) -> list[str]:
+    today = today or datetime.date.today()
     errors = []
     seen = set()
     for link in reg.get("links", []):
@@ -69,13 +70,24 @@ def validate(reg: dict) -> list[str]:
             errors.append(f"orphan_burn {key}: no such semi-orphan/none-link debt")
         if entry.get("class") not in CLASSES:
             errors.append(f"orphan_burn {key}: unknown/missing class {entry.get('class')!r}")
-        for field in ("owner", "next_step"):
+        for field in ("owner", "next_step", "proof"):
             if not str(entry.get(field, "")).strip():
                 errors.append(f"orphan_burn {key}: missing {field}")
         try:
-            datetime.date.fromisoformat(str(entry.get("review_date", "")))
+            review = datetime.date.fromisoformat(str(entry.get("review_date", "")))
+            if review < today:
+                errors.append(f"orphan_burn {key}: review_date {review} expired "
+                              f"(close by proven caller, delete/merge, or council renewal "
+                              f"with new concrete step; no silent date rollover)")
         except ValueError:
             errors.append(f"orphan_burn {key}: review_date not ISO date {entry.get('review_date')!r}")
+    semi_count = sum(1 for p in reg.get("parts", []) if p.get("status") == "semi-orphan")
+    none_count = sum(1 for l in reg.get("links", [])
+                     if str(l.get("caller", "")).startswith("none:"))
+    if semi_count > 3 or none_count > 1:
+        errors.append(f"orphan budget exceeded: semi-orphans {semi_count}/3, "
+                      f"none-caller links {none_count}/1 (no net new orphans; "
+                      f"close an existing debt in the same change)")
     for key in sorted(expected - seen_burn):
         errors.append(f"orphan_burn {key}: debt without burn entry (owner/next/review required)")
     return errors
@@ -99,7 +111,7 @@ def render(reg: dict) -> str:
                        if str(l.get("caller", "")).startswith("none:"))
     burn_rows = [
         f"| {e['subject']} | {e['kind']} | {e['class']} | {e['owner']} "
-        f"| {e['next_step']} | {e['review_date']} |"
+        f"| {e['next_step']} | {e.get('proof', '')} | {e['review_date']} |"
         for e in sorted(reg.get("orphan_burn", []),
                         key=lambda e: (e.get("class", ""), e.get("subject", "")))]
     wired = sorted(l["id"] for l in reg["links"] if l.get("status") == "proven"
@@ -127,8 +139,8 @@ def render(reg: dict) -> str:
         "names an owner, the next step and a review date. A debt without a",
         "row, or a row without a debt, fails validation above.",
         "",
-        "| subject | kind | class | owner | next step | review |",
-        "|---|---|---|---|---|---|",
+        "| subject | kind | class | owner | next step | acceptance proof | review |",
+        "|---|---|---|---|---|---|---|",
         *burn_rows,
         "",
     ])
@@ -182,7 +194,21 @@ def selftest() -> int:
     # mutant 11: duplicate burn entry
     mut = json.loads(json.dumps(reg)); mut["orphan_burn"].append(dict(mut["orphan_burn"][0]))
     assert validate(mut), "duplicate-burn mutant not rejected"
-    print("required-links selftest: OK (11 mutants rejected)")
+    # mutant 12: expired review date (council 304 hard expiry)
+    mut = json.loads(json.dumps(reg)); mut["orphan_burn"][0]["review_date"] = "2020-01-01"
+    assert validate(mut), "expired-review mutant not rejected"
+    # mutant 13: burn entry without acceptance proof
+    mut = json.loads(json.dumps(reg)); del mut["orphan_burn"][0]["proof"]
+    assert validate(mut), "proofless-burn mutant not rejected"
+    # mutant 14: net new orphan over budget
+    mut = json.loads(json.dumps(reg))
+    mut["parts"].append({"name": "new-orphan", "status": "semi-orphan",
+                         "produces": ["x"], "consumes": ["y"], "exposes": ["z"]})
+    mut["orphan_burn"].append({"subject": "new-orphan", "kind": "semi-orphan-part",
+        "class": "intake", "owner": "x", "next_step": "y", "proof": "z",
+        "review_date": "2999-01-01"})
+    assert validate(mut), "over-budget-orphan mutant not rejected"
+    print("required-links selftest: OK (14 mutants rejected)")
     return 0
 
 

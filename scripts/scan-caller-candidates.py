@@ -69,7 +69,7 @@ def scan(reg: dict, root: pathlib.Path = ROOT) -> dict:
             if h["site"] not in seen:
                 seen.add(h["site"])
                 dedup.append({"term": h["term"], "site": h["site"]})
-        out[subject] = dedup[:MAX_PER_SUBJECT]
+        out[subject] = {"total_found": len(dedup), "candidates": dedup[:MAX_PER_SUBJECT]}
     return out
 
 
@@ -79,7 +79,9 @@ def selftest() -> int:
     result = scan(reg)
     assert REG.read_bytes() == before, "scanner wrote the registry (promotion risk)"
     assert set(result) == {e["subject"] for e in reg["orphan_burn"]}, result.keys()
-    for subject, hits in result.items():
+    for subject, entry in result.items():
+        hits = entry["candidates"]
+        assert entry["total_found"] >= len(hits), "total_found hides truncation"
         assert len(hits) <= MAX_PER_SUBJECT
         for h in hits:
             path, _, line = h["site"].rpartition(":")
@@ -93,9 +95,9 @@ def selftest() -> int:
     mut["orphan_burn"] = [{"subject": "zzqqxww", "kind": "semi-orphan-part",
                            "class": "intake", "owner": "x", "next_step": "y",
                            "review_date": "2026-12-23"}]
-    assert scan(mut)["zzqqxww"] == [], "scanner invented a candidate"
+    assert scan(mut)["zzqqxww"] == {"total_found": 0, "candidates": []}, "scanner invented a candidate"
     print(f"caller-candidate scanner selftest: OK "
-          f"({sum(len(v) for v in result.values())} candidates proposed, "
+          f"({sum(len(v['candidates']) for v in result.values())} candidates proposed, "
           f"registry untouched, no promotion)")
     return 0
 
@@ -107,8 +109,9 @@ def main() -> int:
     result = scan(reg)
     print("Caller candidates (proposals only — never auto-promoted):")
     for subject in sorted(result):
-        hits = result[subject]
-        print(f"- {subject}: {len(hits)} candidate site(s)")
+        hits = result[subject]["candidates"]
+        total = result[subject]["total_found"]
+        print(f"- {subject}: {len(hits)} of {total} candidate site(s) shown")
         for h in hits:
             print(f"    {h['site']}  ({h['term']})")
     return 0

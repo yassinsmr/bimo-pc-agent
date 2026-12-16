@@ -29,9 +29,9 @@ Semi-orphan parts and none-caller links, sorted by class; each row
 names an owner, the next step and a review date. A debt without a
 row, or a row without a debt, fails validation above.
 
-| subject | kind | class | owner | next step | review |
-|---|---|---|---|---|---|
-| arrival-package | semi-orphan-part | adoption-gate | project cycles | frozen installer dry-run receipt on cloud runner before arrival | 2026-12-23 |
-| supervisor-contract | semi-orphan-part | contract | project cycles | actor identity/auth binding at arrival; refusal table already production-consumed | 2026-12-23 |
-| secure-link | semi-orphan-part | intake | project cycles | authenticated transport producer at arrival; heartbeat demo-only until then | 2026-12-23 |
-| summary-gate->glass-island | none-link | surface | project cycles | glass rendering gate 128 on real Legion; summary-gate->island state link already proven | 2026-12-23 |
+| subject | kind | class | owner | next step | acceptance proof | review |
+|---|---|---|---|---|---|---|
+| arrival-package | semi-orphan-part | adoption-gate | project cycles | frozen installer dry-run receipt on cloud runner before arrival | dry-run receipt executed on cloud runner + adoption gate green; or delete/merge decision by council | 2026-12-23 |
+| supervisor-contract | semi-orphan-part | contract | project cycles | actor identity/auth binding at arrival; refusal table already production-consumed | actor identity bound at boot fence + refusal journey test on Legion; or fold into supervisor | 2026-12-23 |
+| secure-link | semi-orphan-part | intake | project cycles | authenticated transport producer at arrival; heartbeat demo-only until then | authenticated producer in agent loop + neighbour/cut test; or merge into hand intake | 2026-12-23 |
+| summary-gate->glass-island | none-link | surface | project cycles | glass rendering gate 128 on real Legion; summary-gate->island state link already proven | glass gate 128 passes on Legion + summary consumed by glass surface; else black-island fallback closes it | 2026-12-23 |
