@@ -23,11 +23,28 @@ MAX_ATTEMPTS = 4
 MAX_BACKOFF_SECS = 30
 
 
-def classify(runs):
-    """runs: list of {name,status,conclusion}. Returns (verdict, lines)."""
-    if not runs:
+def classify(runs, expect=()):
+    """runs: list of {name,status,conclusion}. Returns (verdict, lines).
+
+    Council 302 condition: green requires every EXPECTED workflow
+    present (latest attempt per name) and successful — "all runs
+    the API happened to return passed" is never green while a
+    required workflow is missing/unregistered. Advisory gate: it
+    blocks stacking by cycle rule, not by branch protection.
+    """
+    # Latest attempt per workflow name wins (reruns supersede).
+    latest = {}
+    for r in runs:
+        name = r.get("name") or "?"
+        if name not in latest or (r.get("id") or 0) >= (latest[name].get("id") or 0):
+            latest[name] = r
+    runs = list(latest.values())
+    missing = [n for n in expect if n not in latest]
+    if not runs and not missing:
         return "unknown", ["no runs for exact head"]
-    lines, red, pending = [], [], []
+    lines, red, pending = [], [], list(missing)
+    if missing:
+        lines.append("missing expected: " + ", ".join(missing))
     for r in runs:
         name = r.get("name") or "?"
         status, concl = r.get("status"), r.get("conclusion")
@@ -78,6 +95,16 @@ def selftest():
     assert classify([bad, run])[0] == "red"  # failure beats pending
     assert classify([])[0] == "unknown"
     assert classify([{"name": "D", "status": "completed", "conclusion": "cancelled"}])[0] == "red"
+    assert classify([{"name": "D", "status": "completed", "conclusion": "skipped"}])[0] == "red"
+    # Council 302: missing expected workflow is never green.
+    assert classify([ok], expect=["A", "B"])[0] == "pending"
+    assert classify([], expect=["A"])[0] == "pending"
+    assert classify([ok], expect=["A"])[0] == "green"
+    # Rerun supersedes older failure of same workflow.
+    old = {"name": "A", "status": "completed", "conclusion": "failure", "id": 1}
+    new = {"name": "A", "status": "completed", "conclusion": "success", "id": 2}
+    assert classify([old, new], expect=["A"])[0] == "green"
+    assert classify([new, old], expect=["A"])[0] == "green"
     # Backoff: 403 with Retry-After, then success; waits recorded.
     waits, calls = [], {"n": 0}
 
@@ -115,7 +142,10 @@ def main(argv):
     if runs is None:
         print(f"unknown: {err} (head {sha[:7]} unverified, not green)")
         return 3
-    verdict, lines = classify(runs)
+    expect = []
+    if "--expect" in argv:
+        expect = [n for n in argv[argv.index("--expect") + 1].split(",") if n]
+    verdict, lines = classify(runs, expect)
     print(f"head {sha[:7]} verdict={verdict}")
     for line in lines:
         print(" ", line)

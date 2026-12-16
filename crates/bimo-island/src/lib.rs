@@ -801,6 +801,9 @@ mod bus_replay_tests {
     /// the same summaries is refused by name; a corrupt (0) epoch
     /// and a stale epoch are refused by name and counted. This
     /// proves replay determinism of the contract, not device truth.
+    /// Golden discipline (council 302): never auto-regenerate this
+    /// trace; a diff is a behaviour change needing a named reason
+    /// in the dev log, derived from the protocol contract.
     #[test]
     fn bus_replay_golden_trace_and_corrupt_epoch() {
         let events = [
