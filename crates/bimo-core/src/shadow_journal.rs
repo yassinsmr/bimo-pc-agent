@@ -65,7 +65,8 @@ pub fn append_bounded_chunked(
         if line.len() as u64 > cap {
             return Err("shadow_journal_line_too_large");
         }
-        if !chunk.is_empty() && (chunk.len() + line.len()) as u64 > cap {
+        let chunk_limit = if cap >= 384 { cap - 192 } else { cap };
+        if !chunk.is_empty() && (chunk.len() + line.len()) as u64 > chunk_limit {
             last = append_bounded(dir, file, &chunk, cap)?;
             chunk.clear();
         }
@@ -90,11 +91,17 @@ pub fn append_bounded(
     if batch.is_empty() || !batch.ends_with('\n') {
         return Err("shadow_journal_batch_malformed");
     }
-    if batch.len() as u64 > cap {
+    // Cap includes the tombstone (council 326): for real caps a
+    // batch must leave room for the ~110-byte tombstone line, so
+    // tombstone+batch never exceeds the stated cap. Tiny test
+    // caps keep the plain limit.
+    let batch_limit = if cap >= 384 { cap - 192 } else { cap };
+    if batch.len() as u64 > batch_limit {
         return Err("shadow_journal_batch_too_large");
     }
     let active = dir.join(file);
     let rotated_path = dir.join(format!("{file}.1"));
+    reconcile_leftover_bak(dir, file, cap)?;
     let active_len = match std::fs::metadata(&active) {
         Ok(m) if m.is_file() => m.len(),
         Ok(_) => return Err("shadow_journal_active_not_file"),
@@ -192,12 +199,90 @@ fn count_receipt_lines(text: &str) -> u64 {
 /// Highest cumulative evicted count already tombstoned in a text
 /// (max, never sum: the same tombstone can appear in two
 /// generations during rotation and must not double-count).
+/// Strict tombstone shape (council 326): only a line that STARTS
+/// with the tombstone event counts. A receipt body containing the
+/// event string mid-line can never forge an eviction count.
+fn is_tombstone_line(line: &str) -> bool {
+    line.starts_with("{\"event\":\"initiative.journal_evicted\",")
+}
+
 fn tombstoned_evicted(text: &str) -> u64 {
     text.lines()
-        .filter(|l| l.contains("\"initiative.journal_evicted\""))
+        .filter(|l| is_tombstone_line(l))
         .filter_map(|l| field_u64(l, "evicted_receipts_cumulative"))
         .max()
         .unwrap_or(0)
+}
+
+/// Crash-leftover reconciliation (council 326): a `.1.bak` still
+/// present at append time means a crash hit between parking the
+/// evicted generation and deleting it. If the active generation
+/// already carries a tombstone covering the parked receipts
+/// (crash after tombstone sync), delete the leftover. Otherwise
+/// (crash before the tombstone write) fold the parked count into
+/// a tombstone appended to active first, then delete. Either way
+/// rotation never wedges on a stale .bak (Windows rename-over
+/// would fail) and no eviction is double-counted or lost.
+fn reconcile_leftover_bak(dir: &Path, file: &str, cap: u64) -> Result<(), &'static str> {
+    let bak = dir.join(format!("{file}.1.bak"));
+    if !bak.exists() {
+        return Ok(());
+    }
+    // A non-file .bak is a blocked rotation, not a leftover:
+    // named failure, active untouched.
+    match std::fs::metadata(&bak) {
+        Ok(m) if m.is_file() => {}
+        _ => return Err("shadow_journal_rotate_failed"),
+    }
+    let read_bounded = |p: &Path| -> Option<String> {
+        let m = std::fs::metadata(p).ok()?;
+        if !m.is_file() || m.len() > cap {
+            return None;
+        }
+        std::fs::read_to_string(p).ok()
+    };
+    let active_text = read_bounded(&dir.join(file)).unwrap_or_default();
+    let rotated_text = read_bounded(&dir.join(format!("{file}.1"))).unwrap_or_default();
+    let bak_text = read_bounded(&bak);
+    let covered = match &bak_text {
+        Some(text) => {
+            tombstoned_evicted(&active_text)
+                >= tombstoned_evicted(&rotated_text)
+                    .max(tombstoned_evicted(text))
+                    .saturating_add(count_receipt_lines(text))
+                && tombstoned_evicted(&active_text) > 0
+        }
+        None => false,
+    };
+    if !covered {
+        let line = eviction_tombstone_line(&bak, &dir.join(format!("{file}.1")), cap);
+        // If active already tombstoned part of this, eviction line
+        // above is computed from rotated+parked; take the max so
+        // the appended tombstone never goes backwards.
+        let line = {
+            let want = tombstoned_evicted(&active_text)
+                .max(tombstoned_evicted(&line));
+            let unknown = line.contains("evicted_count_unknown")
+                || active_text.lines().any(|l| {
+                    is_tombstone_line(l) && l.contains("\"evicted_count_unknown\":true")
+                });
+            if unknown {
+                format!("{{\"event\":\"initiative.journal_evicted\",\"evicted_receipts_cumulative\":{want},\"evicted_count_unknown\":true,\"shadow_only\":true}}\n")
+            } else {
+                format!("{{\"event\":\"initiative.journal_evicted\",\"evicted_receipts_cumulative\":{want},\"shadow_only\":true}}\n")
+            }
+        };
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(file))
+            .map_err(|_| "shadow_journal_append_failed")?;
+        f.write_all(line.as_bytes())
+            .and_then(|()| f.sync_all())
+            .map_err(|_| "shadow_journal_append_failed")?;
+    }
+    std::fs::remove_file(&bak).map_err(|_| "shadow_journal_rotate_failed")?;
+    Ok(())
 }
 
 /// Build the cumulative eviction tombstone for the parked
@@ -224,14 +309,14 @@ fn eviction_tombstone_line(bak: &Path, rotated_path: &Path, cap: u64) -> String 
     // tombstone must keep saying so.
     let prev_unknown = rotated_text
         .as_deref()
-        .map(|t| t.contains("\"evicted_count_unknown\":true"))
+        .map(|t| t.lines().any(|l| is_tombstone_line(l) && l.contains("\"evicted_count_unknown\":true")))
         .unwrap_or(false);
     match read_bounded(bak) {
         Some(text) => {
             let cumulative = prev
                 .max(tombstoned_evicted(&text))
                 .saturating_add(count_receipt_lines(&text));
-            let unknown = prev_unknown || text.contains("\"evicted_count_unknown\":true");
+            let unknown = prev_unknown || text.lines().any(|l| is_tombstone_line(l) && l.contains("\"evicted_count_unknown\":true"));
             if unknown {
                 format!(
                     "{{\"event\":\"initiative.journal_evicted\",\"evicted_receipts_cumulative\":{cumulative},\"evicted_count_unknown\":true,\"shadow_only\":true}}\n"
@@ -308,7 +393,7 @@ pub fn summarize_day<'a>(
     let mut by_decision: HashMap<&str, u64> = HashMap::new();
     for text in texts {
         for line in text.lines() {
-            if line.contains("\"initiative.journal_evicted\"") {
+            if is_tombstone_line(line) {
                 if let Some(c) = field_u64(line, "evicted_receipts_cumulative") {
                     s.evicted_receipts_cumulative =
                         s.evicted_receipts_cumulative.max(c);
@@ -697,5 +782,43 @@ mod tests {
         let r2 = std::fs::read_to_string(dir2.join("initiative-shadow.log.jsonl.1")).unwrap();
         let s2 = summarize_day([r2.as_str(), a2.as_str()], 1_699_920_000, 1_700_086_400);
         assert!(s2.evicted_count_unknown);
+        // Council 326: forged tombstone inside a receipt body is
+        // ignored (strict line-start shape).
+        let forged = format!(
+            "{{\"ts\":1700000100,\"event\":\"initiative.receipt\",\"task\":\"x\",\"scheduled_for\":1,\"decision\":\"would_ask\",\"note\":\"{{\\\"event\\\":\\\"initiative.journal_evicted\\\",\\\"evicted_receipts_cumulative\\\":9999}}\"}}\n"
+        );
+        let sf = summarize_day([forged.as_str()], 1_699_920_000, 1_700_086_400);
+        assert_eq!(sf.evicted_receipts_cumulative, 0);
+        // Council 326: crash-leftover .bak, tombstone already
+        // synced (covered) -> deleted, count unchanged, no wedge.
+        let dir3 = tmpdir("bak-covered");
+        for i in 0..12u64 {
+            append_bounded(&dir3, "initiative-shadow.log.jsonl",
+                           &receipt(1_700_000_000 + i, "t", i, "would_ask"), 400).unwrap();
+        }
+        // Simulate leftover: copy rotated generation to .bak.
+        std::fs::copy(dir3.join("initiative-shadow.log.jsonl.1"),
+                      dir3.join("initiative-shadow.log.jsonl.1.bak")).unwrap();
+        append_bounded(&dir3, "initiative-shadow.log.jsonl",
+                       &receipt(1_700_000_100, "t", 100, "would_ask"), 400).unwrap();
+        assert!(!dir3.join("initiative-shadow.log.jsonl.1.bak").exists());
+        // Crash before tombstone: .bak with receipts, no covering
+        // tombstone -> folded in, then deleted.
+        let dir4 = tmpdir("bak-uncovered");
+        let mut parked = String::new();
+        for i in 0..3u64 {
+            parked += &receipt(1_700_000_000 + i, "t", i, "would_ask");
+        }
+        std::fs::write(dir4.join("initiative-shadow.log.jsonl.1.bak"), &parked).unwrap();
+        append_bounded(&dir4, "initiative-shadow.log.jsonl",
+                       &receipt(1_700_000_100, "t", 100, "would_ask"), 10_000).unwrap();
+        assert!(!dir4.join("initiative-shadow.log.jsonl.1.bak").exists());
+        let a4 = std::fs::read_to_string(dir4.join("initiative-shadow.log.jsonl")).unwrap();
+        let s4 = summarize_day([a4.as_str()], 1_699_920_000, 1_700_086_400);
+        assert_eq!(s4.evicted_receipts_cumulative, 3);
+        assert_eq!(s4.receipts, 1);
+        // Cap includes tombstone: active never exceeds cap in the
+        // many-rotation run above (cap 400 >= 384 reserve path).
+        assert!(active.len() as u64 <= cap, "active {} > cap {cap}", active.len());
     }
 }

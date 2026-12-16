@@ -378,6 +378,29 @@ fn main() {
                     "reason": reason, "at_boot": true}),
             );
         }
+        // Named health consumer (council 326): boot reads the
+        // derived sidecar back and logs Fresh vs Unknown as its
+        // own state — Unknown is never rendered as healthy.
+        {
+            let health = bimo_core::shadow_journal::read_journal_health(
+                &data_dir, now_secs, 3600,
+            );
+            let (state, evicted) = match health {
+                bimo_core::shadow_journal::JournalHealth::Fresh {
+                    evicted_receipts_cumulative, ..
+                } => ("fresh", evicted_receipts_cumulative),
+                bimo_core::shadow_journal::JournalHealth::Unknown => ("unknown", 0),
+            };
+            bimo_hand::append_log_line(
+                &data_dir,
+                "hand.log.jsonl",
+                &serde_json::json!({"ts": now_secs,
+                    "event": "initiative.shadow_health",
+                    "state": state,
+                    "evicted_receipts_cumulative": evicted,
+                    "shadow_only": true}),
+            );
+        }
         if log {
             let _ = writeln!(
                 std::io::stderr(),
