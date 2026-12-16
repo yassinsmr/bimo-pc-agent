@@ -426,7 +426,12 @@ fn main() {
                     let _ = verdict_cache.store(fp, verdict, now_secs);
                 }
             }
-            match surface_gate.accept(&outcome.surface) {
+            // Council 284-4/285: every show/suppress carries a
+            // reason code; stale-refusal journal lines coalesce
+            // (first of run + every 100, exact count carried).
+            let (surface_geo, surface_decision, surface_journal, surface_coalesced) =
+                surface_gate.decide(&outcome.surface);
+            match surface_geo {
                 Some(geo) => {
                     surface_presented = true;
                     if log {
@@ -441,15 +446,19 @@ fn main() {
                     }
                 }
                 None => {
-                    bimo_hand::append_log_line(
-                        &chain_data_dir,
-                        "hand.log.jsonl",
-                        &serde_json::json!({"ts": now_secs,
-                            "event": "chain.surface_refused",
-                            "trace_id": outcome.trace_id,
-                            "reason": "island_surface_stale_or_replayed",
-                            "seq": outcome.surface.seq}),
-                    );
+                    if surface_journal {
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "chain.surface_refused",
+                                "trace_id": outcome.trace_id,
+                                "reason": surface_decision.code(),
+                                "coalesced": surface_coalesced,
+                                "suppressed_total": surface_gate.suppressed_total(),
+                                "seq": outcome.surface.seq}),
+                        );
+                    }
                 }
             }
             if log {

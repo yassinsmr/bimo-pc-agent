@@ -113,23 +113,82 @@ pub fn present_surface(surface: &NeighbourSurface) -> IslandGeometry {
 /// only if its sequence is newer than the last accepted one, so a
 /// replayed/stale clear cannot erase a current refusal. Display
 /// only — accepting grants no authority.
+/// Fail-closed reason code for every show/suppress decision
+/// (council 285 survivor): no surface is shown or hidden without
+/// a named reason the journal and night audio can consume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceDecision {
+    /// Newer seq: shown, replacing whatever was displayed
+    /// (a newer Done replaces an Alert — it never sticks).
+    ShownNewer,
+    /// Seq not newer than last accepted: suppressed, counted,
+    /// journal-coalesced (council 284 condition 4).
+    SuppressedStaleOrReplayed,
+}
+impl SurfaceDecision {
+    pub fn code(self) -> &'static str {
+        match self {
+            SurfaceDecision::ShownNewer => "surface_shown_newer",
+            SurfaceDecision::SuppressedStaleOrReplayed => "island_surface_stale_or_replayed",
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct SurfaceGate {
     last_seq: u64,
+    current: Option<IslandState>,
+    suppressed_total: u64,
+    suppressed_since_journal: u64,
+    last_was_suppressed: bool,
 }
 
 impl SurfaceGate {
+    /// Journal at most one stale-refusal line per this many
+    /// suppressions (plus the first of a run): a replay flood
+    /// cannot grow the journal unboundedly; the exact count is
+    /// carried in the coalesced line and `suppressed_total`.
+    pub const JOURNAL_EVERY: u64 = 100;
+
     pub fn new() -> Self {
-        SurfaceGate { last_seq: 0 }
+        SurfaceGate::default()
+    }
+
+    pub fn current_state(&self) -> Option<IslandState> { self.current }
+    pub fn suppressed_total(&self) -> u64 { self.suppressed_total }
+
+    /// Decide + present. Returns (geometry if shown, decision,
+    /// journal-worthy, coalesced suppressions since last journal
+    /// line). Restart honesty: gate state is volatile — a fresh
+    /// gate reopens a replay window for low seqs until a
+    /// producer epoch exists (arrival); tested, named, not hidden.
+    pub fn decide(&mut self, surface: &NeighbourSurface) -> (Option<IslandGeometry>, SurfaceDecision, bool, u64) {
+        if surface.seq <= self.last_seq {
+            self.suppressed_total = self.suppressed_total.saturating_add(1);
+            self.suppressed_since_journal = self.suppressed_since_journal.saturating_add(1);
+            let journal = !self.last_was_suppressed
+                || self.suppressed_since_journal >= Self::JOURNAL_EVERY;
+            self.last_was_suppressed = true;
+            let coalesced = if journal { let c = self.suppressed_since_journal; self.suppressed_since_journal = 0; c } else { 0 };
+            return (None, SurfaceDecision::SuppressedStaleOrReplayed, journal, coalesced);
+        }
+        self.last_seq = surface.seq;
+        self.last_was_suppressed = false;
+        self.current = Some(surface.state);
+        (Some(present_surface(surface)), SurfaceDecision::ShownNewer, true, 0)
+    }
+
+    /// Flush coalesced suppressions not yet journaled (shutdown /
+    /// night summary consumer): exact remainder, never lost.
+    pub fn flush_suppressed(&mut self) -> u64 {
+        let c = self.suppressed_since_journal;
+        self.suppressed_since_journal = 0;
+        c
     }
 
     /// Some(geometry) if accepted and presented, None if stale.
     pub fn accept(&mut self, surface: &NeighbourSurface) -> Option<IslandGeometry> {
-        if surface.seq <= self.last_seq {
-            return None;
-        }
-        self.last_seq = surface.seq;
-        Some(present_surface(surface))
+        self.decide(surface).0
     }
 }
 
@@ -849,5 +908,53 @@ mod bus_replay_tests {
             bad.boot_epoch = 4; bad.seq = 1;
             assert!(gate.accept(&bad, 1_100).is_ok());
         }
+    }
+}
+
+#[cfg(test)]
+mod surface_gate_tests {
+    use super::*;
+    fn surf(seq: u64, state: IslandState) -> NeighbourSurface {
+        NeighbourSurface { trace_id: format!("t{seq}"), part: "guardian".into(), seq, state,
+            title: "t".into(), cause: "c".into(), fix_button: "f".into() }
+    }
+    /// Council 284-3 + 285 golden trace: Alert replaced by newer
+    /// Done (never sticks), stale replay suppressed with reason
+    /// code, restart replay window named, journal coalescing
+    /// bounded with exact counts.
+    #[test]
+    fn surface_gate_golden_trace_alert_done_restart_coalesce() {
+        let mut g = SurfaceGate::new();
+        let trace: Vec<(u64, IslandState, &str, Option<IslandState>)> = vec![
+            (1, IslandState::Alert, "surface_shown_newer", Some(IslandState::Alert)),
+            (2, IslandState::Done, "surface_shown_newer", Some(IslandState::Done)),
+            (1, IslandState::Alert, "island_surface_stale_or_replayed", Some(IslandState::Done)),
+            (2, IslandState::Alert, "island_surface_stale_or_replayed", Some(IslandState::Done)),
+            (3, IslandState::Alert, "surface_shown_newer", Some(IslandState::Alert)),
+            (4, IslandState::Resting, "surface_shown_newer", Some(IslandState::Resting)),
+        ];
+        for (seq, state, code, current) in trace {
+            let (geo, decision, _, _) = g.decide(&surf(seq, state));
+            assert_eq!(decision.code(), code, "seq {seq}");
+            assert_eq!(geo.is_some(), code == "surface_shown_newer");
+            assert_eq!(g.current_state(), current, "seq {seq}");
+        }
+        // Restart: volatile gate reopens low-seq window (named
+        // residual until producer epoch, arrival) — not hidden.
+        let mut fresh = SurfaceGate::new();
+        assert_eq!(fresh.decide(&surf(1, IslandState::Alert)).1.code(), "surface_shown_newer");
+        // Coalescing: 1000 stale -> journal lines bounded, count exact.
+        let mut g2 = SurfaceGate::new();
+        g2.decide(&surf(10, IslandState::Alert));
+        let mut journal_lines = 0u64; let mut coalesced_sum = 0u64;
+        for _ in 0..1000 {
+            let (_, d, journal, coalesced) = g2.decide(&surf(10, IslandState::Done));
+            assert_eq!(d, SurfaceDecision::SuppressedStaleOrReplayed);
+            if journal { journal_lines += 1; coalesced_sum += coalesced; }
+        }
+        assert_eq!(g2.suppressed_total(), 1000);
+        assert!(journal_lines <= 12, "journal flood: {journal_lines}");
+        assert_eq!(coalesced_sum + g2.flush_suppressed(), 1000);
+        assert_eq!(g2.current_state(), Some(IslandState::Alert));
     }
 }
