@@ -199,11 +199,21 @@ Start-Sleep -Milliseconds 500
 # Council 301 I1 negative control: the SAME restricted principal
 # and mechanism must DELETE an unlocked control seed. Without it,
 # a delete refusal could be harness/sharing, not the ACL.
+# Council 328: isolate the ACL variable - control dir mirrors the
+# journal grant (R) with the same write bits ALLOWED instead of
+# denied, same parent/volume, identical seed content.
+& icacls $control /inheritance:r `
+  /grant "${env:USERNAME}:(OI)(CI)(R,WD,AD,WEA,WA)" | Out-Null
 Set-Content -Path (Join-Path $control 'control-seed.txt') -Value 'seed' -Encoding ascii
 $ctlDelErr = Join-Path $work 'control-delete.err'
-$ctlDelArg = "/trustlevel:0x20000 `"cmd /c del `\"$control\control-seed.txt`\" 2> `\"$ctlDelErr`"`""
+$ctlDelArg = "/trustlevel:0x20000 `"cmd /c del \`"$control\control-seed.txt\`" 2> \`"$ctlDelErr\`"`""
 $null = Start-Process runas -ArgumentList $ctlDelArg -Wait -PassThru -WindowStyle Hidden
-Start-Sleep -Milliseconds 500
+# Council 328: bounded polling, not a fixed sleep.
+$ctlDeadline = (Get-Date).AddSeconds(5)
+while ((Get-Date) -lt $ctlDeadline) {
+  if (-not (Test-Path (Join-Path $control 'control-seed.txt'))) { break }
+  Start-Sleep -Milliseconds 200
+}
 $controlDeleteSucceeded = (-not (Test-Path (Join-Path $control 'control-seed.txt')))
 # Council 269 live-access probe: after the lock and the restricted
 # delete attempt, a SYNCHRONOUS read open of the seed must succeed
@@ -227,6 +237,10 @@ try {
   $seedSyncReadOk = ($seedHashAfterDelete -eq $seedHashBeforeLock)
 } catch { $seedSyncReadOk = $false }
 $deleteRefused = ((Test-Path (Join-Path $journal 'seed.txt')) -and $seedSyncReadOk)
+# Council 328: structured identity failure reason, not just empty hash.
+$seedIdentityStatus = if ($seedIdentityBeforeLock -and $seedIdentityAfterDelete) { 'ok' }
+  elseif (-not $seedIdentityBeforeLock) { 'failed-before-lock' }
+  else { 'failed-after-delete' }
 # Council 234: raw account SIDs never enter evidence, SDDL included.
 $journalSddl = Get-SddlRedacted $journal
 $ownerReaclSucceeded = $false
@@ -785,6 +799,7 @@ $result = [ordered]@{
     control_delete_succeeded = [bool]$controlDeleteSucceeded
     seed_identity_sha256_before_lock = $seedIdentityBeforeLock
     seed_identity_sha256_after_delete_attempt = $seedIdentityAfterDelete
+    seed_identity_status = $seedIdentityStatus
     owner_reacl_succeeded = [bool]$ownerReaclSucceeded
     journal_sddl = $journalSddl
     journal_sddl_initial = $sddlInitial

@@ -30,6 +30,7 @@
     "restricted_write_refused": true,
     "seed_identity_sha256_after_delete_attempt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "seed_identity_sha256_before_lock": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "seed_identity_status": "ok",
     "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "seed_sync_read_ok": true
   },

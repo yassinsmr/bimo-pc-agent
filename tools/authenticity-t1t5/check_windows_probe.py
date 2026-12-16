@@ -454,6 +454,7 @@ def check(result):
                    "control_delete_succeeded",
                    "seed_identity_sha256_before_lock",
                    "seed_identity_sha256_after_delete_attempt",
+                   "seed_identity_status",
                    "owner_reacl_succeeded",
                    "journal_sddl", "journal_sddl_initial",
                    "journal_sddl_after_owner_reacl",
@@ -505,6 +506,7 @@ def check(result):
         HEX64(acl.get("seed_identity_sha256_before_lock")) and
         acl.get("seed_identity_sha256_after_delete_attempt") ==
             acl.get("seed_identity_sha256_before_lock") and
+        acl.get("seed_identity_status") == "ok" and
         _bool(acl.get("owner_reacl_succeeded")) and
         isinstance(acl.get("journal_sddl"), str) and
         "(D;" in acl["journal_sddl"] and
@@ -788,7 +790,8 @@ def check(result):
                 HEX64(acl.get("seed_identity_sha256_before_lock"))
                 and acl.get(
                     "seed_identity_sha256_after_delete_attempt") ==
-                acl.get("seed_identity_sha256_before_lock")),
+                acl.get("seed_identity_sha256_before_lock")
+                and acl.get("seed_identity_status") == "ok"),
             ("owner-reacl-bool", _bool(acl.get("owner_reacl_succeeded"))),
             ("sddl-stages-deny", all(
                 isinstance(acl.get(k), str) and "(D;" in acl[k]
@@ -846,6 +849,7 @@ def _good():
                     "seed_identity_sha256_before_lock": "f" * 64,
                     "seed_identity_sha256_after_delete_attempt":
                         "f" * 64,
+                    "seed_identity_status": "ok",
                     "owner_reacl_succeeded": True,
                     "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
                     "journal_sddl_initial":
@@ -1061,6 +1065,9 @@ def main(argv):
         mut("seed-identity-mismatch",
             lambda d: d["acl"].update(
                 seed_identity_sha256_after_delete_attempt="0" * 64))
+        mut("seed-identity-status-failed",
+            lambda d: d["acl"].update(
+                seed_identity_status="failed-after-delete"))
         mut("seed-identity-missing",
             lambda d: d["acl"].pop(
                 "seed_identity_sha256_before_lock"))
