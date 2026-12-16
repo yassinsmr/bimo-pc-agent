@@ -201,9 +201,11 @@ Start-Sleep -Milliseconds 500
 # a delete refusal could be harness/sharing, not the ACL.
 # Council 328: isolate the ACL variable - control dir mirrors the
 # journal grant (R) with the same write bits ALLOWED instead of
-# denied, same parent/volume, identical seed content.
+# denied plus DE (delete) allowed - the journal seed has no DE
+# grant at all (CI T1-T5 #133: control-delete failed without it).
+# Same parent/volume, identical seed content.
 & icacls $control /inheritance:r `
-  /grant "${env:USERNAME}:(OI)(CI)(R,WD,AD,WEA,WA)" | Out-Null
+  /grant "${env:USERNAME}:(OI)(CI)(R,WD,AD,WEA,WA,DE)" | Out-Null
 Set-Content -Path (Join-Path $control 'control-seed.txt') -Value 'seed' -Encoding ascii
 $ctlDelErr = Join-Path $work 'control-delete.err'
 $ctlDelArg = "/trustlevel:0x20000 `"cmd /c del \`"$control\control-seed.txt\`" 2> \`"$ctlDelErr\`"`""
