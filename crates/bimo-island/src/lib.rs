@@ -789,3 +789,62 @@ mod windows_impl {
         }
     }
 }
+
+#[cfg(test)]
+mod bus_replay_tests {
+    use super::*;
+    use bimo_core::EyeProducer;
+
+    /// Golden bus replay (council 277 survivor): one fixed event
+    /// sequence through the production producer + gate must yield
+    /// the exact golden trace, deterministically, twice. Replaying
+    /// the same summaries is refused by name; a corrupt (0) epoch
+    /// and a stale epoch are refused by name and counted. This
+    /// proves replay determinism of the contract, not device truth.
+    #[test]
+    fn bus_replay_golden_trace_and_corrupt_epoch() {
+        let events = [
+            Event::App { name: "code".into(), opened: true },
+            Event::FileChanged { path: "a.txt".into() },
+            Event::ScanResult { path: "a.txt".into(), clean: false },
+            Event::AgentWork { started: true, summary: "scan".into() },
+            Event::Alert { text: "dirty".into() },
+            Event::ScanResult { path: "a.txt".into(), clean: true },
+            Event::AgentWork { started: false, summary: "done".into() },
+            Event::LinkHeartbeat,
+            Event::Shutdown,
+        ];
+        let golden: Vec<(&str, u64, u64)> = vec![
+            ("app.open", 1, 0), ("file.changed", 2, 0),
+            ("guard.scan_dirty", 3, 1), ("agent.work_started", 4, 1),
+            ("eye.warning", 5, 2), ("guard.scan_clean", 6, 2),
+            ("agent.work_done", 7, 2), ("link.heartbeat", 8, 2),
+            ("agent.stop", 9, 2),
+        ];
+        for _ in 0..2 {
+            let mut producer = EyeProducer::new(3);
+            let mut gate = SummaryGate::new();
+            let mut summaries = Vec::new();
+            for (i, ev) in events.iter().enumerate() {
+                let s = producer.observe(ev, 1_000 + i as u64);
+                assert_eq!((s.last_event_type.as_str(), s.seq, s.warnings), golden[i]);
+                assert!(gate.accept(&s, 1_000 + i as u64).is_ok());
+                summaries.push(s);
+            }
+            // Full replay of the same boot: every summary refused.
+            for s in &summaries {
+                assert_eq!(gate.accept(s, 1_100).unwrap_err(), "eye_summary_replayed");
+            }
+            assert_eq!(gate.refusal_counters().replayed, 9);
+            // Corrupt epoch 0 and stale epoch refused by name.
+            let mut bad = summaries[8].clone();
+            bad.boot_epoch = 0; bad.seq = 99;
+            assert_eq!(gate.accept(&bad, 1_100).unwrap_err(), "eye_summary_epoch_unknown");
+            bad.boot_epoch = 2;
+            assert_eq!(gate.accept(&bad, 1_100).unwrap_err(), "eye_summary_stale_epoch");
+            // New boot (greater epoch) resets seq baseline.
+            bad.boot_epoch = 4; bad.seq = 1;
+            assert!(gate.accept(&bad, 1_100).is_ok());
+        }
+    }
+}

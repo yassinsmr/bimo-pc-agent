@@ -19,6 +19,7 @@ on:
       - "scripts/check-checker-mutant-fuzz.py"
       - "scripts/check-rule-mutant-ledger.py"
       - "scripts/check-feature-receipt.py"
+      - "scripts/ci-head-classifier.py"
       - "crates/**"
       - "apps/**"
       - "tools/**"
@@ -88,6 +89,8 @@ jobs:
           cargo test -p bimo-core replay_yassin_archetypes_over_sleep_and_off_gaps 2>&1 | tee -a executed.log
           cargo test -p bimo-core golden_edge_table_and_crash_point_restart 2>&1 | tee -a executed.log
           cargo test -p bimo-core shadow_journal_bounded_rotation_faults_and_daily_summary 2>&1 | tee -a executed.log
+          cargo test -p bimo-island bus_replay_golden_trace_and_corrupt_epoch 2>&1 | tee -a executed.log
+          python3 scripts/ci-head-classifier.py --selftest
       - name: Proven evidence actually executed (Council 245 survivor 10)
         run: python3 scripts/check-safety-invariants.py --executed executed.log --expect-sha "$GITHUB_SHA"
       - name: Breaking mutant per proven link (Council 247 survivor O2)
