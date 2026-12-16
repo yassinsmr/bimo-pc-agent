@@ -26,8 +26,6 @@
 //!   [`AttentionReceipt::visibility`] grows with age, the decision
 //!   kind never does.
 
-use std::collections::HashSet;
-
 /// What to do when occurrences were missed while the machine slept
 /// or the agent was down. Conservative by construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,7 +109,12 @@ pub struct Occurrence {
 /// with the gate deleted.
 #[derive(Debug, Default)]
 pub struct Scheduler {
-    seen: HashSet<OccurrenceId>,
+    /// Per-task settled count (watermark, council 292): how many
+    /// occurrences of the task are settled (emitted/folded/asked/
+    /// skip-reported). Bounded O(tasks), exact unseen arithmetic;
+    /// replaces the ever-growing seen-set that misclassified
+    /// faithful recurring polls as misfires.
+    settled: std::collections::HashMap<String, u64>,
 }
 
 impl Scheduler {
@@ -121,121 +124,93 @@ impl Scheduler {
     pub const MAX_PER_POLL: usize = 4;
 
     pub fn new() -> Self {
-        Scheduler { seen: HashSet::new() }
+        Scheduler { settled: std::collections::HashMap::new() }
     }
 
-    /// Restore persisted seen-identities after a restart so an
+    /// Restore persisted settled watermarks after a restart so an
     /// occurrence already receipted is never re-emitted.
-    pub fn restore_seen(&mut self, ids: impl IntoIterator<Item = OccurrenceId>) {
-        self.seen.extend(ids);
+    pub fn restore_settled(&mut self, settled: impl IntoIterator<Item = (String, u64)>) {
+        self.settled.extend(settled);
     }
 
-    pub fn seen_snapshot(&self) -> Vec<OccurrenceId> {
-        self.seen.iter().cloned().collect()
+    pub fn settled_snapshot(&self) -> Vec<(String, u64)> {
+        self.settled.iter().map(|(k, v)| (k.clone(), *v)).collect()
     }
+
+    /// Grace window for a one-shot task polled late (council
+    /// 292): inside it the occurrence is on time, not a misfire.
+    pub const ONE_SHOT_GRACE_SECS: u64 = 900;
 
     /// Occurrences due at `now_secs` for one task, misfire policy
-    /// applied, duplicates suppressed. Pure bookkeeping: emitting
-    /// an occurrence grants nothing.
+    /// applied, duplicates suppressed by the settled watermark.
+    /// Pure bookkeeping: emitting an occurrence grants nothing.
+    /// Exact arithmetic: unseen = total_due - settled, so faithful
+    /// recurring polls stay on time forever and folded counts only
+    /// genuinely unseen missed occurrences.
     pub fn poll(&mut self, task: &TaskRecord, now_secs: u64) -> PollOutcome {
         let mut out = PollOutcome::default();
         if now_secs < task.first_due_secs {
             return out;
-        }
-        // All scheduled times <= now.
-        let mut times: Vec<u64> = Vec::new();
-        let mut t = task.first_due_secs;
-        loop {
-            times.push(t);
-            if task.interval_secs == 0 {
-                break;
-            }
-            match t.checked_add(task.interval_secs) {
-                Some(next) if next <= now_secs => t = next,
-                _ => break,
-            }
-            // Backlog scan is bounded too: beyond the cap we only
-            // need the count, computed arithmetically below.
-            if times.len() > Self::MAX_PER_POLL + 1 {
-                break;
-            }
         }
         let total_due: u64 = if task.interval_secs == 0 {
             1
         } else {
             1 + (now_secs - task.first_due_secs) / task.interval_secs
         };
-        let fresh: Vec<u64> = times
-            .into_iter()
-            .filter(|&s| {
-                !self.seen.contains(&OccurrenceId {
-                    task_id: task.id.clone(),
-                    scheduled_for_secs: s,
-                })
-            })
-            .collect();
-        // The newest scheduled time is "on time" if it is within
-        // one interval (or the task is one-shot); older ones are
-        // misfires. A one-shot long past due is a misfire too.
+        let settled = self.settled.get(&task.id).copied().unwrap_or(0);
+        if total_due <= settled {
+            return out; // everything due already settled
+        }
+        let unseen = total_due - settled;
         let latest = if task.interval_secs == 0 {
             task.first_due_secs
         } else {
             task.first_due_secs + (total_due - 1) * task.interval_secs
         };
-        // Latest already handled (emitted, folded, asked or
-        // skip-reported): the whole backlog up to it is settled,
-        // never re-emitted or re-reported.
-        if self.seen.contains(&OccurrenceId {
-            task_id: task.id.clone(),
-            scheduled_for_secs: latest,
-        }) {
-            return out;
-        }
-        if fresh.is_empty() && total_due <= (Self::MAX_PER_POLL as u64 + 1) {
-            return out; // everything due was already emitted
-        }
-        let on_time = now_secs.saturating_sub(latest) < task.interval_secs.max(1)
-            && total_due == fresh.len() as u64;
+        let grace = if task.interval_secs == 0 {
+            Self::ONE_SHOT_GRACE_SECS
+        } else {
+            task.interval_secs
+        };
+        let on_time = unseen == 1 && now_secs.saturating_sub(latest) < grace;
+        // Settle the watermark in every path: each occurrence is
+        // accounted exactly once (emitted, folded, asked, skipped).
+        self.settled.insert(task.id.clone(), total_due);
         if on_time {
-            for s in fresh.into_iter().take(Self::MAX_PER_POLL) {
-                out.occurrences.push(self.emit(task, s, 1, false));
-            }
+            out.occurrences.push(Self::occurrence(task, latest, 1, false));
             return out;
         }
-        // Misfire path: conservative, capped, always reported.
-        let missed = total_due.max(fresh.len() as u64);
+        // Misfire path: conservative, folded to one, always reported.
         match task.misfire {
             MisfirePolicy::Coalesce => {
-                out.occurrences.push(self.emit(task, latest, missed, true));
+                out.occurrences.push(Self::occurrence(task, latest, unseen, true));
             }
             MisfirePolicy::SkipAndReport => {
-                out.skipped_reported = missed;
-                // Mark the latest seen so the same backlog is not
-                // re-reported every poll; the report is the receipt.
-                self.seen.insert(OccurrenceId {
-                    task_id: task.id.clone(),
-                    scheduled_for_secs: latest,
-                });
+                out.skipped = Some(Self::occurrence(task, latest, unseen, true));
             }
             MisfirePolicy::Ask => {
-                out.ask = Some(self.emit(task, latest, missed, true));
+                out.ask = Some(Self::occurrence(task, latest, unseen, true));
             }
         }
         out
     }
 
-    fn emit(&mut self, task: &TaskRecord, at: u64, folded: u64, was_misfire: bool) -> Occurrence {
-        let id = OccurrenceId { task_id: task.id.clone(), scheduled_for_secs: at };
-        self.seen.insert(id.clone());
-        Occurrence { id, folded, was_misfire, wake_opt_in: task.wake_opt_in }
+    fn occurrence(task: &TaskRecord, at: u64, folded: u64, was_misfire: bool) -> Occurrence {
+        Occurrence {
+            id: OccurrenceId { task_id: task.id.clone(), scheduled_for_secs: at },
+            folded,
+            was_misfire,
+            wake_opt_in: task.wake_opt_in,
+        }
     }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PollOutcome {
     pub occurrences: Vec<Occurrence>,
-    /// Misfires dropped under SkipAndReport — reported, never silent.
-    pub skipped_reported: u64,
+    /// Misfires dropped under SkipAndReport, with their real
+    /// identity — reported, never silent, never fabricated.
+    pub skipped: Option<Occurrence>,
     /// Misfire under Ask policy: one receipt, Yassin decides.
     pub ask: Option<Occurrence>,
 }
@@ -252,6 +227,9 @@ pub enum ShadowDecision {
     WouldSurface,
     /// Misfire ask: would ask Yassin what to do (shadow: logged).
     WouldAsk,
+    /// Misfire dropped under SkipAndReport — truthful kind,
+    /// never mislabelled as low worth (council 292).
+    SkippedMisfire,
 }
 
 /// Attention-debt receipt (council survivor): every shadow
@@ -295,9 +273,14 @@ impl InitiativeGate {
             .get(&task.id)
             .map(|&last| now_secs.saturating_sub(last) < task.cooldown_secs)
             .unwrap_or(false);
-        let decision = if in_cooldown {
+        // Ask is never consumed by cooldown (council 292): a
+        // misfire question must reach Yassin or expire named,
+        // never silently drop.
+        let decision = if ask {
+            ShadowDecision::WouldAsk
+        } else if in_cooldown {
             ShadowDecision::SuppressedCooldown
-        } else if ask {
+        } else if false {
             ShadowDecision::WouldAsk
         } else if task.worth < self.worth_floor {
             ShadowDecision::SuppressedLowWorth
@@ -319,9 +302,9 @@ impl InitiativeGate {
             occurrence: occ.id.clone(),
             decision,
             tier: task.tier,
-            worth: task.worth,
+            worth: task.worth.min(100),
             age_secs,
-            visibility: aged,
+            visibility: if matches!(decision, ShadowDecision::WouldSurface | ShadowDecision::WouldAsk) { aged } else { 0 },
             folded: occ.folded,
         }
     }
@@ -336,18 +319,23 @@ pub struct ShadowCore {
     pub scheduler: Scheduler,
     pub gate: InitiativeGate,
     pub receipts: Vec<AttentionReceipt>,
+    acked: std::collections::HashSet<OccurrenceId>,
 }
 
 impl ShadowCore {
     pub fn new(worth_floor: u8) -> Self {
-        ShadowCore { scheduler: Scheduler::new(), gate: InitiativeGate::new(worth_floor), receipts: Vec::new() }
+        ShadowCore { scheduler: Scheduler::new(), gate: InitiativeGate::new(worth_floor), receipts: Vec::new(), acked: std::collections::HashSet::new() }
     }
 
     /// One shadow tick over approved task records. Returns the
     /// receipts minted this tick (also kept for demand measurement).
     pub fn tick(&mut self, tasks: &[TaskRecord], now_secs: u64) -> Vec<AttentionReceipt> {
         let mut minted = Vec::new();
+        let mut ids_this_tick = std::collections::HashSet::new();
         for task in tasks {
+            if !ids_this_tick.insert(task.id.clone()) {
+                continue; // duplicate id in one tick: never double-count
+            }
             let outcome = self.scheduler.poll(task, now_secs);
             for occ in &outcome.occurrences {
                 minted.push(self.gate.judge(task, occ, false, now_secs));
@@ -355,20 +343,17 @@ impl ShadowCore {
             if let Some(occ) = &outcome.ask {
                 minted.push(self.gate.judge(task, occ, true, now_secs));
             }
-            if outcome.skipped_reported > 0 {
-                // Skipped misfires still leave a debt receipt:
-                // silent dropping is forbidden.
+            if let Some(occ) = &outcome.skipped {
+                // Skipped misfires leave a truthful receipt: real
+                // identity, real age, own decision kind (292).
                 minted.push(AttentionReceipt {
-                    occurrence: OccurrenceId {
-                        task_id: task.id.clone(),
-                        scheduled_for_secs: now_secs,
-                    },
-                    decision: ShadowDecision::SuppressedLowWorth,
+                    occurrence: occ.id.clone(),
+                    decision: ShadowDecision::SkippedMisfire,
                     tier: task.tier,
-                    worth: task.worth,
-                    age_secs: 0,
+                    worth: task.worth.min(100),
+                    age_secs: now_secs.saturating_sub(occ.id.scheduled_for_secs),
                     visibility: 0,
-                    folded: outcome.skipped_reported,
+                    folded: occ.folded,
                 });
             }
         }
@@ -381,8 +366,17 @@ impl ShadowCore {
     pub fn attention_debt(&self) -> usize {
         self.receipts
             .iter()
-            .filter(|r| matches!(r.decision, ShadowDecision::WouldSurface | ShadowDecision::WouldAsk))
+            .filter(|r| {
+                matches!(r.decision, ShadowDecision::WouldSurface | ShadowDecision::WouldAsk)
+                    && !self.acked.contains(&r.occurrence)
+            })
             .count()
+    }
+
+    /// Acknowledge a receipt (shadow lifecycle, council 292):
+    /// debt can fall as well as rise.
+    pub fn acknowledge(&mut self, occurrence: &OccurrenceId) {
+        self.acked.insert(occurrence.clone());
     }
 }
 
@@ -408,7 +402,7 @@ mod tests {
         assert!(s.poll(&t, 1_000).occurrences.is_empty());
         // Restart with restored seen-set: still no duplicate.
         let mut s2 = Scheduler::new();
-        s2.restore_seen(s.seen_snapshot());
+        s2.restore_settled(s.settled_snapshot());
         assert!(s2.poll(&t, 1_000).occurrences.is_empty());
     }
 
@@ -447,8 +441,8 @@ mod tests {
         let mut s = Scheduler::new();
         let out = s.poll(&t, now);
         assert!(out.occurrences.is_empty());
-        assert!(out.skipped_reported >= 100); // reported, never silent
-        assert_eq!(s.poll(&t, now).skipped_reported, 0); // not re-reported
+        assert!(out.skipped.as_ref().map(|o| o.folded).unwrap_or(0) >= 100); // reported, never silent
+        assert!(s.poll(&t, now).skipped.is_none()); // not re-reported
 
         t.misfire = MisfirePolicy::Ask;
         let out = Scheduler::new().poll(&t, now);
@@ -486,5 +480,43 @@ mod tests {
         assert_eq!(old.visibility, 1); // more visible…
         assert_eq!(young.decision, old.decision); // …same authority
         assert_eq!(old.tier, Tier::Quiet); // tier never raised by age
+    }
+
+    #[test]
+    fn faithful_recurring_polls_never_become_misfires() {
+        // Council 292 counterexample: hourly task polled on time
+        // 100 times must emit 100 on-time occurrences, folded=1.
+        let mut s = Scheduler::new();
+        let t = hourly(); // default SkipAndReport
+        for k in 0..100u64 {
+            let out = s.poll(&t, 1_000 + k * 3_600);
+            assert_eq!(out.occurrences.len(), 1, "poll {k}");
+            assert_eq!(out.occurrences[0].folded, 1);
+            assert!(!out.occurrences[0].was_misfire);
+            assert!(out.skipped.is_none());
+        }
+        // Then sleep 10 hours: exactly 10 unseen folded/reported.
+        let out = s.poll(&t, 1_000 + 109 * 3_600);
+        assert_eq!(out.skipped.map(|o| o.folded), Some(10));
+    }
+
+    #[test]
+    fn one_shot_grace_and_ask_never_cooldown_consumed() {
+        let t = TaskRecord::new("once", 5_000);
+        let out = Scheduler::new().poll(&t, 5_600); // 10 min late, in grace
+        assert_eq!(out.occurrences.len(), 1);
+        assert!(!out.occurrences[0].was_misfire);
+        // Ask inside cooldown still asks.
+        let mut g = InitiativeGate::new(0);
+        let mut t2 = TaskRecord::new("asky", 0);
+        t2.cooldown_secs = 10_000;
+        let occ = Occurrence {
+            id: OccurrenceId { task_id: "asky".into(), scheduled_for_secs: 0 },
+            folded: 3,
+            was_misfire: true,
+            wake_opt_in: false,
+        };
+        assert_eq!(g.judge(&t2, &occ, false, 10).decision, ShadowDecision::WouldSurface);
+        assert_eq!(g.judge(&t2, &occ, true, 20).decision, ShadowDecision::WouldAsk);
     }
 }
