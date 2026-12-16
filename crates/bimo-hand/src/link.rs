@@ -27,6 +27,40 @@ pub const MAX_TTL_SECS: u64 = 24 * 3600;
 /// Serialized envelope size cap (council 262): unbounded args or
 /// revert_plan must never poison the queue file.
 pub const MAX_ENVELOPE_BYTES: usize = 64 * 1024;
+/// Per-field caps inside the envelope cap (council 271 survivor):
+/// no single field may consume the whole budget, so a bloated
+/// `args` cannot starve `revert_plan` (or vice versa) and scalar
+/// fields refuse by name instead of hiding inside the total.
+/// Invariant (unit-tested): every cap <= half the envelope cap and
+/// the caps sum to less than the envelope cap.
+pub const MAX_ID_BYTES: usize = 128;
+pub const MAX_KIND_BYTES: usize = 64;
+pub const MAX_CLASS_BYTES: usize = 32;
+pub const MAX_DEDUP_KEY_BYTES: usize = 256;
+pub const MAX_ARGS_BYTES: usize = 32 * 1024;
+pub const MAX_REVERT_PLAN_BYTES: usize = 16 * 1024;
+
+fn value_bytes(v: &Value) -> usize {
+    serde_json::to_string(v).map(|s| s.len()).unwrap_or(usize::MAX)
+}
+
+/// First per-field cap violation, named; `None` when every field
+/// fits its own budget.
+fn oversized_field(env: &LinkEnvelope) -> Option<&'static str> {
+    if env.kind.len() > MAX_KIND_BYTES {
+        Some("kind_too_large")
+    } else if env.class.len() > MAX_CLASS_BYTES {
+        Some("class_too_large")
+    } else if env.dedup_key.len() > MAX_DEDUP_KEY_BYTES {
+        Some("dedup_key_too_large")
+    } else if value_bytes(&env.args) > MAX_ARGS_BYTES {
+        Some("args_too_large")
+    } else if value_bytes(&env.revert_plan) > MAX_REVERT_PLAN_BYTES {
+        Some("revert_plan_too_large")
+    } else {
+        None
+    }
+}
 
 /// Only envelope schema this intake understands (council 263 M6).
 /// Any other version refuses by name; a future schema must bump
@@ -119,8 +153,14 @@ pub fn intake_envelope(
     if env.schema_version != ENVELOPE_SCHEMA_VERSION {
         return Ok(refused("unknown_schema_version", Some("secure-link")));
     }
-    if env.id.is_empty() || env.id.len() > 128 {
+    if env.id.is_empty() || env.id.len() > MAX_ID_BYTES {
         return Ok(refused("bad_id", Some("secure-link")));
+    }
+    // Per-field caps before any content validation: an oversized
+    // field refuses by its own name even when the total envelope
+    // fits, and before dedup recomputation hashes a bloated args.
+    if let Some(reason) = oversized_field(env) {
+        return Ok(refused(reason, Some("secure-link")));
     }
     let class = match classify_kind(&env.kind) {
         Some(c) => c,
@@ -533,6 +573,66 @@ mod tests {
             IntakeOutcome::Refused { ref reason, .. } if reason == "envelope_too_large"
         ));
         // Only the golden valid envelope ever queued.
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn link_per_field_caps_no_field_consumes_budget() {
+        // Council 271 survivor: each field capped inside the total.
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("fieldcaps");
+        let now = utc_now_secs();
+        // Invariant: no cap over half the envelope; caps sum below it.
+        let caps = [
+            MAX_ID_BYTES,
+            MAX_KIND_BYTES,
+            MAX_CLASS_BYTES,
+            MAX_DEDUP_KEY_BYTES,
+            MAX_ARGS_BYTES,
+            MAX_REVERT_PLAN_BYTES,
+        ];
+        assert!(caps.iter().all(|c| *c <= MAX_ENVELOPE_BYTES / 2));
+        assert!(caps.iter().sum::<usize>() < MAX_ENVELOPE_BYTES);
+        // Each oversized field refuses by name while the total
+        // envelope still fits the 64 KiB cap; nothing queues.
+        let mut cases: Vec<(LinkEnvelope, &str)> = Vec::new();
+        let mut e = envelope("download", json!({}), now);
+        e.kind = "k".repeat(MAX_KIND_BYTES + 1);
+        cases.push((e, "kind_too_large"));
+        let mut e = envelope("download", json!({}), now);
+        e.class = "c".repeat(MAX_CLASS_BYTES + 1);
+        cases.push((e, "class_too_large"));
+        let mut e = envelope("download", json!({}), now);
+        e.dedup_key = "d".repeat(MAX_DEDUP_KEY_BYTES + 1);
+        cases.push((e, "dedup_key_too_large"));
+        // args over its cap but well under the envelope cap.
+        let e = envelope("download", json!({"blob": "x".repeat(MAX_ARGS_BYTES)}), now);
+        cases.push((e, "args_too_large"));
+        let mut e = envelope("download", json!({}), now);
+        e.revert_plan = json!({"blob": "x".repeat(MAX_REVERT_PLAN_BYTES)});
+        cases.push((e, "revert_plan_too_large"));
+        for (env, reason) in &cases {
+            assert!(serde_json::to_string(env).unwrap().len() <= MAX_ENVELOPE_BYTES);
+            assert_eq!(
+                intake_envelope(&d, env, now, now).unwrap(),
+                IntakeOutcome::Refused {
+                    reason: reason.to_string(),
+                    named_neighbour: Some("secure-link".into()),
+                }
+            );
+        }
+        assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 0);
+        // At-cap args + at-cap revert_plan together still enqueue:
+        // the caps leave room for both, neither starves the other.
+        let blob = "x".repeat(MAX_ARGS_BYTES - 16);
+        let mut e = envelope("download", json!({"blob": blob}), now);
+        assert!(value_bytes(&e.args) <= MAX_ARGS_BYTES);
+        e.revert_plan = json!({"blob": "y".repeat(MAX_REVERT_PLAN_BYTES - 16)});
+        assert!(value_bytes(&e.revert_plan) <= MAX_REVERT_PLAN_BYTES);
+        assert!(matches!(
+            intake_envelope(&d, &e, now, now).unwrap(),
+            IntakeOutcome::Enqueued { .. }
+        ));
         assert_eq!(Queue::open(&d).unwrap().read_all().unwrap().len(), 1);
     }
 }
