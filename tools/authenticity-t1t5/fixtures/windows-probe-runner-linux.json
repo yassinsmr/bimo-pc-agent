@@ -3,6 +3,7 @@
     "admin_scope": "out-of-scope-declared",
     "append_seed_refused": true,
     "claim_scope": "naive-write-refusal-only; owner-reacl-recorded",
+    "control_delete_succeeded": true,
     "delete_seed_refused": true,
     "elevated_write_refused": false,
     "journal_after_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -17,8 +18,10 @@
     "restricted_error_name": "ERROR_ACCESS_DENIED",
     "restricted_trustlevel": "0x20000",
     "restricted_write_refused": true,
-    "seed_sync_read_ok": true,
-    "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    "seed_identity_sha256_after_delete_attempt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "seed_identity_sha256_before_lock": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "seed_sync_read_ok": true
   },
   "boundary_kind": "windows-acl-pipe-probe",
   "cards_sha256": "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe",

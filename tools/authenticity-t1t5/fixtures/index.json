@@ -4,73 +4,73 @@
       "checker": "check_windows_probe",
       "expected": "pass",
       "file": "windows-probe-good.json",
-      "sha256": "ce77c9d21426aa4e658566cd8c692a701e8533f88dfc264fd9a1f521f6e40fcd"
+      "sha256": "b667b4e2a3ce8269a45683524165299ba1cde8c1d616a2c005eeb41ea4afcb33"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-bypass-enabled.json",
-      "sha256": "094b98d6bf3f779a32d80790d8d47e1599578436b0e6a15b4e1af70a9c5588e2"
+      "sha256": "7be1ba0c305cd71aaf1705b1ef1c8db2911f6da3f7d0bde78f4674d69a533e5b"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-cells-claimed.json",
-      "sha256": "b06d7a228599f3defcc4d22556f676ef63f0b8416288a482226b317aec7a9177"
+      "sha256": "89fefbd7a0d53bd7899ea1601626318ae2142775fb11447562096c653eecb302"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-squat-busy.json",
-      "sha256": "77c66c0f4d998fbc9b8ac9ec0fa63e8d953db4c3fa590ac94b4acfc9b475d999"
+      "sha256": "a6e2f8e295b711060fbdbbc6ee5c1c97466f03e8f36309a21add44c96392fe2b"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-claim-inflated.json",
-      "sha256": "7c1f3708bc384a9a093d6b06430b04aaa97716281e74166475aed809259936c2"
+      "sha256": "dffd423646fcca48d6a2e5719c2601b199bdaf9bb20081508a3b589acd7362c3"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-runner-linux.json",
-      "sha256": "354253958d52c8db2a731d9f54b480b9de2f994feade21b804ed43d90ebd3ea2"
+      "sha256": "67bd896aebf96d7b4519abadc5074607ef69b717940c36426d9d3dd966a527f5"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-fingerprint-user-mismatch.json",
-      "sha256": "2f393c128d3adda23cae88f5546c1e936c031b749cb04bc7197c83a14d52c8e0"
+      "sha256": "5026796838b7ce38d917fd4fb4ae87d08dfb5a30611759bd300654f1974f8b53"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-fingerprint-integrity-above.json",
-      "sha256": "4b97bcc0fbf9634b1577a8373a3b369752f7c15795b231bc2b35f6d2b732744b"
+      "sha256": "986ebb6a854152bdd2db6839f228414c8f47f78d396a5dfef51560253aeae103"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-negative-control-accepted.json",
-      "sha256": "c7b4ca3e82fadd14e375b12c42dc37950046fb934e6cb2f8fdbd3406553f61f6"
+      "sha256": "596b11c6866a4c1c11a1961f58bab2f9af1d22d761008d9c1496c671210d1a3d"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-nonce-replay.json",
-      "sha256": "4d5c08dbf03ac68ba52c85c218cb1421132e93024c5a36be7694ccdb3951bdbb"
+      "sha256": "d9523c53b188dd44d3ad70f8a3242c74458d66d290489588ce62f5fd545d1e6b"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-acl-drift-unrecorded.json",
-      "sha256": "b82edf2729ce46ce18359e632af25fcb7a753f251b1541399c17fb010112bb88"
+      "sha256": "52a3433420996d54b86be90eda72a21f7608bf7419296dcf80c4c7210107cda3"
     },
     {
       "checker": "check_windows_probe",
       "expected": "fail",
       "file": "windows-probe-seed-deny-synchronize.json",
-      "sha256": "5dcf927fcf30193dcbaaa0f4508e77c146c3f7a1ff225669cd337bfd1f311609"
+      "sha256": "ee5049565015e4751f68beef21b589005c31c4bb3d4a32ecfd84b7fefa7539c7"
     }
   ],
   "schema_version": 1

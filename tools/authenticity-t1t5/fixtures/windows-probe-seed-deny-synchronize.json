@@ -7,6 +7,7 @@
     "append_seed_refused": true,
     "claim_scope": "naive-write-refusal-only; owner-reacl-and-bound-tamper-recorded; same-user-attacker-recorded-claim-downgraded-to-bound-child-only",
     "cleanup_performed": true,
+    "control_delete_succeeded": true,
     "delete_seed_refused": true,
     "deny_phases": {
       "after_bound": "deny-present",
@@ -42,13 +43,15 @@
       "pre_reacl_rename_succeeded": false,
       "reacl_succeeded": true
     },
+    "seed_identity_sha256_after_delete_attempt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "seed_identity_sha256_before_lock": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "seed_length_unchanged_during_tamper": true,
     "seed_restored_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "seed_same_length_tamper_detected": true,
     "seed_sddl_final": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
+    "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "seed_sha256_before_lock": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-    "seed_sync_read_ok": true,
-    "seed_sha256_after_delete_attempt": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    "seed_sync_read_ok": true
   },
   "boundary_kind": "windows-acl-pipe-probe",
   "cards_sha256": "7a1385f72dfb427b867965f2bca5cd6b8291d27a653b232555c5c35f4e382cbe",

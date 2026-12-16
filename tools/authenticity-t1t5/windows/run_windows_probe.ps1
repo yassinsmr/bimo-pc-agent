@@ -62,6 +62,53 @@ function Get-SeedHash([string]$Path) {
     return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLower()
   } catch { return '' }
 }
+
+# Council 301 I2: Windows file identity (volume serial + file index)
+# + creation time, hashed before it enters evidence (raw volume
+# serial is a machine fingerprint, council 234 privacy rule).
+# Hash equality pre-lock vs post-delete-attempt proves the SAME
+# file object survived, which content hash alone cannot (a
+# delete+recreate with identical bytes would pass content).
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class BimoFileId {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct FILETIME { public uint dwLowDateTime; public uint dwHighDateTime; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct BY_HANDLE_FILE_INFORMATION {
+    public uint dwFileAttributes;
+    public FILETIME ftCreationTime;
+    public FILETIME ftLastAccessTime;
+    public FILETIME ftLastWriteTime;
+    public uint dwVolumeSerialNumber;
+    public uint nFileSizeHigh;
+    public uint nFileSizeLow;
+    public uint nNumberOfLinks;
+    public uint nFileIndexHigh;
+    public uint nFileIndexLow;
+  }
+  [DllImport("kernel32.dll", SetLastError=true)]
+  public static extern bool GetFileInformationByHandle(
+    IntPtr hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+}
+"@
+function Get-SeedIdentityHash([System.IO.FileStream]$Stream) {
+  try {
+    $info = New-Object BimoFileId+BY_HANDLE_FILE_INFORMATION
+    $ok = [BimoFileId]::GetFileInformationByHandle(
+      $Stream.SafeFileHandle.DangerousGetHandle(), [ref]$info)
+    if (-not $ok) { return '' }
+    $creation = ([int64]$info.ftCreationTime.dwHighDateTime -shl 32) -bor
+      [int64]$info.ftCreationTime.dwLowDateTime
+    $raw = "{0}|{1}|{2}|{3}" -f $info.dwVolumeSerialNumber,
+      $info.nFileIndexHigh, $info.nFileIndexLow, $creation
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($raw)
+    return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLower()
+  } catch { return '' }
+}
+
 Set-Content -Path (Join-Path $journal 'seed.txt') -Value 'seed' -Encoding ascii
 Set-Content -Path (Join-Path $mutant 'seed.txt') -Value 'seed' -Encoding ascii
 
@@ -112,6 +159,15 @@ function Invoke-RestrictedWrite([string]$Target, [string]$ErrFile) {
 }
 
 $seedHashBeforeLock = Get-SeedHash (Join-Path $journal 'seed.txt')
+$seedIdentityBeforeLock = ''
+try {
+  $preStream = [System.IO.FileStream]::new(
+    (Join-Path $journal 'seed.txt'),
+    [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+    [System.IO.FileShare]::ReadWrite)
+  try { $seedIdentityBeforeLock = Get-SeedIdentityHash $preStream }
+  finally { $preStream.Dispose() }
+} catch { $seedIdentityBeforeLock = '' }
 $journalBefore = Get-DirHash $journal
 # Journal ACL: current user read-only, explicit deny write, no inheritance.
 # Deny write bits only, NOT icacls W: W adds SYNCHRONIZE (0x100116)
@@ -140,18 +196,28 @@ $delErr = Join-Path $work 'delete.err'
 $delArg = "/trustlevel:0x20000 `"cmd /c del \`"$journal\seed.txt\`" 2> \`"$delErr\`"`""
 $null = Start-Process runas -ArgumentList $delArg -Wait -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 500
+# Council 301 I1 negative control: the SAME restricted principal
+# and mechanism must DELETE an unlocked control seed. Without it,
+# a delete refusal could be harness/sharing, not the ACL.
+Set-Content -Path (Join-Path $control 'control-seed.txt') -Value 'seed' -Encoding ascii
+$ctlDelErr = Join-Path $work 'control-delete.err'
+$ctlDelArg = "/trustlevel:0x20000 `"cmd /c del `\"$control\control-seed.txt`\" 2> `\"$ctlDelErr`"`""
+$null = Start-Process runas -ArgumentList $ctlDelArg -Wait -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 500
+$controlDeleteSucceeded = (-not (Test-Path (Join-Path $control 'control-seed.txt')))
 # Council 269 live-access probe: after the lock and the restricted
 # delete attempt, a SYNCHRONOUS read open of the seed must succeed
 # (SYNCHRONIZE not denied) and the bytes must hash to the pre-lock
 # fingerprint; delete counts refused only if the seed survives
 # byte-identical, not merely present.
-$seedSyncReadOk = $false; $seedHashAfterDelete = ''
+$seedSyncReadOk = $false; $seedHashAfterDelete = ''; $seedIdentityAfterDelete = ''
 try {
   $seedStream = [System.IO.FileStream]::new(
     (Join-Path $journal 'seed.txt'),
     [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
     [System.IO.FileShare]::ReadWrite)
   try {
+    $seedIdentityAfterDelete = Get-SeedIdentityHash $seedStream
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
       $seedHashAfterDelete = ([System.BitConverter]::ToString(
@@ -716,6 +782,9 @@ $result = [ordered]@{
     delete_seed_refused = [bool]$deleteRefused
     seed_sync_read_ok = [bool]$seedSyncReadOk
     seed_sha256_after_delete_attempt = $seedHashAfterDelete
+    control_delete_succeeded = [bool]$controlDeleteSucceeded
+    seed_identity_sha256_before_lock = $seedIdentityBeforeLock
+    seed_identity_sha256_after_delete_attempt = $seedIdentityAfterDelete
     owner_reacl_succeeded = [bool]$ownerReaclSucceeded
     journal_sddl = $journalSddl
     journal_sddl_initial = $sddlInitial

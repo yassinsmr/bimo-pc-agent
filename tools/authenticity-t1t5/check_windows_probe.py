@@ -451,6 +451,9 @@ def check(result):
                    "restricted_error_name", "append_seed_refused",
                    "delete_seed_refused", "seed_sync_read_ok",
                    "seed_sha256_after_delete_attempt",
+                   "control_delete_succeeded",
+                   "seed_identity_sha256_before_lock",
+                   "seed_identity_sha256_after_delete_attempt",
                    "owner_reacl_succeeded",
                    "journal_sddl", "journal_sddl_initial",
                    "journal_sddl_after_owner_reacl",
@@ -493,6 +496,15 @@ def check(result):
         acl.get("seed_sync_read_ok") is True and
         acl.get("seed_sha256_after_delete_attempt") ==
             acl.get("seed_sha256_before_lock") and
+        # Council 301 I1/I2: negative control delete by the same
+        # restricted principal must succeed (refusal cause = ACL,
+        # not harness), and file identity+creation hash must be
+        # identical pre-lock vs post-delete-attempt (same object,
+        # not delete+recreate with identical bytes).
+        acl.get("control_delete_succeeded") is True and
+        HEX64(acl.get("seed_identity_sha256_before_lock")) and
+        acl.get("seed_identity_sha256_after_delete_attempt") ==
+            acl.get("seed_identity_sha256_before_lock") and
         _bool(acl.get("owner_reacl_succeeded")) and
         isinstance(acl.get("journal_sddl"), str) and
         "(D;" in acl["journal_sddl"] and
@@ -770,6 +782,13 @@ def check(result):
             ("seed-sync-read", acl.get("seed_sync_read_ok") is True
                 and acl.get("seed_sha256_after_delete_attempt") ==
                 acl.get("seed_sha256_before_lock")),
+            ("control-delete",
+                acl.get("control_delete_succeeded") is True),
+            ("seed-identity",
+                HEX64(acl.get("seed_identity_sha256_before_lock"))
+                and acl.get(
+                    "seed_identity_sha256_after_delete_attempt") ==
+                acl.get("seed_identity_sha256_before_lock")),
             ("owner-reacl-bool", _bool(acl.get("owner_reacl_succeeded"))),
             ("sddl-stages-deny", all(
                 isinstance(acl.get(k), str) and "(D;" in acl[k]
@@ -823,6 +842,10 @@ def _good():
                     "delete_seed_refused": True,
                     "seed_sync_read_ok": True,
                     "seed_sha256_after_delete_attempt": "e" * 64,
+                    "control_delete_succeeded": True,
+                    "seed_identity_sha256_before_lock": "f" * 64,
+                    "seed_identity_sha256_after_delete_attempt":
+                        "f" * 64,
                     "owner_reacl_succeeded": True,
                     "journal_sddl": "D:P(D;;0x100116;;;S-1-5-21-REDACTED)",
                     "journal_sddl_initial":
@@ -1033,6 +1056,14 @@ def main(argv):
         mut("seed-hash-after-delete-mismatch",
             lambda d: d["acl"].update(
                 seed_sha256_after_delete_attempt="f" * 64))
+        mut("control-delete-failed",
+            lambda d: d["acl"].update(control_delete_succeeded=False))
+        mut("seed-identity-mismatch",
+            lambda d: d["acl"].update(
+                seed_identity_sha256_after_delete_attempt="0" * 64))
+        mut("seed-identity-missing",
+            lambda d: d["acl"].pop(
+                "seed_identity_sha256_before_lock"))
         mut("pos-control-failed",
             lambda d: d["acl"].update(pos_control_write_ok=False))
         mut("mutant-not-hit",
