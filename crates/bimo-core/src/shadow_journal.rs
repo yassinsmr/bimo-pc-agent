@@ -102,6 +102,7 @@ pub fn append_bounded(
         Err(_) => return Err("shadow_journal_active_unreadable"),
     };
     let mut rotated = false;
+    let mut tombstone = String::new();
     if active_len > 0 && active_len + batch.len() as u64 > cap {
         // Never destroy the old rotated generation before the new
         // one lands (council 298): park it as .1.bak, restore on
@@ -120,10 +121,19 @@ pub fn append_bounded(
             }
             return Err("shadow_journal_rotate_failed");
         }
-        if parked {
-            let _ = std::fs::remove_file(&bak);
-        }
         rotated = true;
+        // Eviction tombstone (council 299 survivor I3): the parked
+        // generation is about to be deleted forever, so its receipt
+        // count is folded into a cumulative tombstone line that
+        // becomes the first line of the new active generation
+        // BEFORE the parked file is removed (removal happens only
+        // after the tombstone+batch write below succeeds). The
+        // summary can then always say how much history rotation
+        // evicted, instead of the retained window silently
+        // pretending to be the whole story.
+        if parked {
+            tombstone = eviction_tombstone_line(&bak, &rotated_path, cap);
+        }
     }
     // Torn-tail isolation (council 298): a crash mid-append can
     // leave a newline-less partial line; appending onto it would
@@ -148,16 +158,94 @@ pub fn append_bounded(
         .append(true)
         .open(&active)
         .map_err(|_| "shadow_journal_append_failed")?;
-    f.write_all(prefix.as_bytes())
+    f.write_all(tombstone.as_bytes())
+        .and_then(|()| f.write_all(prefix.as_bytes()))
         .and_then(|()| f.write_all(batch.as_bytes()))
         .and_then(|()| f.sync_all())
         .map_err(|_| "shadow_journal_append_failed")?;
+    if rotated {
+        // Tombstone is durable in the new active generation; only
+        // now may the evicted generation actually be deleted.
+        let _ = std::fs::remove_file(dir.join(format!("{file}.1.bak")));
+    }
     let after = if rotated {
-        batch.len() as u64
+        tombstone.len() as u64 + batch.len() as u64
     } else {
         active_len + prefix.len() as u64 + batch.len() as u64
     };
     Ok(AppendReport { rotated, active_bytes_after: after })
+}
+
+/// Count parseable receipt lines in a bounded generation text.
+fn count_receipt_lines(text: &str) -> u64 {
+    text.lines()
+        .filter(|l| {
+            l.contains("\"initiative.receipt\"")
+                && field_u64(l, "ts").is_some()
+                && field_str(l, "task").is_some()
+                && field_u64(l, "scheduled_for").is_some()
+                && field_str(l, "decision").is_some()
+        })
+        .count() as u64
+}
+
+/// Highest cumulative evicted count already tombstoned in a text
+/// (max, never sum: the same tombstone can appear in two
+/// generations during rotation and must not double-count).
+fn tombstoned_evicted(text: &str) -> u64 {
+    text.lines()
+        .filter(|l| l.contains("\"initiative.journal_evicted\""))
+        .filter_map(|l| field_u64(l, "evicted_receipts_cumulative"))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Build the cumulative eviction tombstone for the parked
+/// generation about to be deleted. Previous cumulative is read
+/// from the surviving rotated generation (which carried the last
+/// tombstone as its first line) and from the parked one; the
+/// parked generation's own receipts are added. An unreadable or
+/// oversized parked generation is marked unknown, never guessed.
+fn eviction_tombstone_line(bak: &Path, rotated_path: &Path, cap: u64) -> String {
+    let read_bounded = |p: &Path| -> Option<String> {
+        let m = std::fs::metadata(p).ok()?;
+        if !m.is_file() || m.len() > cap {
+            return None;
+        }
+        std::fs::read_to_string(p).ok()
+    };
+    let rotated_text = read_bounded(rotated_path);
+    let prev = rotated_text
+        .as_deref()
+        .map(tombstoned_evicted)
+        .unwrap_or(0);
+    // Unknown is sticky: once any evicted generation could not be
+    // counted, the cumulative is a floor forever, and every later
+    // tombstone must keep saying so.
+    let prev_unknown = rotated_text
+        .as_deref()
+        .map(|t| t.contains("\"evicted_count_unknown\":true"))
+        .unwrap_or(false);
+    match read_bounded(bak) {
+        Some(text) => {
+            let cumulative = prev
+                .max(tombstoned_evicted(&text))
+                .saturating_add(count_receipt_lines(&text));
+            let unknown = prev_unknown || text.contains("\"evicted_count_unknown\":true");
+            if unknown {
+                format!(
+                    "{{\"event\":\"initiative.journal_evicted\",\"evicted_receipts_cumulative\":{cumulative},\"evicted_count_unknown\":true,\"shadow_only\":true}}\n"
+                )
+            } else {
+                format!(
+                    "{{\"event\":\"initiative.journal_evicted\",\"evicted_receipts_cumulative\":{cumulative},\"shadow_only\":true}}\n"
+                )
+            }
+        }
+        None => format!(
+            "{{\"event\":\"initiative.journal_evicted\",\"evicted_receipts_cumulative\":{prev},\"evicted_count_unknown\":true,\"shadow_only\":true}}\n"
+        ),
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -177,6 +265,13 @@ pub struct ShadowDaySummary {
     /// (e.g. a partial append cut by a crash). Counted, never
     /// silently dropped, never counted as receipts.
     pub corrupt_lines: u64,
+    /// Cumulative receipts rotation has evicted beyond the
+    /// retained window (council 299 I3 tombstone). The retained
+    /// window is never presented as the whole history.
+    pub evicted_receipts_cumulative: u64,
+    /// An evicted generation could not be counted (unreadable /
+    /// oversized): the cumulative is a floor, not exact.
+    pub evicted_count_unknown: bool,
 }
 
 fn field_str<'a>(line: &'a str, key: &str) -> Option<&'a str> {
@@ -213,6 +308,16 @@ pub fn summarize_day<'a>(
     let mut by_decision: HashMap<&str, u64> = HashMap::new();
     for text in texts {
         for line in text.lines() {
+            if line.contains("\"initiative.journal_evicted\"") {
+                if let Some(c) = field_u64(line, "evicted_receipts_cumulative") {
+                    s.evicted_receipts_cumulative =
+                        s.evicted_receipts_cumulative.max(c);
+                }
+                if line.contains("\"evicted_count_unknown\":true") {
+                    s.evicted_count_unknown = true;
+                }
+                continue;
+            }
             if !line.contains("\"initiative.receipt\"") {
                 continue;
             }
@@ -293,11 +398,71 @@ pub fn render_plain_arabic(s: &ShadowDaySummary, day_start: u64) -> String {
     if s.corrupt_lines > 0 {
         out += &format!(" سطور ناقصة بلا تاريخ في النافذة المحفوظة ما تحسباتش إيصالات: {}.", s.corrupt_lines);
     }
+    if s.evicted_receipts_cumulative > 0 || s.evicted_count_unknown {
+        out += &format!(
+            " إيصالات قديمة حذفها التدوير من النافذة المحفوظة (مجموع تراكمي{}): {}.",
+            if s.evicted_count_unknown { "، على الأقل" } else { "" },
+            s.evicted_receipts_cumulative
+        );
+    }
     if s.unknown_decision > 0 {
         out += &format!(" قرارات مجهولة الاسم: {}.", s.unknown_decision);
     }
     out.push('\n');
     out
+}
+
+/// Machine-readable journal health, derived at refresh time
+/// (council 299 survivor I5). Derived, never authoritative: a
+/// stale, missing, or corrupt sidecar reads as Unknown, and
+/// writing it must never block journaling or the summary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JournalHealth {
+    Fresh { generated_at: u64, receipts: u64, duplicates: u64, corrupt_lines: u64, evicted_receipts_cumulative: u64 },
+    Unknown,
+}
+
+pub fn read_journal_health(dir: &Path, now_secs: u64, max_age_secs: u64) -> JournalHealth {
+    let Ok(text) = std::fs::read_to_string(dir.join("initiative-shadow-health.json")) else {
+        return JournalHealth::Unknown;
+    };
+    if text.len() > 4096 || !text.contains("\"bimo.shadow_journal_health.v1\"") {
+        return JournalHealth::Unknown;
+    }
+    let (Some(generated_at), Some(receipts), Some(duplicates), Some(corrupt), Some(evicted)) = (
+        field_u64(&text, "generated_at"),
+        field_u64(&text, "receipts"),
+        field_u64(&text, "duplicates"),
+        field_u64(&text, "corrupt_lines"),
+        field_u64(&text, "evicted_receipts_cumulative"),
+    ) else {
+        return JournalHealth::Unknown;
+    };
+    // Stale or future-dated sidecar = unknown, never trusted.
+    if generated_at > now_secs || now_secs - generated_at > max_age_secs {
+        return JournalHealth::Unknown;
+    }
+    JournalHealth::Fresh {
+        generated_at,
+        receipts,
+        duplicates,
+        corrupt_lines: corrupt,
+        evicted_receipts_cumulative: evicted,
+    }
+}
+
+fn write_health_sidecar(dir: &Path, s: &ShadowDaySummary, now_secs: u64) {
+    // Best-effort by design (I5): failure here never fails the
+    // refresh and never touches the journal append path.
+    let body = format!(
+        "{{\"schema\":\"bimo.shadow_journal_health.v1\",\"generated_at\":{now_secs},\"receipts\":{},\"duplicates\":{},\"corrupt_lines\":{},\"evicted_receipts_cumulative\":{},\"evicted_count_unknown\":{},\"shadow_only\":true}}\n",
+        s.receipts, s.duplicates, s.corrupt_lines,
+        s.evicted_receipts_cumulative, s.evicted_count_unknown
+    );
+    let tmp = dir.join("initiative-shadow-health.tmp");
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("initiative-shadow-health.json"));
+    }
 }
 
 /// Refresh `initiative-shadow-summary.txt` atomically from the
@@ -335,6 +500,7 @@ pub fn refresh_daily_summary(
             std::fs::rename(&tmp, dir.join("initiative-shadow-summary.txt"))
         })
         .map_err(|_| "shadow_summary_write_failed")?;
+    write_health_sidecar(dir, &summary, now_secs);
     Ok(summary)
 }
 
@@ -471,5 +637,65 @@ mod tests {
         // (d) date stamp renders the real day.
         assert!(render_plain_arabic(&ShadowDaySummary::default(), 1_699_920_000)
             .contains("2023-11-14"));
+    }
+
+    // proves: initiative->supervisor (eviction tombstone + health sidecar leg)
+    #[test]
+    fn shadow_journal_eviction_tombstone_cumulative_and_health_sidecar() {
+        let dir = tmpdir("tombstone");
+        let cap = 400u64;
+        // Drive several rotations: evicted receipts must accumulate
+        // in the tombstone, and retained + evicted must account
+        // for every receipt ever appended (no silent loss).
+        let total = 30u64;
+        for i in 0..total {
+            append_bounded(&dir, "initiative-shadow.log.jsonl",
+                           &receipt(1_700_000_000 + i, "t1", 100 + i, "would_surface"), cap).unwrap();
+        }
+        let active = std::fs::read_to_string(dir.join("initiative-shadow.log.jsonl")).unwrap();
+        let rotated = std::fs::read_to_string(dir.join("initiative-shadow.log.jsonl.1")).unwrap();
+        assert!(active.len() as u64 <= cap + 200, "tombstone must stay bounded");
+        let s = summarize_day([rotated.as_str(), active.as_str()], 1_699_920_000, 1_700_086_400);
+        assert!(s.evicted_receipts_cumulative > 0, "evictions must be tombstoned");
+        assert_eq!(s.receipts + s.evicted_receipts_cumulative, total,
+                   "retained + evicted must equal appended");
+        assert!(!s.evicted_count_unknown);
+        let plain = render_plain_arabic(&s, 1_699_920_000);
+        assert!(plain.contains("حذفها التدوير"));
+        // Health sidecar: derived at refresh, fresh reads back,
+        // stale/missing/corrupt read Unknown, never blocks.
+        let now = 1_700_000_100u64;
+        refresh_daily_summary(&dir, "initiative-shadow.log.jsonl", now, 10_000).unwrap();
+        match read_journal_health(&dir, now + 60, 3600) {
+            JournalHealth::Fresh { evicted_receipts_cumulative, .. } => {
+                assert_eq!(evicted_receipts_cumulative, s.evicted_receipts_cumulative);
+            }
+            other => panic!("expected fresh health, got {other:?}"),
+        }
+        assert_eq!(read_journal_health(&dir, now + 7200, 3600), JournalHealth::Unknown);
+        assert_eq!(read_journal_health(&dir, now - 10, 3600), JournalHealth::Unknown);
+        std::fs::write(dir.join("initiative-shadow-health.json"), "garbage").unwrap();
+        assert_eq!(read_journal_health(&dir, now, 3600), JournalHealth::Unknown);
+        // Health write blocked (path is a directory): refresh and
+        // journaling still succeed — sidecar never blocks.
+        std::fs::remove_file(dir.join("initiative-shadow-health.json")).unwrap();
+        std::fs::create_dir_all(dir.join("initiative-shadow-health.json")).unwrap();
+        refresh_daily_summary(&dir, "initiative-shadow.log.jsonl", now, 10_000).unwrap();
+        append_bounded(&dir, "initiative-shadow.log.jsonl",
+                       &receipt(now + 1, "t1", 999, "would_ask"), 10_000).unwrap();
+        // Unknown-count tombstone: oversized parked generation is
+        // marked unknown, cumulative stays a floor.
+        let dir2 = tmpdir("tombstone-unknown");
+        std::fs::write(dir2.join("initiative-shadow.log.jsonl.1"), "x".repeat(5000)).unwrap();
+        append_bounded(&dir2, "initiative-shadow.log.jsonl",
+                       &receipt(now, "a", 1, "would_ask"), 400).unwrap();
+        for i in 2..8u64 {
+            append_bounded(&dir2, "initiative-shadow.log.jsonl",
+                           &receipt(now + i, "a", i, "would_ask"), 400).unwrap();
+        }
+        let a2 = std::fs::read_to_string(dir2.join("initiative-shadow.log.jsonl")).unwrap();
+        let r2 = std::fs::read_to_string(dir2.join("initiative-shadow.log.jsonl.1")).unwrap();
+        let s2 = summarize_day([r2.as_str(), a2.as_str()], 1_699_920_000, 1_700_086_400);
+        assert!(s2.evicted_count_unknown);
     }
 }
