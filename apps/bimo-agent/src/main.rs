@@ -219,6 +219,17 @@ fn main() {
         link_intake_guard::RefusalCoalescer::new(),
     ));
     let link_refusals_loop = link_refusals.clone();
+    let link_duplicates = std::rc::Rc::new(std::cell::RefCell::new(
+        link_intake_guard::RefusalCoalescer::new(),
+    ));
+    let link_duplicates_loop = link_duplicates.clone();
+    // Council 310: crash-loss bound named at every boot — exact
+    // counts hold for graceful shutdown; an abrupt kill loses
+    // at most JOURNAL_EVERY-1 pending suppressed repeats, and
+    // this marker makes that window visible, never silent.
+    bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+        &serde_json::json!({"event": "link.intake_coalescer_volatile_restart",
+            "reason": "pending_suppressed_counts_volatile_crash_loss_bounded_99"}));
 
     // Supervisor-contract -> supervisor production caller (cycle
     // 439, integration law): every boot verifies the production
@@ -641,8 +652,30 @@ fn main() {
             // journals + alerts, repeats counted exactly, every
             // 100th re-journals); enqueued/duplicate always
             // journal. Suppression never skips intake itself.
+            // Council 310: duplicates coalesce too (flood bypass
+            // closed); a success resets refusal suppression so a
+            // later same-reason refusal is a new incident.
+            if name == "enqueued_execution_disabled" {
+                let pending = link_refusals_loop.borrow_mut().reset();
+                if pending > 0 {
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "link.intake_refused_flush",
+                            "coalesced": pending,
+                            "reset": "on_success"}),
+                    );
+                }
+            }
             let refusal_decision = if name == "refused" {
-                Some(link_refusals_loop.borrow_mut().observe(&detail))
+                Some(link_refusals_loop.borrow_mut().observe(&detail, now_secs))
+            } else if name == "duplicate" {
+                Some(
+                    link_duplicates_loop
+                        .borrow_mut()
+                        .observe("duplicate", now_secs),
+                )
             } else {
                 None
             };
@@ -652,12 +685,15 @@ fn main() {
                 Some(link_intake_guard::RefusalDecision::Suppress) => false,
             };
             if journal_now {
-                let coalesced = match &refusal_decision {
-                    Some(link_intake_guard::RefusalDecision::Journal {
-                        coalesced,
-                    }) => *coalesced,
-                    _ => 0,
-                };
+                let (coalesced, first_seen, last_seen) =
+                    match &refusal_decision {
+                        Some(link_intake_guard::RefusalDecision::Journal {
+                            coalesced,
+                            first_seen,
+                            last_seen,
+                        }) => (*coalesced, *first_seen, *last_seen),
+                        _ => (0, now_secs, now_secs),
+                    };
                 bimo_hand::append_log_line(
                     &chain_data_dir,
                     "hand.log.jsonl",
@@ -665,6 +701,8 @@ fn main() {
                         "event": "link.intake",
                         "outcome": name, "detail": detail,
                         "coalesced": coalesced,
+                        "first_seen": first_seen,
+                        "last_seen": last_seen,
                         "refused_total":
                             link_refusals_loop.borrow().total_refused()}),
                 );
@@ -829,6 +867,12 @@ fn main() {
     }
     // Council 286-3: same shutdown flush for coalesced intake
     // refusals, so the exact refused total survives clean exit.
+    let dup_flushed = link_duplicates.borrow_mut().flush();
+    if dup_flushed > 0 {
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "link.intake_duplicate_flush",
+                "coalesced": dup_flushed}));
+    }
     let link_flushed = link_refusals.borrow_mut().flush();
     if link_flushed > 0 {
         bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",

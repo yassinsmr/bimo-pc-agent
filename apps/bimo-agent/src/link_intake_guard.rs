@@ -18,12 +18,19 @@
 //! by this guard. Execution stays disabled.
 
 pub const JOURNAL_EVERY: u64 = 100;
+/// Council 310: count alone is not a bound — a slow drip of
+/// repeats must re-journal after this window even below 100.
+pub const COALESCE_WINDOW_SECS: u64 = 300;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefusalDecision {
     /// Journal + alert now. `coalesced` is the exact number of
     /// suppressed repeats folded into this entry (0 for a first).
-    Journal { coalesced: u64 },
+    Journal {
+        coalesced: u64,
+        first_seen: u64,
+        last_seen: u64,
+    },
     /// Suppress journal + alert; the repeat is counted exactly.
     Suppress,
 }
@@ -31,6 +38,8 @@ pub enum RefusalDecision {
 #[derive(Debug, Default)]
 pub struct RefusalCoalescer {
     last_reason: Option<String>,
+    first_seen: u64,
+    last_seen: u64,
     pending_suppressed: u64,
     total_refused: u64,
     total_suppressed: u64,
@@ -41,16 +50,25 @@ impl RefusalCoalescer {
         Self::default()
     }
 
-    pub fn observe(&mut self, reason: &str) -> RefusalDecision {
+    pub fn observe(&mut self, reason: &str, now: u64) -> RefusalDecision {
         self.total_refused += 1;
         match &self.last_reason {
             Some(last) if last == reason => {
                 self.pending_suppressed += 1;
                 self.total_suppressed += 1;
-                if self.pending_suppressed >= JOURNAL_EVERY {
+                self.last_seen = now;
+                if self.pending_suppressed >= JOURNAL_EVERY
+                    || now.saturating_sub(self.first_seen) >= COALESCE_WINDOW_SECS
+                {
                     let coalesced = self.pending_suppressed;
+                    let (first_seen, last_seen) = (self.first_seen, self.last_seen);
                     self.pending_suppressed = 0;
-                    RefusalDecision::Journal { coalesced }
+                    self.first_seen = now;
+                    RefusalDecision::Journal {
+                        coalesced,
+                        first_seen,
+                        last_seen,
+                    }
                 } else {
                     RefusalDecision::Suppress
                 }
@@ -60,11 +78,33 @@ impl RefusalCoalescer {
                 // now, carrying any pending suppressed count of
                 // the previous reason so no count is ever lost.
                 let coalesced = self.pending_suppressed;
+                let (first_seen, last_seen) = if coalesced > 0 {
+                    (self.first_seen, self.last_seen)
+                } else {
+                    (now, now)
+                };
                 self.pending_suppressed = 0;
                 self.last_reason = Some(reason.to_string());
-                RefusalDecision::Journal { coalesced }
+                self.first_seen = now;
+                self.last_seen = now;
+                RefusalDecision::Journal {
+                    coalesced,
+                    first_seen,
+                    last_seen,
+                }
             }
         }
+    }
+
+    /// Council 310: a success ends the incident — the next
+    /// refusal of the same reason is a new first, never a
+    /// suppressed repeat of an old incident. Returns pending
+    /// suppressed count for the caller to journal.
+    pub fn reset(&mut self) -> u64 {
+        let pending = self.pending_suppressed;
+        self.pending_suppressed = 0;
+        self.last_reason = None;
+        pending
     }
 
     /// Shutdown flush: pending suppressed repeats not yet folded
@@ -92,15 +132,21 @@ mod tests {
     fn first_refusal_always_journals_and_repeats_coalesce_exactly() {
         let mut g = RefusalCoalescer::new();
         assert_eq!(
-            g.observe("secure_link_silent"),
-            RefusalDecision::Journal { coalesced: 0 }
+            g.observe("secure_link_silent", 1000),
+            RefusalDecision::Journal {
+                coalesced: 0,
+                first_seen: 1000,
+                last_seen: 1000
+            }
         );
         // 250 repeats: journal at repeat 100 and 200 with exact
         // coalesced counts, suppress the rest, flush the tail.
         let mut journaled_coalesced = 0u64;
         let mut journals = 0u64;
         for _ in 0..250 {
-            if let RefusalDecision::Journal { coalesced } = g.observe("secure_link_silent") {
+            if let RefusalDecision::Journal { coalesced, .. } =
+                g.observe("secure_link_silent", 1000)
+            {
                 journals += 1;
                 journaled_coalesced += coalesced;
             }
@@ -120,25 +166,37 @@ mod tests {
     fn reason_change_journals_and_carries_pending_count() {
         let mut g = RefusalCoalescer::new();
         assert_eq!(
-            g.observe("malformed_envelope_json"),
-            RefusalDecision::Journal { coalesced: 0 }
+            g.observe("malformed_envelope_json", 1000),
+            RefusalDecision::Journal {
+                coalesced: 0,
+                first_seen: 1000,
+                last_seen: 1000
+            }
         );
         for _ in 0..7 {
             assert_eq!(
-                g.observe("malformed_envelope_json"),
+                g.observe("malformed_envelope_json", 1000),
                 RefusalDecision::Suppress
             );
         }
         // New reason: journals immediately, carrying the 7 pending.
         assert_eq!(
-            g.observe("envelope_too_large"),
-            RefusalDecision::Journal { coalesced: 7 }
+            g.observe("envelope_too_large", 1000),
+            RefusalDecision::Journal {
+                coalesced: 7,
+                first_seen: 1000,
+                last_seen: 1000
+            }
         );
         // Returning to the old reason is a change again, not a
         // suppressed repeat of the distant past.
         assert_eq!(
-            g.observe("malformed_envelope_json"),
-            RefusalDecision::Journal { coalesced: 0 }
+            g.observe("malformed_envelope_json", 1000),
+            RefusalDecision::Journal {
+                coalesced: 0,
+                first_seen: 1000,
+                last_seen: 1000
+            }
         );
         assert_eq!(g.total_refused(), 10);
         assert_eq!(g.flush(), 0);
@@ -152,8 +210,49 @@ mod tests {
         let mut g = RefusalCoalescer::new();
         for i in 0..20 {
             let reason = if i % 2 == 0 { "a" } else { "b" };
-            assert!(matches!(g.observe(reason), RefusalDecision::Journal { .. }));
+            assert!(matches!(
+                g.observe(reason, 1000),
+                RefusalDecision::Journal { .. }
+            ));
         }
         assert_eq!(g.total_suppressed(), 0);
+    }
+
+    #[test]
+    fn success_reset_and_time_window_bound_suppression() {
+        // Council 310: refusal -> success -> same refusal is a
+        // new first; a slow drip re-journals at the window.
+        let mut g = RefusalCoalescer::new();
+        assert!(matches!(
+            g.observe("secure_link_silent", 1000),
+            RefusalDecision::Journal { coalesced: 0, .. }
+        ));
+        assert_eq!(
+            g.observe("secure_link_silent", 1010),
+            RefusalDecision::Suppress
+        );
+        assert_eq!(g.reset(), 1);
+        assert!(matches!(
+            g.observe("secure_link_silent", 1020),
+            RefusalDecision::Journal {
+                coalesced: 0,
+                first_seen: 1020,
+                ..
+            }
+        ));
+        // Drip: one repeat just before window suppresses, the
+        // repeat at the window journals with first/last seen.
+        assert_eq!(
+            g.observe("secure_link_silent", 1020 + COALESCE_WINDOW_SECS - 1),
+            RefusalDecision::Suppress
+        );
+        assert_eq!(
+            g.observe("secure_link_silent", 1020 + COALESCE_WINDOW_SECS),
+            RefusalDecision::Journal {
+                coalesced: 2,
+                first_seen: 1020,
+                last_seen: 1020 + COALESCE_WINDOW_SECS,
+            }
+        );
     }
 }
