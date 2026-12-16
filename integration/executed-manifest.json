@@ -1,7 +1,7 @@
 {
   "claim_ceiling": "exact set of tests the Integration Register job must execute on the exact head, by full module path; equality proves nothing ran extra, missing, duplicated or renamed in that job log - not device authenticity, not arrival",
   "consumer": "councils re-presenting integration closure; arrival package regeneration on the Legion",
-  "floor": 41,
+  "floor": 44,
   "executed_tests": [
     {
       "name": "arrival_adoption_mutants_rejected",
@@ -165,6 +165,18 @@
     },
     {
       "name": "surface_gate_property_tests::surface_gate_property_monotonic_exact_accounting",
+      "kind": "cargo"
+    },
+    {
+      "name": "link::tests::link_per_field_caps_no_field_consumes_budget",
+      "kind": "cargo"
+    },
+    {
+      "name": "link::tests::link_council316_structure_multibyte_and_flood",
+      "kind": "cargo"
+    },
+    {
+      "name": "refusal::tests::night_delta_silent_at_zero_unknown_always_named_escalation_once",
       "kind": "cargo"
     }
   ]

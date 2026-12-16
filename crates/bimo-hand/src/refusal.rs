@@ -195,11 +195,12 @@ fn table_index(name: &str) -> Option<usize> {
 pub struct RefusalCounters {
     by_name: [u64; REFUSAL_TABLE.len()],
     unknown: u64,
+    unknown_escalated: bool,
 }
 
 impl Default for RefusalCounters {
     fn default() -> Self {
-        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0 }
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, unknown_escalated: false }
     }
 }
 
@@ -209,7 +210,7 @@ impl RefusalCounters {
     }
 
     pub const fn new_const() -> Self {
-        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0 }
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, unknown_escalated: false }
     }
 
     /// Record one refusal; returns its category (unknown = corruption).
@@ -238,6 +239,47 @@ impl RefusalCounters {
 
     pub fn unknown_count(&self) -> u64 {
         self.unknown
+    }
+
+    /// Night-audio delta since a baseline clone (council 273 I8):
+    /// silent (None) when nothing changed; otherwise one plain line
+    /// with per-category deltas. The unknown delta is always named
+    /// explicitly in the line, never folded silently into corruption,
+    /// and an unknown-only change still produces the line.
+    pub fn night_delta_since(&self, baseline: &RefusalCounters) -> Option<String> {
+        let (mut d, mut s, mut n) = (0u64, 0u64, 0u64);
+        for ((_, cat), (cur, base)) in REFUSAL_TABLE.iter()
+            .zip(self.by_name.iter().zip(baseline.by_name.iter())) {
+            let delta = cur.saturating_sub(*base);
+            match cat {
+                RefusalCategory::Decide => d = d.saturating_add(delta),
+                RefusalCategory::SafeStop => s = s.saturating_add(delta),
+                RefusalCategory::NamedCorruption => n = n.saturating_add(delta),
+            }
+        }
+        let unknown_delta = self.unknown.saturating_sub(baseline.unknown);
+        if d == 0 && s == 0 && n == 0 && unknown_delta == 0 {
+            return None;
+        }
+        Some(format!(
+            "رفضات جديدة: قرار {}، توقف بأمان {}، فساد مسمى {}، مجهولة {} (المجهولة منذ الإقلاع {})",
+            d, s, n.saturating_add(unknown_delta), unknown_delta, self.unknown
+        ))
+    }
+
+    /// Aggregated unknown escalation (council 273 I14): the first
+    /// call after unknown > 0 returns the cumulative unknown count
+    /// once per counter lifetime (one process); later calls return
+    /// None however many more unknowns arrive. The night delta above
+    /// still reports every later unknown change, so once-only
+    /// escalation never hides the count itself.
+    pub fn take_unknown_escalation(&mut self) -> Option<u64> {
+        if self.unknown > 0 && !self.unknown_escalated {
+            self.unknown_escalated = true;
+            Some(self.unknown)
+        } else {
+            None
+        }
     }
 
     /// Totals per category; unknown names count as NamedCorruption.
@@ -432,6 +474,28 @@ mod tests {
         assert_eq!(c.unknown_count(), u64::MAX);
     }
 
+
+    #[test]
+    fn night_delta_silent_at_zero_unknown_always_named_escalation_once() {
+        let mut c = RefusalCounters::new();
+        let base = c.clone();
+        assert_eq!(c.night_delta_since(&base), None, "zero delta must be silent");
+        assert_eq!(c.take_unknown_escalation(), None);
+        c.record("caller_refused:approval_expired");
+        let line = c.night_delta_since(&base).expect("known delta speaks");
+        assert!(line.contains("مجهولة 0"), "unknown named even at zero: {}", line);
+        let base2 = c.clone();
+        c.record("totally_foreign:secret_detail");
+        c.record("another_foreign");
+        let line = c.night_delta_since(&base2).expect("unknown-only delta speaks");
+        assert!(line.contains("مجهولة 2"), "{}", line);
+        assert!(!line.contains("secret_detail"), "detail never leaks: {}", line);
+        assert_eq!(c.take_unknown_escalation(), Some(2));
+        c.record("third_foreign");
+        assert_eq!(c.take_unknown_escalation(), None);
+        let line = c.night_delta_since(&base2).expect("later unknown in delta");
+        assert!(line.contains("مجهولة 3"), "{}", line);
+    }
 
     #[test]
     fn safestop_set_matches_independent_oracle() {
