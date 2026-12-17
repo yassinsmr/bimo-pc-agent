@@ -43,6 +43,7 @@ on:
       - "scripts/redact-element-hashes.py"
       - "scripts/check-publish-egress.py"
       - "scripts/ci-failure-signature.py"
+      - "scripts/check-flake-rule.py"
       - "scripts/publish-egress-inventory.json"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -73,6 +74,10 @@ jobs:
         run: |
           Copy-Item scripts/ci-failure-signature.py "$env:RUNNER_TEMP\ci-failure-signature.py" -Force
           Copy-Item scripts/check-publish-egress.py "$env:RUNNER_TEMP\check-publish-egress.py" -Force
+          # Council 313: step order is derived from this staged copy
+          # (the publish step later switches to hand-results, where
+          # the workflow file does not exist).
+          Copy-Item .github/workflows/windows-hand.yml "$env:RUNNER_TEMP\windows-hand.yml" -Force
 
       - name: Guard — public covenant (members, no secrets, exec disabled)
         id: public-covenant-guard
@@ -305,6 +310,9 @@ jobs:
         id: publish-results
         if: always()
         shell: pwsh
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           if (Test-Path hand-self-test.json) {
             New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\hand-results" | Out-Null
@@ -349,7 +357,27 @@ jobs:
             $postcondition = $rep.env_fingerprint.msiserver_postcondition
             if (-not $postcondition) { $postcondition = "msiserver-unknown" }
             $flakeDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName | pre=$precondition | after=$postcondition | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate |"
+            # Council 313 survivor: automatic flake signature ledger.
+            # compare_key at publish time (steps completed so far;
+            # publish/egress/signature tail not yet run) is appended
+            # as sig= so check-flake-rule.py counts repeats per
+            # signature in any 7-day window mechanically. Clean run
+            # or unavailable script = sig=none (named, never guessed);
+            # ledger failure never blocks publishing the evidence.
+            $sigKey = "none"
+            $sigScript = "$env:RUNNER_TEMP\ci-failure-signature.py"
+            $sigWf = "$env:RUNNER_TEMP\windows-hand.yml"
+            if ((Test-Path $sigScript) -and (Test-Path $sigWf)) {
+              $sigTmp = "$env:RUNNER_TEMP\flake-signature.json"
+              python $sigScript --order-from-workflow $sigWf --no-summary --out $sigTmp | Out-Null
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $sigTmp)) {
+                $sigObj = Get-Content $sigTmp -Raw | ConvertFrom-Json
+                if ($sigObj.first_failed_step) { $sigKey = $sigObj.compare_key }
+              } else {
+                Write-Host "flake-ledger: signature unavailable at publish; sig=none recorded"
+              }
+            }
+            $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName | pre=$precondition | after=$postcondition | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate | sig=$sigKey |"
             $stopTriggered = (($p81.status -eq "fail" -or $p81.status -eq "inconclusive") -and $kind -eq "cancel-cap-tree-alive")
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -456,7 +484,7 @@ jobs:
           if (-not (Test-Path $script)) { $script = "scripts/ci-failure-signature.py" }
           $ok = $false
           if (Test-Path $script) {
-            python $script --order checkout,stage-scripts,public-covenant-guard,egress-scanner,install-rust,build-unlocked,build-locked,test-locked,vlc-constants-check,env-fingerprint,run-self-test,lifecycle-invariants,ordering-pin,merge-fingerprint,publish-results,egress-scan --out $sigJson
+            python $script --order-from-workflow "$env:RUNNER_TEMP\windows-hand.yml" --out $sigJson
             if ($LASTEXITCODE -eq 0 -and (Test-Path $sigJson)) { $ok = $true }
           }
           if (-not $ok) {

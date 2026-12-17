@@ -18,8 +18,12 @@ fingerprint can enter by construction.
 
 Usage in a workflow (final steps, if: failure()):
   env: STEPS_JSON: ${{ toJSON(steps) }}
-  run: python scripts/ci-failure-signature.py --order id1,id2,...
+  run: python scripts/ci-failure-signature.py \
+       --order-from-workflow "$RUNNER_TEMP/windows-hand.yml" \
        --out "$RUNNER_TEMP/hand-results/ci-failure-signature.json"
+Council 313 survivor: step order is DERIVED from the workflow file
+(declared ids in order, signature/upload tail excluded), never a
+hand-maintained --order list that can drift from the steps.
 --selftest runs offline fixtures. Exit 0 always on signature
 written (it reports a failure, it is not one); 2 on bad input.
 """
@@ -127,41 +131,72 @@ def selftest():
     b = signature({}, [], dict(env, JOB_STATUS="failure"))
     assert a["signature_id"] != b["signature_id"]
     assert sig["compare_key"].startswith(sig["signature_id"] + "+")
+    # Council 313: order derived from workflow text, tail excluded,
+    # unnamed/duplicate steps fail loud instead of drifting.
+    wf = ("      - name: A\n        id: a\n"
+          "      - name: B\n        id: b\n"
+          "      - name: S\n        id: ci-failure-signature\n"
+          "      - name: U\n        id: upload-results\n")
+    assert derive_order(wf) == ["a", "b"]
+    for bad_wf in ("      - name: A\n        run: x\n",
+                   wf + "      - name: A2\n        id: a\n"):
+        try:
+            derive_order(bad_wf)
+            raise AssertionError("derive_order accepted bad workflow")
+        except ValueError:
+            pass
     print("ci-failure-signature selftest PASS")
 
 
-def check_workflow(path):
-    """Drift guard (council 312): every step has an id, --order in
-    the workflow equals declared ids in order excluding the
-    signature/upload tail steps, and this script contains exactly
-    one step-summary write (the inventoried sink)."""
-    text = open(path, encoding="utf-8").read()
-    ids, names = [], 0
+TAIL_STEPS = ("ci-failure-signature", "upload-results")
+
+
+def derive_order(text):
+    """Declared step ids in workflow order, tail steps excluded.
+
+    Council 313 survivor. Raises ValueError on a step without an
+    id (fail loud: an unnamed step cannot be ordered or signed).
+    """
+    ids = []
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if re.match(r"^      - name:", line):
-            names += 1
             nxt = lines[i + 1] if i + 1 < len(lines) else ""
             m = re.match(r"^        id: ([a-z0-9-]+)$", nxt)
             if not m:
-                print(f"drift: step without id at line {i + 1}")
-                return 1
+                raise ValueError(f"step without id at line {i + 1}")
             ids.append(m.group(1))
-    m = re.search(r"--order ([a-z0-9,-]+)", text)
-    if not m:
-        print("drift: no --order found")
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate step id in workflow")
+    return [i for i in ids if i not in TAIL_STEPS]
+
+
+def check_workflow(path):
+    """Drift guard (councils 312+313): every step has an id, the
+    workflow derives order via --order-from-workflow (a manual
+    --order list is drift and fails), the staged workflow copy is
+    made before checkout can switch branches, and this script
+    contains exactly one step-summary write (the inventoried sink)."""
+    text = open(path, encoding="utf-8").read()
+    try:
+        order = derive_order(text)
+    except ValueError as e:
+        print(f"drift: {e}")
         return 1
-    order = m.group(1).split(",")
-    expected = [i for i in ids
-                if i not in ("ci-failure-signature", "upload-results")]
-    if order != expected:
-        print(f"drift: --order {order} != declared {expected}")
+    if "--order-from-workflow" not in text:
+        print("drift: workflow does not derive --order-from-workflow")
+        return 1
+    if re.search(r"--order(?!-from-workflow)\s", text):
+        print("drift: manual --order list present; derive it instead")
+        return 1
+    if 'Copy-Item .github/workflows/windows-hand.yml' not in text:
+        print("drift: workflow file not staged to RUNNER_TEMP")
         return 1
     own = open(__file__, encoding="utf-8").read()
     if own.count("GITHUB_STEP_SUMMARY") != 3:  # doc+write+this check
         print("drift: step-summary sink count changed; re-inventory")
         return 1
-    print(f"ci-failure-signature workflow check PASS steps={names}")
+    print(f"ci-failure-signature workflow check PASS steps={len(order)}")
     return 0
 
 
@@ -176,6 +211,15 @@ def main(argv):
     for a in it:
         if a == "--order":
             order = [s for s in next(it, "").split(",") if s]
+        elif a == "--order-from-workflow":
+            wf_path = next(it, None)
+            try:
+                with open(wf_path, encoding="utf-8") as f:
+                    order = derive_order(f.read())
+            except (OSError, ValueError) as e:
+                print(f"ci-failure-signature: cannot derive order: {e}",
+                      file=sys.stderr)
+                return 2
         elif a == "--out":
             out = next(it, None)
     raw = os.environ.get("STEPS_JSON", "")
@@ -193,7 +237,10 @@ def main(argv):
         with open(out, "w", encoding="utf-8") as f:
             json.dump(sig, f, indent=2, sort_keys=True)
             f.write("\n")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    # --no-summary: ledger use at publish time must not write the
+    # step summary early (the signature step owns that sink).
+    summary = None if "--no-summary" in argv else \
+        os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(render_md(sig))
