@@ -43,7 +43,7 @@
       "sha256": "7995dfceebfb9fa8972d361d53d899f6e268ecd6d823b5737198041fabc02e20",
       "size_bytes": 2097152,
       "verdict": "fail",
-      "volume_guid": "{6dac14b4-03cf-40bc-a178-4e89b2c5c4a0}",
+      "volume_guid": "{e871c140-8e54-4904-91f8-2be79ab291a0}",
       "volume_root": "C:\\"
     },
     "restore": {
@@ -56,6 +56,6 @@
   },
   "note": "Spike failed — the recycle-bin design returns for rework (agent-owned trash folder), no new council.",
   "spike": "recycle-bin",
-  "ts": 1797485260,
+  "ts": 1797488655,
   "verdict": "fail"
 }
