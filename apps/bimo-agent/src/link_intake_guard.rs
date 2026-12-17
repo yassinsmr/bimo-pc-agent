@@ -26,6 +26,9 @@ pub const COALESCE_WINDOW_SECS: u64 = 300;
 /// strings must not grow memory without bound. Reasons past the
 /// cap fold into a named overflow total, never silently dropped.
 pub const MAX_TRACKED_REASONS: usize = 32;
+/// Council 338: stored reason keys are bounded to this many
+/// characters (control characters become '_').
+pub const MAX_REASON_CHARS: usize = 128;
 
 /// Read-only health snapshot (council 311 survivor 1) for the
 /// supervisor / night-audio consumer. Taking it mutates nothing
@@ -79,6 +82,16 @@ impl RefusalCoalescer {
     }
 
     pub fn observe(&mut self, reason: &str, now: u64) -> RefusalDecision {
+        // Council 338: reason strings are a data boundary —
+        // stored/journaled keys are length-bounded and control
+        // characters neutralised, so a hostile or buggy reason
+        // cannot bloat or break the health journal.
+        let sanitized: String = reason
+            .chars()
+            .map(|c| if c.is_control() { '_' } else { c })
+            .take(MAX_REASON_CHARS)
+            .collect();
+        let reason: &str = &sanitized;
         self.total_refused += 1;
         match self.per_reason.iter().position(|(r, _)| r == reason) {
             Some(i) => self.per_reason[i].1 += 1,
@@ -419,5 +432,15 @@ mod tests {
         assert_eq!(h.overflow_reason_total, 100 - MAX_TRACKED_REASONS as u64);
         let tracked: u64 = h.per_reason.iter().map(|(_, c)| c).sum();
         assert_eq!(tracked + h.overflow_reason_total, 100);
+        // Council 338: hostile reason strings are bounded and
+        // control characters neutralised in stored keys.
+        let mut g = RefusalCoalescer::new();
+        let hostile = format!("bad\nreason\t{}", "x".repeat(500));
+        g.observe(&hostile, 1000);
+        let h = g.health_snapshot();
+        assert_eq!(h.per_reason.len(), 1);
+        assert!(h.per_reason[0].0.chars().count() <= MAX_REASON_CHARS);
+        assert!(!h.per_reason[0].0.chars().any(|c| c.is_control()));
+        assert_eq!(h.last_reason, Some(h.per_reason[0].0.clone()));
     }
 }

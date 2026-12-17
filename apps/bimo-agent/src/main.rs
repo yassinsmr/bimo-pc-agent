@@ -1162,8 +1162,13 @@ fn main() {
         ("duplicate", &link_duplicates),
     ] {
         let h = coalescer.borrow().health_snapshot();
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs()).unwrap_or(0);
         bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
             &serde_json::json!({"event": "link.intake_coalescer_health",
+                "schema": "coalescer-health:v1",
+                "ts": ts, "boot_epoch": boot_epoch,
                 "scope": scope,
                 "consumer": "supervisor_night",
                 "last_reason": h.last_reason,
@@ -1174,6 +1179,8 @@ fn main() {
                     serde_json::json!({"reason": r, "count": c}))
                     .collect::<Vec<_>>(),
                 "overflow_reason_total": h.overflow_reason_total,
+                "overflow_label": "unattributed_degraded_observability",
+                "crash_loss_scope": "per_scope_pending_suppressed_only",
                 "current_first_seen": h.current_first_seen,
                 "current_last_seen": h.current_last_seen,
                 "crash_loss_bound": h.crash_loss_bound,

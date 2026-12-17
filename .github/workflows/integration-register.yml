@@ -95,6 +95,7 @@ jobs:
           cargo test -p bimo-agent --test supervisor_contract_caller supervisor_boot_fence_fault_matrix_and_probe_scope 2>&1 | tee -a executed.log
           cargo test -p bimo-hand journal_rotation_bounds_crash_loop_growth 2>&1 | tee -a executed.log
           python3 scripts/boot-health-digest.py --selftest
+          python3 scripts/coalescer-health-digest.py --selftest
           python3 scripts/head-receipt.py --selftest
           cargo test -p bimo-hand halt_tombstone_preserves_first_cause_only 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test eye_glass_link eye_summary 2>&1 | tee -a executed.log
