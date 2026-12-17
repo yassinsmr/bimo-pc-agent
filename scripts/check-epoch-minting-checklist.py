@@ -40,7 +40,10 @@ SOURCES = {
 }
 
 
-def check(checklist_text, read_source, caller_files=None):
+DIRECT_MINT = "mint_boot_epoch_direct"
+DIRECT_ALLOWED = {"crates/bimo-core/src/lib.rs"}
+
+def check(checklist_text, read_source, caller_files=None, direct_caller_files=None):
     errors = [f"missing required line: {line}" for line in REQUIRED
               if line not in checklist_text]
     for name, rel in SOURCES.items():
@@ -49,6 +52,9 @@ def check(checklist_text, read_source, caller_files=None):
     for rel in (caller_files or []):
         if rel not in ALLOWED_CALLER_FILES:
             errors.append(f"unregistered mint_boot_epoch caller: {rel}")
+    for rel in (direct_caller_files or []):
+        if rel not in DIRECT_ALLOWED:
+            errors.append(f"direct mint outside wrapper module: {rel}")
     return errors
 
 
@@ -57,6 +63,14 @@ def find_caller_files():
     for base in ("crates", "apps", "tools"):
         for path in sorted((ROOT / base).rglob("*.rs")):
             if "mint_boot_epoch" in path.read_text(errors="ignore"):
+                found.append(str(path.relative_to(ROOT)))
+    return found
+
+def find_direct_caller_files():
+    found = []
+    for base in ("crates", "apps", "tools"):
+        for path in sorted((ROOT / base).rglob("*.rs")):
+            if DIRECT_MINT in path.read_text(errors="ignore"):
                 found.append(str(path.relative_to(ROOT)))
     return found
 
@@ -71,11 +85,16 @@ def main(argv):
             assert check(mutant, read), f"mutant survived: {line}"
         # Unknown-caller mutant fails closed.
         assert check(checklist, read, ["crates/evil/src/lib.rs"])
-        assert not check(checklist, read, find_caller_files()), \
-            check(checklist, read, find_caller_files())
+        # Council 321 S1 mutant: planted direct-mint caller fails.
+        assert check(checklist, read, [], ["apps/evil/src/main.rs"])
+        assert not check(checklist, read, find_caller_files(),
+                         find_direct_caller_files()), \
+            check(checklist, read, find_caller_files(),
+                  find_direct_caller_files())
         print("epoch_minting_checklist_selftest: True")
         return 0
-    errors = check(checklist, read, find_caller_files())
+    errors = check(checklist, read, find_caller_files(),
+                   find_direct_caller_files())
     for e in errors:
         print(f"epoch-minting-checklist: {e}")
     print(f"epoch_minting_checklist: {not errors}")

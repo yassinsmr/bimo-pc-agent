@@ -239,6 +239,14 @@ impl EyeProducer {
 /// A missing file is a first boot (epoch 1); a present but
 /// unparsable file is corruption, not a first boot.
 pub fn mint_boot_epoch(counter_path: &std::path::Path) -> u64 {
+    // Council 321 S1 (cycle 474): this wrapper is the ONLY public
+    // minting API. The direct mint below is private to this module;
+    // CI (check-epoch-minting-checklist.py) fails closed on any
+    // file outside this module naming the direct mint.
+    mint_boot_epoch_direct(counter_path)
+}
+
+fn mint_boot_epoch_direct(counter_path: &std::path::Path) -> u64 {
     // Exclusive mint lock (council 276): two agents sharing one
     // counter must never hand out the same epoch. A lock that
     // cannot be taken (stale or contended) fails closed to 0.
