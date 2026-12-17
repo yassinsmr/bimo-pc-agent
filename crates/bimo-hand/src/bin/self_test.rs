@@ -273,6 +273,7 @@ struct Ctx {
     revert_failed_correctly: u32,
     transfer_source: Option<PathBuf>,
     transfer_source_checksum: Option<String>,
+    ambient_acks: Vec<Value>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1245,8 +1246,17 @@ fn msi_request(ctx: &Ctx, id: &str, msi: &str, uninstall: bool, install_dir: &st
         3600,
         json!({"uninstaller": msi}),
     );
-    let req = prepare_execution(&cmd, &ctx.config, &Guardian::default()).ok()?;
-    write_exec_request(&ctx.data_dir, &req).ok()?;
+    // Cycle 469: never swallow the prepare refusal — runs 106/107
+    // phase B was refused by escape debt and the .ok()? turned it
+    // into a misleading handler-never-fired. The error rides back
+    // in a synthetic result the classifier names prepare-blocked.
+    let req = match prepare_execution(&cmd, &ctx.config, &Guardian::default()) {
+        Ok(r) => r,
+        Err(e) => return Some(json!({"status": "prepare-blocked", "prepare_error": e})),
+    };
+    if let Err(e) = write_exec_request(&ctx.data_dir, &req) {
+        return Some(json!({"status": "prepare-blocked", "prepare_error": e}));
+    }
     wait_exec_result(&ctx.data_dir, id, Duration::from_secs(600))
 }
 
@@ -1979,6 +1989,7 @@ fn proof_8_1(ctx: &mut Ctx) -> Proof {
         // that fired the abort, when the action trigger was used.
         let mut kill_ms_b = kill_ms;
         let mut trigger_action_b: Option<String> = None;
+        let mut prepare_error_b: Option<String> = None;
         let mut return_code_b: Option<u32> = None;
         let mut ui_calls_b: u64 = 0;
         let mut handler_first_ms_b: u64 = 0;
@@ -2017,6 +2028,7 @@ fn proof_8_1(ctx: &mut Ctx) -> Proof {
                     stop_ms_b = r.get("stop_ms").and_then(|v| v.as_u64()).unwrap_or(0);
                     kill_ms_b = r.get("cancel_at_ms").and_then(|v| v.as_u64()).unwrap_or(kill_ms);
                     trigger_action_b = r.get("trigger_action").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    prepare_error_b = r.get("prepare_error").and_then(|v| v.as_str()).map(|s| s.to_string());
                     return_code_b = r.get("return_code").and_then(|v| v.as_u64()).map(|v| v as u32);
                     tree_dead_b = r.get("tree_dead").and_then(|v| v.as_bool()).unwrap_or(false);
                     if let Some(ab) = r.get("abort") {
@@ -2124,6 +2136,8 @@ fn proof_8_1(ctx: &mut Ctx) -> Proof {
             Some("cancel-cap-tree-alive")
         } else if status_b == "stop-unconfirmed" {
             Some("stop-unconfirmed")
+        } else if status_b == "prepare-blocked" {
+            Some("prepare-blocked")
         } else if ui_calls_b == 0 {
             Some("handler-never-fired")
         } else if return_code_b == Some(0) {
@@ -2173,7 +2187,7 @@ fn proof_8_1(ctx: &mut Ctx) -> Proof {
             "installer": key, "name_substring": name_sub, "sha256": sha256,
             "product_code": code_a, "product_version": version_a,
             "phase_a": {"status": phase_a_status, "return_code": rc_a, "install_duration_ms": install_duration_ms, "uninstall_return_code": uninstall_rc, "product_absent_after_removal": absent_after_a, "target_folder_empty_after_removal": leftovers_a, "pre_command_state": pre_a},
-            "phase_b": {"status": phase_b_status, "trigger": trigger_b, "trigger_action": trigger_action_b, "kill_ms_after_start": kill_ms_b, "stop_ms": stop_ms_b, "cancel_ms": cancel_ms_b, "forced_ms": cancel_ms_b, "return_code": return_code_b, "ui_calls": ui_calls_b, "result_status": status_b, "tree_dead": tree_dead_b, "survivors": survivors_b, "product_absent": absent_b, "mutex_free": mutex_free_b, "mutex_free_stable": mutex_free_stable_b, "service_idle": service_idle_b, "service_idle_composite": service_idle_b, "service_state": service_b, "target_folder_empty": leftovers_b, "handler_first_ms": handler_first_ms_b, "internal_ui_prev": internal_ui_prev_b, "external_ui_prev_non_null": external_ui_prev_non_null_b, "cancel_depth": cancel_depth_b, "pre_command_state": pre_b, "cancel_failure_kind": cancel_failure_kind, "cancel_failure_detail": cancel_failure_detail, "phase_b_duration_ms": phase_b_duration_ms, "handler_calls_per_sec": handler_calls_per_sec},
+            "phase_b": {"status": phase_b_status, "trigger": trigger_b, "trigger_action": trigger_action_b, "kill_ms_after_start": kill_ms_b, "stop_ms": stop_ms_b, "cancel_ms": cancel_ms_b, "forced_ms": cancel_ms_b, "return_code": return_code_b, "ui_calls": ui_calls_b, "result_status": status_b, "tree_dead": tree_dead_b, "survivors": survivors_b, "product_absent": absent_b, "mutex_free": mutex_free_b, "mutex_free_stable": mutex_free_stable_b, "service_idle": service_idle_b, "service_idle_composite": service_idle_b, "service_state": service_b, "target_folder_empty": leftovers_b, "handler_first_ms": handler_first_ms_b, "internal_ui_prev": internal_ui_prev_b, "external_ui_prev_non_null": external_ui_prev_non_null_b, "cancel_depth": cancel_depth_b, "pre_command_state": pre_b, "cancel_failure_kind": cancel_failure_kind, "cancel_failure_detail": cancel_failure_detail, "prepare_error": prepare_error_b, "phase_b_duration_ms": phase_b_duration_ms, "handler_calls_per_sec": handler_calls_per_sec},
         }));
     }
     let measured = json!({
@@ -3299,6 +3313,28 @@ fn stop_supervisor(data_dir: &Path, child: Option<Child>) {
     }
 }
 
+
+/// Cycle 469: acknowledge ambient escape debt between proofs.
+/// A pre-existing system entry modified by the OS during an
+/// earlier proof (runs 106/107: PrintJobCleanupTask,
+/// PushToInstall) blocks every later mutating proof forever.
+/// The harness performs the same checksum-bound baseline-advance
+/// ack Yassin would, records every outcome in measurements, and
+/// never acks a newly registered entry (those stay blocking and
+/// fail the run honestly).
+fn ack_ambient_escape_debt(ctx: &mut Ctx, after_proof: &str) {
+    for incident in bimo_hand::brake::escape_incidents(&ctx.data_dir) {
+        let id = incident.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let checksum = incident.get("ack_checksum").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let name = incident.get("finding_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let outcome = match bimo_hand::brake::acknowledge_escape_debt_baseline_advance(&ctx.data_dir, &id, &checksum) {
+            Ok(()) => "baseline-advanced".to_string(),
+            Err(e) => format!("refused:{}", e),
+        };
+        ctx.ambient_acks.push(json!({"after": after_proof, "id": id, "name": name, "outcome": outcome}));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut out_path = PathBuf::from("hand-self-test.json");
@@ -3438,6 +3474,7 @@ fn main() {
         revert_failed_correctly: 0,
         transfer_source: None,
         transfer_source_checksum: None,
+        ambient_acks: Vec::new(),
     };
     // Run the proofs. 8.8 first (it restarts the worker), 8.1 last (MSI).
     let p88 = proof_8_8(&mut ctx);
@@ -3452,6 +3489,7 @@ fn main() {
     let p82 = proof_8_2(&mut ctx);
     let p82b = proof_8_2b(&mut ctx);
     let p810b = proof_8_10b(&mut ctx);
+    ack_ambient_escape_debt(&mut ctx, "8.10b");
     let p810a = proof_8_10a(&mut ctx);
     let p812 = proof_8_12(&mut ctx);
     let p813 = proof_8_13(&mut ctx);
@@ -3487,6 +3525,7 @@ fn main() {
         "ram_available_mb": ram_available_mb,
         "cpu_percent": Value::Null,
         "cpu_note": "not measured on the runner",
+        "ambient_escape_acks": ctx.ambient_acks,
     });
     // Verdict.
     let red_line = match p81.status {

@@ -546,7 +546,7 @@ pub fn record_recording_failure(data_dir: &Path, detail: &str) -> Result<(), Str
     )
 }
 
-fn escape_incidents(data_dir: &Path) -> Vec<serde_json::Value> {
+pub fn escape_incidents(data_dir: &Path) -> Vec<serde_json::Value> {
     let mut incidents = Vec::new();
     let latch = data_dir.join(RECORDING_LATCH_FILE);
     if latch.exists() {
@@ -755,6 +755,73 @@ fn acknowledge_escape_debt_inner(
         value["cleanup_confirmed"] = json!(true);
         value["blocks_mutating"] = json!(false);
         value["acknowledged_ts"] = json!(utc_now_secs());
+        write_json_file(&incident_path, &value)?;
+    }
+    Ok(())
+}
+
+/// Cycle 469 (runs 106/107 root): baseline-advance ack for a
+/// PRE-EXISTING entry that was modified during a command (ambient
+/// OS churn shape: Microsoft tasks gaining an explicit Enabled
+/// element, PushToInstall retiming its own StartBoundary). The
+/// verified ack can never lift such debt — cleanup means restore
+/// to baseline, which the OS will not do — so one ambient change
+/// blocked every later mutating command forever (fail-forever,
+/// cascade: 8.1 phase B prepare refused, misread as
+/// handler-never-fired). This path lifts ONLY pre-existing-modified
+/// incidents, checksum-bound like every ack, and only when two
+/// consecutive re-scans show the live fingerprint exactly equal to
+/// the recorded finding (stable, no third state). Newly registered
+/// entries and persistence-unverified debt are refused here; they
+/// keep the absence/clean-rescan paths. The incident file is
+/// marked baseline_advanced so the acceptance is never silent.
+pub fn acknowledge_escape_debt_baseline_advance(
+    data_dir: &Path,
+    id: &str,
+    checksum: &str,
+) -> Result<(), String> {
+    let incident = escape_incidents(data_dir)
+        .into_iter()
+        .find(|i| i.get("id").and_then(|v| v.as_str()) == Some(id))
+        .ok_or("ack_no_incident")?;
+    let baseline_fp = incident
+        .get("baseline_fingerprint")
+        .and_then(|v| v.as_str())
+        .ok_or("ack_baseline_advance_new_entry")?;
+    let finding_fp = incident
+        .get("finding_fingerprint")
+        .and_then(|v| v.as_str())
+        .ok_or("ack_baseline_advance_no_finding")?;
+    if baseline_fp == finding_fp || finding_fp.starts_with("unreadable:") {
+        return Err("ack_baseline_advance_unstable".to_string());
+    }
+    let entry = incident
+        .get("catalogue_entry")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let name = incident
+        .get("finding_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if entry == "persistence-unverified" || name.is_empty() {
+        return Err("ack_baseline_advance_refused".to_string());
+    }
+    for _ in 0..2 {
+        let snapshot = capture_persistence_snapshot()?;
+        let live = snapshot.set_for(entry).and_then(|set| {
+            set.iter()
+                .find(|e| entry_name(e).eq_ignore_ascii_case(name))
+                .map(|e| entry_fingerprint(e).to_string())
+        });
+        if live.as_deref() != Some(finding_fp) {
+            return Err("ack_baseline_advance_not_stable".to_string());
+        }
+    }
+    acknowledge_escape_debt_inner(data_dir, id, checksum, &|_| false, false)?;
+    let incident_path = data_dir.join(format!("hand.escape-{}.json", id));
+    if let Some(mut value) = read_json_file(&incident_path) {
+        value["baseline_advanced"] = json!(true);
+        value["cleanup_confirmed"] = json!(false);
         write_json_file(&incident_path, &value)?;
     }
     Ok(())
@@ -2229,6 +2296,23 @@ mod tests {
         assert!(!snap2.still_present("scheduled-task", "T", Some("badfp"), Some("basefp")));
         // Entry absent entirely proves cleanup.
         assert!(!snap2.still_present("scheduled-task", "Gone", Some("badfp"), None));
+    }
+
+
+    #[test]
+    fn baseline_advance_refuses_new_entry_and_unverified() {
+        // Cycle 469: baseline-advance is only for pre-existing
+        // modified entries; a newly registered entry (no baseline
+        // fingerprint) and persistence-unverified debt refuse.
+        let dir = test_dir();
+        record_escape_debt_named(&dir, "esc-new", "scheduled-task", "new task X", "delete", "X").unwrap();
+        let sum = escape_ack_challenge(&dir, "esc-new").unwrap()["ack_checksum"].as_str().unwrap().to_string();
+        assert_eq!(
+            acknowledge_escape_debt_baseline_advance(&dir, "esc-new", &sum),
+            Err("ack_baseline_advance_new_entry".to_string())
+        );
+        assert!(escape_debt_block(&dir).is_some());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
