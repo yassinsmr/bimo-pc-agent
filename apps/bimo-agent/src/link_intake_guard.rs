@@ -21,6 +21,32 @@ pub const JOURNAL_EVERY: u64 = 100;
 /// Council 310: count alone is not a bound — a slow drip of
 /// repeats must re-journal after this window even below 100.
 pub const COALESCE_WINDOW_SECS: u64 = 300;
+/// Council 311 survivor 1: per-reason totals for the read-only
+/// health snapshot are capped — a flood of distinct reason
+/// strings must not grow memory without bound. Reasons past the
+/// cap fold into a named overflow total, never silently dropped.
+pub const MAX_TRACKED_REASONS: usize = 32;
+
+/// Read-only health snapshot (council 311 survivor 1) for the
+/// supervisor / night-audio consumer. Taking it mutates nothing
+/// and grants no authority: it only names totals, the pending
+/// suppressed count, and the crash-loss bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoalescerHealth {
+    pub last_reason: Option<String>,
+    pub pending_suppressed: u64,
+    pub total_refused: u64,
+    pub total_suppressed: u64,
+    /// Exact totals per tracked reason (insertion order, capped
+    /// at MAX_TRACKED_REASONS entries).
+    pub per_reason: Vec<(String, u64)>,
+    /// Refusals whose reason fell past the tracking cap.
+    pub overflow_reason_total: u64,
+    pub current_first_seen: Option<u64>,
+    pub current_last_seen: Option<u64>,
+    /// Abrupt-kill loss bound for pending suppressed repeats.
+    pub crash_loss_bound: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefusalDecision {
@@ -43,6 +69,8 @@ pub struct RefusalCoalescer {
     pending_suppressed: u64,
     total_refused: u64,
     total_suppressed: u64,
+    per_reason: Vec<(String, u64)>,
+    overflow_reason_total: u64,
 }
 
 impl RefusalCoalescer {
@@ -52,6 +80,13 @@ impl RefusalCoalescer {
 
     pub fn observe(&mut self, reason: &str, now: u64) -> RefusalDecision {
         self.total_refused += 1;
+        match self.per_reason.iter().position(|(r, _)| r == reason) {
+            Some(i) => self.per_reason[i].1 += 1,
+            None if self.per_reason.len() < MAX_TRACKED_REASONS => {
+                self.per_reason.push((reason.to_string(), 1));
+            }
+            None => self.overflow_reason_total += 1,
+        }
         match &self.last_reason {
             Some(last) if last == reason => {
                 self.pending_suppressed += 1;
@@ -121,6 +156,22 @@ impl RefusalCoalescer {
 
     pub fn total_suppressed(&self) -> u64 {
         self.total_suppressed
+    }
+
+    /// Council 311 survivor 1: read-only snapshot; calling it
+    /// never changes pending counts or the next decision.
+    pub fn health_snapshot(&self) -> CoalescerHealth {
+        CoalescerHealth {
+            last_reason: self.last_reason.clone(),
+            pending_suppressed: self.pending_suppressed,
+            total_refused: self.total_refused,
+            total_suppressed: self.total_suppressed,
+            per_reason: self.per_reason.clone(),
+            overflow_reason_total: self.overflow_reason_total,
+            current_first_seen: self.last_reason.as_ref().map(|_| self.first_seen),
+            current_last_seen: self.last_reason.as_ref().map(|_| self.last_seen),
+            crash_loss_bound: JOURNAL_EVERY - 1,
+        }
     }
 }
 
@@ -254,5 +305,119 @@ mod tests {
                 last_seen: 1020 + COALESCE_WINDOW_SECS,
             }
         );
+    }
+
+    #[test]
+    fn coalescer_property_count_conservation_over_random_sequences() {
+        // Council 311 survivor 2: deterministic pseudo-random
+        // sequences (reasons, time jumps, reset/flush) must
+        // conserve every count exactly against an oracle.
+        let reasons = ["a", "b", "c", "secure_link_silent", "duplicate"];
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            state >> 33
+        };
+        let mut g = RefusalCoalescer::new();
+        let mut now = 1000u64;
+        let mut prev: Option<&str> = None;
+        let mut oracle_firsts = 0u64;
+        let mut oracle_per_reason = [0u64; 5];
+        let mut journaled_coalesced = 0u64;
+        let mut returned_pending = 0u64;
+        for step in 0..5000 {
+            match next() % 17 {
+                0 => {
+                    returned_pending += g.reset();
+                    prev = None;
+                    continue;
+                }
+                1 => {
+                    returned_pending += g.flush();
+                    continue;
+                }
+                _ => {}
+            }
+            let idx = (next() % 5) as usize;
+            let reason = reasons[idx];
+            now += next() % 400;
+            if prev != Some(reason) {
+                oracle_firsts += 1;
+            }
+            prev = Some(reason);
+            oracle_per_reason[idx] += 1;
+            if let RefusalDecision::Journal { coalesced, .. } = g.observe(reason, now) {
+                journaled_coalesced += coalesced;
+            }
+            if step % 500 == 499 {
+                let h = g.health_snapshot();
+                assert_eq!(h, g.health_snapshot(), "snapshot must be read-only");
+                assert_eq!(
+                    h.total_suppressed,
+                    journaled_coalesced + returned_pending + h.pending_suppressed,
+                    "suppressed conservation at step {step}"
+                );
+                assert_eq!(h.total_refused, oracle_firsts + h.total_suppressed);
+                let tracked: u64 = h.per_reason.iter().map(|(_, c)| c).sum();
+                assert_eq!(tracked + h.overflow_reason_total, h.total_refused);
+            }
+        }
+        let h = g.health_snapshot();
+        assert_eq!(h.overflow_reason_total, 0);
+        for (i, reason) in reasons.iter().enumerate() {
+            let got = h
+                .per_reason
+                .iter()
+                .find(|(r, _)| r == reason)
+                .map(|(_, c)| *c)
+                .unwrap_or(0);
+            assert_eq!(got, oracle_per_reason[i], "per-reason {reason}");
+        }
+        assert_eq!(h.crash_loss_bound, JOURNAL_EVERY - 1);
+    }
+
+    #[test]
+    fn coalescer_flood_1000_and_health_snapshot_read_only() {
+        // Council 311 survivor 2: 1000 refusals + 1000 duplicates
+        // journal a bounded number of entries with exact totals.
+        for reason in ["secure_link_silent", "duplicate"] {
+            let mut g = RefusalCoalescer::new();
+            let mut journals = 0u64;
+            let mut journaled_coalesced = 0u64;
+            for _ in 0..1000 {
+                if let RefusalDecision::Journal { coalesced, .. } = g.observe(reason, 1000) {
+                    journals += 1;
+                    journaled_coalesced += coalesced;
+                }
+            }
+            assert_eq!(journals, 10, "{reason}: 1 first + 9 re-journals");
+            assert_eq!(journaled_coalesced, 900);
+            let h = g.health_snapshot();
+            assert_eq!(h, g.health_snapshot());
+            assert_eq!(h.total_refused, 1000);
+            assert_eq!(h.total_suppressed, 999);
+            assert_eq!(h.pending_suppressed, 99);
+            assert_eq!(h.per_reason, vec![(reason.to_string(), 1000)]);
+            assert_eq!(h.last_reason.as_deref(), Some(reason));
+            assert_eq!(g.flush(), 99);
+            assert_eq!(1 + journaled_coalesced + 99, 1000);
+        }
+        // Distinct-reason flood: tracking cap holds, overflow is
+        // named and exact, nothing is silently dropped.
+        let mut g = RefusalCoalescer::new();
+        for i in 0..100 {
+            let reason = format!("reason_{i}");
+            assert!(matches!(
+                g.observe(&reason, 1000),
+                RefusalDecision::Journal { .. }
+            ));
+        }
+        let h = g.health_snapshot();
+        assert_eq!(h.per_reason.len(), MAX_TRACKED_REASONS);
+        assert_eq!(h.overflow_reason_total, 100 - MAX_TRACKED_REASONS as u64);
+        let tracked: u64 = h.per_reason.iter().map(|(_, c)| c).sum();
+        assert_eq!(tracked + h.overflow_reason_total, 100);
     }
 }

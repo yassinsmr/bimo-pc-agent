@@ -1152,6 +1152,33 @@ fn main() {
                 "coalesced": flushed,
                 "suppressed_total": surface_gate.borrow().suppressed_total()}));
     }
+    // Council 311 survivor 1: read-only coalescer health
+    // snapshot journaled at every shutdown (even at zero, so
+    // the supervisor/night consumer can tell "no refusals"
+    // from "no snapshot"); grants no authority, mutates
+    // nothing, pending is named before the flush below.
+    for (scope, coalescer) in [
+        ("refused", &link_refusals),
+        ("duplicate", &link_duplicates),
+    ] {
+        let h = coalescer.borrow().health_snapshot();
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "link.intake_coalescer_health",
+                "scope": scope,
+                "consumer": "supervisor_night",
+                "last_reason": h.last_reason,
+                "pending_suppressed": h.pending_suppressed,
+                "refused_total": h.total_refused,
+                "suppressed_total": h.total_suppressed,
+                "per_reason": h.per_reason.iter().map(|(r, c)|
+                    serde_json::json!({"reason": r, "count": c}))
+                    .collect::<Vec<_>>(),
+                "overflow_reason_total": h.overflow_reason_total,
+                "current_first_seen": h.current_first_seen,
+                "current_last_seen": h.current_last_seen,
+                "crash_loss_bound": h.crash_loss_bound,
+                "execution_disabled": true}));
+    }
     // Council 286-3: same shutdown flush for coalesced intake
     // refusals, so the exact refused total survives clean exit.
     let dup_flushed = link_duplicates.borrow_mut().flush();
