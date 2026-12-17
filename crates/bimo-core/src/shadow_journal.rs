@@ -497,7 +497,14 @@ pub fn render_plain_arabic(s: &ShadowDaySummary, day_start: u64) -> String {
     out
 }
 
-/// Machine-readable journal health, derived at refresh time
+/// Machine-readable journal health, derived at refresh time.
+/// Consumer policy (council 357): Fresh means only "sidecar
+/// consistent with the journal bytes it was derived from" —
+/// accidental-integrity triage, NEVER authenticity, guardian, or
+/// execution evidence. Unknown blocks nothing and permits
+/// nothing; it is logged as its own state and recovery is the
+/// next refresh re-deriving the sidecar, never trusting a
+/// regenerated one retroactively.
 /// (council 299 survivor I5). Derived, never authoritative: a
 /// stale, missing, or corrupt sidecar reads as Unknown, and
 /// writing it must never block journaling or the summary.
@@ -965,6 +972,18 @@ mod tests {
         append_bounded_chunked(&d5, f, &batch, 400).unwrap();
         let s = refresh_daily_summary(&d5, f, now + 100, 10_000).unwrap();
         assert_eq!(s.receipts + s.evicted_receipts_cumulative, 40);
+        // Semantic eviction (council 357): survivors are exactly
+        // the newest scheduled_for values, contiguous to 39.
+        let retained = format!("{}{}",
+            std::fs::read_to_string(d5.join(format!("{f}.1"))).unwrap_or_default(),
+            std::fs::read_to_string(d5.join(f)).unwrap());
+        let mut scheds: Vec<u64> = retained.lines()
+            .filter_map(|l| field_u64(l, "scheduled_for")).collect();
+        scheds.sort_unstable();
+        assert_eq!(scheds.len() as u64, s.receipts);
+        assert_eq!(*scheds.last().unwrap(), 39);
+        assert!(scheds.windows(2).all(|w| w[1] == w[0] + 1),
+                "survivors must be a contiguous newest suffix: {scheds:?}");
         assert!(std::fs::metadata(d5.join(f)).unwrap().len() <= 400);
         // (e) duplicate re-emit after crash-after-sync: counted as
         // duplicate, headline receipts unchanged (no double-count).
@@ -973,5 +992,15 @@ mod tests {
         append_bounded(&d6, f, &receipt(now, "a", 1, "would_ask"), 10_000).unwrap();
         let s = refresh_daily_summary(&d6, f, now + 10, 10_000).unwrap();
         assert_eq!((s.receipts, s.duplicates), (1, 1));
+        // Cap invariant (council 357): production cap equals the
+        // identity cap and append bounds each generation to it, so
+        // a legitimate journal never exceeds identity coverage. A
+        // foreign oversized generation gets NO sidecar (named
+        // blindness, reads Unknown), never a false Fresh.
+        let d7 = tmpdir("oversize");
+        std::fs::write(d7.join(f), "x".repeat((SHADOW_JOURNAL_CAP_BYTES + 1) as usize)).unwrap();
+        let _ = refresh_daily_summary(&d7, f, now + 10, SHADOW_JOURNAL_CAP_BYTES + 100);
+        assert!(!d7.join("initiative-shadow-health.json").exists());
+        assert_eq!(read_journal_health(&d7, f, now + 20, 3600), JournalHealth::Unknown);
     }
 }
