@@ -16,6 +16,16 @@ closure state mechanically instead of by narrative:
   present (legacy lines keep the verdict signature), and the
   ledger summary prints every signature's max count in any
   7-day window plus investigation_required, mechanically.
+- council 340 conditions: sig=none means clean/no failed step,
+  sig=unavailable means the ledger could not compute (counted
+  separately, never read as healthy); a malformed sig= line is
+  quarantined with a visible count, never poisons the whole
+  computation; legacy and sig= keys count separately during
+  migration (documented fragmentation, a step-id rename resets
+  that signature's history); investigation_required consumer is
+  the next project cycle, which must enter it in ready-queue.md
+  with owner+deadline (the publish step also emits a warning
+  annotation so it is visible in Actions, not only in the log).
 - historical lines without sha=/date=/rule=216-v1 reset the count
   and are never counted as clean.
 
@@ -37,7 +47,7 @@ LINE = re.compile(
 SIG = re.compile(r"^[0-9a-f]{16}\+[a-z0-9,-]*$")
 
 
-def parse(text):
+def parse(text, stats=None):
     runs = []
     for raw in text.splitlines():
         if "rule=216-v1" not in raw or not raw.lstrip().startswith("|"):
@@ -55,8 +65,13 @@ def parse(text):
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
         sig = (d.get("sig") or "").strip()
-        if sig and sig != "none" and not SIG.match(sig):
-            raise ValueError(f"malformed sig= in run {d['run']}: {sig[:60]}")
+        if sig and sig not in ("none", "unavailable") and not SIG.match(sig):
+            # Council 340: quarantine the one bad line visibly;
+            # never let it disable the whole weekly computation.
+            if stats is not None:
+                stats["malformed_quarantined"] = \
+                    stats.get("malformed_quarantined", 0) + 1
+            continue
         clean = (
             d["verdict"] == "pass"
             and d["p81"] == "pass"
@@ -71,7 +86,9 @@ def parse(text):
                 "signature": f"{d['verdict']}|{d['p81']}|{d['kind']}",
                 # Ledger key (council 313): compare_key when the
                 # run recorded one; clean/none never counts.
-                "ledger_key": sig if sig and sig != "none" else None,
+                "ledger_key": sig if sig and sig not in
+                ("none", "unavailable") else None,
+                "sig_unavailable": sig == "unavailable",
             }
         )
     return runs
@@ -167,12 +184,14 @@ def self_test():
         sigline(1, key, "2026-12-13T00:00:00Z"),
         sigline(2, key, "2026-12-21T00:00:00Z"),
     ])))[2] is None  # 8 days apart: no weekly repeat
-    try:
-        parse(sigline(1, "bogus!!", "2026-12-13T00:00:00Z"))
-        raise AssertionError("malformed sig accepted")
-    except ValueError:
-        pass
-    print("flake-rule self-test: PASS 5 cases + sig ledger (weekly max, 8d no-repeat, malformed sig rejected)")
+    stats = {}
+    assert parse(sigline(1, "bogus!!", "2026-12-13T00:00:00Z"),
+                 stats) == []
+    assert stats["malformed_quarantined"] == 1
+    unavail = parse(sigline(1, "unavailable", "2026-12-13T00:00:00Z"))
+    assert unavail[0]["sig_unavailable"] and \
+        weekly_ledger(unavail) == {"fail|fail|k": 1}
+    print("flake-rule self-test: PASS 5 cases + sig ledger (weekly max, 8d no-repeat, malformed sig quarantined, unavailable counted)")
     return 0
 
 
@@ -186,8 +205,9 @@ def main():
             return self_test()
         if not args.log:
             parser.error("log path required")
+        stats = {}
         with open(args.log, encoding="utf-8", errors="replace") as f:
-            runs = parse(f.read())
+            runs = parse(f.read(), stats)
     except (OSError, ValueError) as e:
         print(f"flake-rule: FAIL {e}", file=sys.stderr)
         return 1
@@ -197,7 +217,9 @@ def main():
         f"flake-rule 216-v1: runs={len(runs)} consecutive_clean={count} "
         f"sha={sha or 'none'} closure={'yes' if count >= 2 else 'no'} "
         f"signature_repeat_7d={repeat or 'none'} "
-        f"investigation_required={'yes' if repeat else 'no'}"
+        f"investigation_required={'yes' if repeat else 'no'} "
+        f"sig_unavailable={sum(1 for r in runs if r.get('sig_unavailable'))} "
+        f"malformed_quarantined={stats.get('malformed_quarantined', 0)}"
     )
     for key in sorted(ledger):
         print(f"flake-ledger: sig={key} max_in_7d={ledger[key]}")

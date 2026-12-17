@@ -78,6 +78,7 @@ jobs:
           # (the publish step later switches to hand-results, where
           # the workflow file does not exist).
           Copy-Item .github/workflows/windows-hand.yml "$env:RUNNER_TEMP\windows-hand.yml" -Force
+          Copy-Item scripts/check-flake-rule.py "$env:RUNNER_TEMP\check-flake-rule.py" -Force
 
       - name: Guard — public covenant (members, no secrets, exec disabled)
         id: public-covenant-guard
@@ -364,7 +365,7 @@ jobs:
             # signature in any 7-day window mechanically. Clean run
             # or unavailable script = sig=none (named, never guessed);
             # ledger failure never blocks publishing the evidence.
-            $sigKey = "none"
+            $sigKey = "unavailable"
             $sigScript = "$env:RUNNER_TEMP\ci-failure-signature.py"
             $sigWf = "$env:RUNNER_TEMP\windows-hand.yml"
             if ((Test-Path $sigScript) -and (Test-Path $sigWf)) {
@@ -372,9 +373,9 @@ jobs:
               python $sigScript --order-from-workflow $sigWf --no-summary --out $sigTmp | Out-Null
               if ($LASTEXITCODE -eq 0 -and (Test-Path $sigTmp)) {
                 $sigObj = Get-Content $sigTmp -Raw | ConvertFrom-Json
-                if ($sigObj.first_failed_step) { $sigKey = $sigObj.compare_key }
+                if ($sigObj.first_failed_step) { $sigKey = $sigObj.compare_key } else { $sigKey = "none" }
               } else {
-                Write-Host "flake-ledger: signature unavailable at publish; sig=none recorded"
+                Write-Host "::warning::flake-ledger signature unavailable at publish; sig=unavailable recorded (council 340)"
               }
             }
             $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName | pre=$precondition | after=$postcondition | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate | sig=$sigKey |"
@@ -415,8 +416,12 @@ jobs:
             Add-Content -Path hand-flake-log.md -Value $flakeLine -Encoding utf8
             python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file hand-self-test.json --scan-file hand-flake-log.md
             if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on publish files; nothing pushed" }
-            python "$env:RUNNER_TEMP\check-flake-rule.py" hand-flake-log.md
+            $flakeCheck = python "$env:RUNNER_TEMP\check-flake-rule.py" hand-flake-log.md
+            Write-Host $flakeCheck
             if ($LASTEXITCODE -ne 0) { throw "flake-rule checker failed on hand-flake-log.md; nothing pushed" }
+            if ("$flakeCheck" -match "investigation_required=yes") {
+              Write-Host "::warning::flake-rule investigation_required=yes - next project cycle must enter it in ready-queue.md with owner and deadline (council 340 consumer)"
+            }
             git add hand-flake-log.md
             if ($stopTriggered) {
               @(
@@ -437,6 +442,41 @@ jobs:
               }
             }
             if ($stopTriggered) { throw "STOP-CLAUSE-TRIGGERED: run $runNumber failed 8.1 with cancel-cap-tree-alive — split approval drops to (c) automatically (council 46 cond. 4)" }
+          } else {
+            # Council 340: early failure (no hand-self-test.json)
+            # still leaves a ledger line; the worst flakes must
+            # not be invisible. Non-blocking like the rest.
+            $runNumber = "${{ github.run_number }}"
+            $runnerName = "${{ runner.name }}"
+            $flakeDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            $flakeLine = "| $runNumber | unknown | unknown | early-no-json |  |  | $runnerName | pre=msiserver-unknown | after=msiserver-unknown | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate | sig=unavailable |"
+            Write-Host "::warning::flake-ledger early failure: no hand-self-test.json, recording early-no-json line (council 340)"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git fetch origin hand-results
+            git checkout hand-results
+            git pull --rebase origin hand-results
+            Add-Content -Path hand-flake-log.md -Value $flakeLine -Encoding utf8
+            $checker = "$env:RUNNER_TEMP\check-publish-egress.py"
+            if (Test-Path $checker) {
+              python $checker --scan-file hand-flake-log.md
+              if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on early flake line; nothing pushed" }
+            }
+            $flakeChecker = "$env:RUNNER_TEMP\check-flake-rule.py"
+            if (Test-Path $flakeChecker) {
+              python $flakeChecker hand-flake-log.md
+              if ($LASTEXITCODE -ne 0) { throw "flake-rule checker failed on early flake line; nothing pushed" }
+            }
+            git add hand-flake-log.md
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "hand: early-no-json flake line from run $runNumber"
+              git push origin hand-results
+              if ($LASTEXITCODE -ne 0) {
+                git pull --rebase origin hand-results
+                git push origin hand-results
+              }
+            }
           }
 
       - name: Publish egress scan — artifact files
