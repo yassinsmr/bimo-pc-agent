@@ -848,6 +848,49 @@ pub fn acknowledge_escape_debt_baseline_advance(
     Ok(())
 }
 
+/// Council 352 (cycle 472, run111 re-presentation): ambient ledger.
+/// A newly registered entry is never auto-acknowledged and never
+/// allowlisted (stability is not legitimacy; a name/path pattern is
+/// an attribution claim). It is recorded with explicit unknown
+/// attribution (capture-only, idea I2) and stays closure-blocking
+/// until a human disposition on raw evidence — clean reruns do not
+/// clear it. Segment isolation by fresh data_dir does not isolate a
+/// machine-global service, so no quarantine-and-continue.
+pub fn ambient_ledger_entry(incident: &serde_json::Value) -> serde_json::Value {
+    let entry = incident
+        .get("catalogue_entry")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let baseline_present = incident
+        .get("baseline_fingerprint")
+        .and_then(|v| v.as_str())
+        .is_some();
+    let shape = if entry == "persistence-unverified" {
+        "unverified"
+    } else if baseline_present {
+        "pre-existing-modified"
+    } else {
+        "new-entry"
+    };
+    json!({
+        "id": incident.get("id").cloned().unwrap_or(serde_json::Value::Null),
+        "catalogue_entry": entry,
+        "finding_name": incident.get("finding_name").cloned().unwrap_or(serde_json::Value::Null),
+        "shape": shape,
+        "baseline_present": baseline_present,
+        "attribution": {"creator": "unknown", "signer": "unknown", "first_seen": "unknown"},
+        "disposition": if shape == "new-entry" { "unresolved" } else { "recorded" },
+        "blocks_closure": shape == "new-entry",
+    })
+}
+
+pub fn ambient_ledger(data_dir: &Path) -> Vec<serde_json::Value> {
+    escape_incidents(data_dir)
+        .iter()
+        .map(ambient_ledger_entry)
+        .collect()
+}
+
 /// Production ack: cleanup verified by a fresh persistence snapshot
 /// re-query — the incident's finding must be absent from live state.
 pub fn acknowledge_escape_debt_verified(
@@ -2351,6 +2394,34 @@ mod tests {
             Err("ack_baseline_advance_action_or_principal_changed".to_string())
         );
         assert!(escape_debt_block(&dir).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ambient_ledger_new_entry_os_mimic_unresolved_blocks_closure() {
+        // Council 352 negative pack: a new entry mimicking an OS
+        // name is still new-entry, unresolved, closure-blocking,
+        // attribution explicitly unknown — name buys nothing.
+        let dir = test_dir();
+        record_escape_debt_named(&dir, "esc-mimic", "service", "new service", "inspect", "MicrosoftEdgeUpdateService").unwrap();
+        let ledger = ambient_ledger(&dir);
+        assert_eq!(ledger.len(), 1);
+        assert_eq!(ledger[0]["shape"], "new-entry");
+        assert_eq!(ledger[0]["disposition"], "unresolved");
+        assert_eq!(ledger[0]["blocks_closure"], true);
+        assert_eq!(ledger[0]["attribution"]["creator"], "unknown");
+        assert_eq!(ledger[0]["attribution"]["signer"], "unknown");
+        let sum = escape_ack_challenge(&dir, "esc-mimic").unwrap()["ack_checksum"].as_str().unwrap().to_string();
+        assert_eq!(
+            acknowledge_escape_debt_baseline_advance(&dir, "esc-mimic", &sum),
+            Err("ack_baseline_advance_new_entry".to_string())
+        );
+        // Pre-existing-modified shape is recorded, not closure-blocking.
+        let pre = ambient_ledger_entry(&json!({"id":"esc-pre","catalogue_entry":"scheduled-task","finding_name":"T","baseline_fingerprint":"t3:a=1;p=2","finding_fingerprint":"t3:a=1;p=2;w=x"}));
+        assert_eq!(pre["shape"], "pre-existing-modified");
+        assert_eq!(pre["blocks_closure"], false);
+        let unv = ambient_ledger_entry(&json!({"id":"esc-u2","catalogue_entry":"persistence-unverified","finding_name":""}));
+        assert_eq!(unv["shape"], "unverified");
         let _ = fs::remove_dir_all(&dir);
     }
 

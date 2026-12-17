@@ -3526,6 +3526,8 @@ fn main() {
         "cpu_percent": Value::Null,
         "cpu_note": "not measured on the runner",
         "ambient_escape_acks": ctx.ambient_acks,
+        "ambient_ledger": bimo_hand::brake::ambient_ledger(&data_dir),
+        "ambient_unresolved_new_entry": bimo_hand::brake::ambient_ledger(&data_dir).iter().filter(|e| e["blocks_closure"] == json!(true)).count(),
     });
     // Verdict.
     let red_line = match p81.status {
