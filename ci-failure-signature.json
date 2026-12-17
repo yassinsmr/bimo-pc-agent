@@ -1,19 +1,17 @@
 {
-  "compare_key": "693022b05f79ea13+lifecycle-invariants,ordering-pin,vlc-constants-check",
+  "compare_key": "1673e694468bce60+run-self-test",
   "event": "push",
   "failed_steps": [
-    "lifecycle-invariants",
-    "ordering-pin",
-    "vlc-constants-check"
+    "run-self-test"
   ],
-  "first_failed_step": "vlc-constants-check",
-  "head_sha": "dd26986cac8520a7f9a58f811fec827bad564228",
+  "first_failed_step": "run-self-test",
+  "head_sha": "4ac821519c47b901ae35344232b3e3ddf320cd6f",
   "job": "hand",
   "job_status": "failure",
   "ref": "refs/heads/main",
   "run_attempt": "1",
-  "run_id": "49991617982",
+  "run_id": "50000192116",
   "schema": "ci-failure-signature-v1",
-  "signature_id": "693022b05f79ea13",
+  "signature_id": "1673e694468bce60",
   "workflow": "Windows Hand"
 }
