@@ -1,4 +1,23 @@
 {
-  "law": "Council 305 I1: a candidate judged rejected with a recorded reason is never re-proposed; accepted/rejected counts measure scanner precision. Dispositions are council/human judgments only - the scanner never writes this file and never promotes a link.",
-  "dispositions": []
+  "law": "Council 305 I1 + 332: rejected-with-reason suppressed only while review_by unexpired AND line_hash anchor matches current line; expired/drifted resurfaces. Scanner never writes this file, never promotes.",
+  "dispositions": [
+    {
+      "subject": "secure-link",
+      "site": "apps/eye-shot-spike/src/main.rs:218",
+      "disposition": "rejected",
+      "reason": "primary monitor comment, not a secure-link caller",
+      "date": "2026-12-17",
+      "review_by": "2027-01-16",
+      "line_hash": "cca86103eb87e913"
+    },
+    {
+      "subject": "secure-link",
+      "site": "apps/bimo-agent/src/main.rs:46",
+      "disposition": "accepted",
+      "reason": "real LinkEnvelope site in agent loop, demo-only producer",
+      "date": "2026-12-17",
+      "review_by": "2027-01-16",
+      "line_hash": "6d1ca9b4efb46c65"
+    }
+  ]
 }
