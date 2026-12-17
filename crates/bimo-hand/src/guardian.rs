@@ -274,4 +274,20 @@ mod tests {
         assert_eq!(g.verdict(&big), Verdict::Unknown("file_too_large".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn gate_boundary_exact_cap() {
+        // Council 342 condition: at-cap is judged, cap+1 refused.
+        let g = Guardian::default();
+        let dir = std::env::temp_dir().join(format!("bimo-hand-gateb-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let at = dir.join("at.bin");
+        fs::write(&at, vec![0u8; GATE_MAX_BYTES as usize]).unwrap();
+        assert_eq!(g.gate(&at), Ok(()));
+        let over = dir.join("over.bin");
+        fs::write(&over, vec![0u8; (GATE_MAX_BYTES + 1) as usize]).unwrap();
+        assert_eq!(g.gate(&over), Err("file_too_large".to_string()));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
