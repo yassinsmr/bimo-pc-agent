@@ -100,6 +100,16 @@ fn main() {
     let mut verdict_cache =
         bimo_core::chain_dispatch::VerdictCache::new(bimo_core::chain_dispatch::VERDICT_CACHE_CAP);
     let mut chain_coalesced: u64 = 0;
+    // Council 307 survivor 1: repeat-Block journal/alert rate
+    // bound. The Block decision itself is never suppressed or
+    // cached; only repeated journal lines aggregate with exact
+    // first/last/count, first always journaled.
+    let block_aggregator = std::rc::Rc::new(std::cell::RefCell::new(
+        bimo_core::chain_dispatch::RepeatBlockAggregator::new(
+            bimo_core::chain_dispatch::BLOCK_AGGREGATE_CAP,
+        ),
+    ));
+    let block_aggregator_loop = block_aggregator.clone();
     struct ChainJob {
         trace_id: String,
         path: String,
@@ -125,6 +135,16 @@ fn main() {
         bimo_core::chain_dispatch::FileFingerprint,
     > = std::collections::HashSet::new();
     let mut chain_worker_dead_logged = false;
+    // Council 307 survivor 2: bounded retry ledger for
+    // queue-full refusals (dedup by fingerprint, expiry,
+    // bounded attempts/backoff). A refused job re-enters the
+    // same shadow chain; execution stays disabled.
+    let retry_ledger = std::rc::Rc::new(std::cell::RefCell::new(
+        bimo_core::chain_dispatch::RetryLedger::<ChainJob>::new(
+            bimo_core::chain_dispatch::RETRY_LEDGER_CAP,
+        ),
+    ));
+    let retry_ledger_loop = retry_ledger.clone();
     {
         let worker_guardian = guardian.clone();
         let worker_control = hand_control.clone();
@@ -474,6 +494,58 @@ fn main() {
             if let Some(fp) = &fp {
                 chain_in_flight.remove(fp);
             }
+            // Council 307-1: aggregate repeat-Block journal lines
+            // (exact count/first/last); the Block surface below is
+            // presented every time, never suppressed. No
+            // fingerprint = no aggregation, journal always.
+            let mut journal_counters = true;
+            if outcome.reason.starts_with("blocked_") {
+                if let Some(fp) = &fp {
+                    match block_aggregator_loop.borrow_mut().observe(fp, &outcome.reason, now_secs) {
+                        bimo_core::chain_dispatch::BlockAggregateDecision::Journal {
+                            count,
+                            first_seen,
+                            last_seen,
+                            coalesced,
+                        } => {
+                            bimo_hand::append_log_line(
+                                &chain_data_dir,
+                                "hand.log.jsonl",
+                                &serde_json::json!({"ts": now_secs,
+                                    "event": "chain.block_repeat_aggregate",
+                                    "trace_id": outcome.trace_id,
+                                    "reason": outcome.reason,
+                                    "count": count,
+                                    "first_seen": first_seen,
+                                    "last_seen": last_seen,
+                                    "coalesced": coalesced}),
+                            );
+                        }
+                        bimo_core::chain_dispatch::BlockAggregateDecision::Aggregated { .. } => {
+                            // Cumulative counters ride the next
+                            // journaled line; nothing is lost.
+                            journal_counters = false;
+                        }
+                    }
+                }
+            } else if outcome.decision == "shadow_accepted_execution_disabled" {
+                if let Some(fp) = &fp {
+                    for summary in block_aggregator_loop.borrow_mut().resolve(fp) {
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "chain.block_repeat_resolved",
+                                "trace_id": outcome.trace_id,
+                                "reason": summary.reason,
+                                "count": summary.count,
+                                "first_seen": summary.first_seen,
+                                "last_seen": summary.last_seen,
+                                "coalesced": summary.pending}),
+                        );
+                    }
+                }
+            }
             if let Some(fp) = fp {
                 if !identity_matches {
                     bimo_hand::append_log_line(
@@ -541,24 +613,128 @@ fn main() {
                 );
             }
             // Bounded counters for supervisor/night audio (306/307).
+            // Aggregated repeat Blocks skip this line (307-1); the
+            // cumulative values ride the next journaled line.
+            if journal_counters {
+                bimo_hand::append_log_line(
+                    &chain_data_dir,
+                    "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "chain.dispatch_counters",
+                        "trace_id": outcome.trace_id,
+                        "queue_wait_secs": queue_wait,
+                        "cache_hits": verdict_cache.hits,
+                        "cache_misses": verdict_cache.misses,
+                        "cache_evicted": verdict_cache.evicted,
+                        "cache_expired": verdict_cache.expired,
+                        "cache_refused_block": verdict_cache.refused_block,
+                        "cache_refused_unknown": verdict_cache.refused_unknown,
+                        "queue_pushed": chain_queue.pushed,
+                        "queue_refused_full": chain_queue.refused_full,
+                        "coalesced": chain_coalesced,
+                        "block_total": block_aggregator_loop.borrow().total_blocks,
+                        "block_aggregated_repeats": block_aggregator_loop.borrow().aggregated_repeats,
+                        "block_evicted_entries": block_aggregator_loop.borrow().evicted_entries,
+                        "retry_pending": retry_ledger_loop.borrow().len(),
+                        "retry_offered": retry_ledger_loop.borrow().offered,
+                        "retry_deduped": retry_ledger_loop.borrow().deduped,
+                        "retry_expired": retry_ledger_loop.borrow().expired,
+                        "retry_exhausted": retry_ledger_loop.borrow().exhausted,
+                        "retry_re_enqueued": retry_ledger_loop.borrow().re_enqueued,
+                        "in_flight": chain_in_flight.len()}),
+                );
+            }
+        }
+        // Council 307-2: drain due retry-ledger entries back
+        // into the worker queue, bounded per event so a retry
+        // burst cannot starve the loop. Expired entries journal
+        // by name; a full queue requeues with backoff; a dead
+        // worker drops the entry by name (latch, not retry).
+        for expired in retry_ledger_loop.borrow_mut().expire(now_secs) {
             bimo_hand::append_log_line(
                 &chain_data_dir,
                 "hand.log.jsonl",
                 &serde_json::json!({"ts": now_secs,
-                    "event": "chain.dispatch_counters",
-                    "trace_id": outcome.trace_id,
-                    "queue_wait_secs": queue_wait,
-                    "cache_hits": verdict_cache.hits,
-                    "cache_misses": verdict_cache.misses,
-                    "cache_evicted": verdict_cache.evicted,
-                    "cache_expired": verdict_cache.expired,
-                    "cache_refused_block": verdict_cache.refused_block,
-                    "cache_refused_unknown": verdict_cache.refused_unknown,
-                    "queue_pushed": chain_queue.pushed,
-                    "queue_refused_full": chain_queue.refused_full,
-                    "coalesced": chain_coalesced,
-                    "in_flight": chain_in_flight.len()}),
+                    "event": "chain.retry_expired",
+                    "reason": "chain_retry_expired",
+                    "attempts": expired.attempts,
+                    "first_seen": expired.first_seen,
+                    "last_seen": expired.last_seen}),
             );
+        }
+        for _ in 0..4 {
+            let entry = match retry_ledger_loop.borrow_mut().take_due(now_secs) {
+                Some(entry) => entry,
+                None => break,
+            };
+            let retry_fp = entry.fingerprint.clone();
+            let attempts = entry.attempts;
+            let trace_id = entry.item.trace_id.clone();
+            if chain_in_flight.contains(&retry_fp) {
+                // Already queued/scanning via a newer event: the
+                // retry is a duplicate, counted, never double-run.
+                retry_ledger_loop.borrow_mut().deduped += 1;
+                bimo_hand::append_log_line(
+                    &chain_data_dir,
+                    "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "chain.retry_deduped_in_flight",
+                        "trace_id": trace_id,
+                        "attempts": attempts}),
+                );
+                continue;
+            }
+            match chain_queue.try_push_recover(entry.item) {
+                Ok(()) => {
+                    chain_in_flight.insert(retry_fp);
+                    retry_ledger_loop.borrow_mut().mark_re_enqueued();
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "chain.retry_enqueued",
+                            "trace_id": trace_id,
+                            "attempts": attempts}),
+                    );
+                }
+                Err((reason, item)) if reason == bimo_core::chain_dispatch::QUEUE_FULL => {
+                    let back = bimo_core::chain_dispatch::RetryEntry {
+                        fingerprint: retry_fp,
+                        item,
+                        first_seen: entry.first_seen,
+                        last_seen: entry.last_seen,
+                        attempts: entry.attempts,
+                        next_retry: entry.next_retry,
+                        expires_at: entry.expires_at,
+                    };
+                    if let Err(exhausted) = retry_ledger_loop.borrow_mut().requeue(back, now_secs) {
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "chain.retry_exhausted",
+                                "trace_id": trace_id,
+                                "reason": exhausted,
+                                "attempts": attempts + 1}),
+                        );
+                        bimo_island::present(bimo_core::IslandState::Alert, ev);
+                        surface_presented = true;
+                    }
+                    break;
+                }
+                Err((reason, _item)) => {
+                    bimo_hand::append_log_line(
+                        &chain_data_dir,
+                        "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "chain.retry_worker_dead",
+                            "trace_id": trace_id,
+                            "reason": reason,
+                            "attempts": attempts}),
+                    );
+                    break;
+                }
+            }
         }
         // Initiative shadow tick (cycle 442): receipts journaled,
         // never presented/executed; settled watermarks persisted
@@ -837,16 +1013,39 @@ fn main() {
                     verdict_ts: now_secs,
                 };
                 let push_fp = job.fingerprint.clone();
-                match chain_queue.try_push(job) {
+                match chain_queue.try_push_recover(job) {
                     Ok(()) => {
                         if let Some(fp) = push_fp {
                             chain_in_flight.insert(fp);
                         }
                     }
-                    Err(reason) => {
+                    Err((reason, job)) => {
                     // Named refusal: burst overflow or dead worker.
-                    // The file is NOT scanned and NOT cached; the
-                    // refusal is journaled and shown as Alert.
+                    // Council 307-2: queue-full with a fingerprint
+                    // enters the bounded retry ledger (dedup,
+                    // expiry, backoff) instead of being lost;
+                    // no fingerprint or a full ledger refuses by
+                    // name. Dead worker is never retried.
+                    let mut retry_disposition = "not_retried";
+                    if reason == bimo_core::chain_dispatch::QUEUE_FULL {
+                        match push_fp {
+                            Some(fp) => match retry_ledger_loop.borrow_mut().offer(fp, job, now_secs) {
+                                Ok(bimo_core::chain_dispatch::RetryOffer::Offered) => {
+                                    retry_disposition = "retry_ledger_offered";
+                                }
+                                Ok(bimo_core::chain_dispatch::RetryOffer::Deduped) => {
+                                    retry_disposition = "retry_ledger_deduped";
+                                }
+                                Err(full) => {
+                                    retry_disposition = full;
+                                }
+                            },
+                            None => {
+                                retry_disposition =
+                                    bimo_core::chain_dispatch::RETRY_NO_FINGERPRINT;
+                            }
+                        }
+                    }
                     bimo_hand::append_log_line(
                         &chain_data_dir,
                         "hand.log.jsonl",
@@ -854,6 +1053,8 @@ fn main() {
                             "event": "chain.queue_refused",
                             "trace_id": trace_id,
                             "reason": reason,
+                            "retry_disposition": retry_disposition,
+                            "retry_pending": retry_ledger_loop.borrow().len(),
                             "queue_cap": chain_queue.cap(),
                             "refused_full": chain_queue.refused_full,
                             "refused_disconnected": chain_queue.refused_disconnected}),
@@ -927,6 +1128,27 @@ fn main() {
                 "refused_total": link_refusals.borrow().total_refused(),
                 "suppressed_total":
                     link_refusals.borrow().total_suppressed()}));
+    }
+    // Council 307: shutdown flush for aggregated repeat Blocks
+    // (exact pending counts) and the volatile retry ledger
+    // (pending count named; jobs re-created by the next event).
+    for summary in block_aggregator.borrow_mut().flush() {
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "chain.block_repeat_flush",
+                "reason": summary.reason,
+                "count": summary.count,
+                "first_seen": summary.first_seen,
+                "last_seen": summary.last_seen,
+                "coalesced": summary.pending}));
+    }
+    let retry_pending = retry_ledger.borrow().len();
+    if retry_pending > 0 {
+        bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+            &serde_json::json!({"event": "chain.retry_ledger_flush",
+                "reason": "chain_retry_ledger_volatile_pending",
+                "retry_pending": retry_pending,
+                "retry_offered": retry_ledger.borrow().offered,
+                "retry_re_enqueued": retry_ledger.borrow().re_enqueued}));
     }
 }
 
