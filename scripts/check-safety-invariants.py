@@ -27,16 +27,16 @@ def read(p: pathlib.Path) -> str:
 def check(root: pathlib.Path = ROOT) -> list[str]:
     errors: list[str] = []
     hand = root / "crates" / "bimo-hand"
-    # Council 342 condition: GATE_MAX_BYTES is the single source for
+    # Council 342 condition: CHAIN_MAX_BYTES is the single source for
     # every guardian judgment; no literal cap may reappear elsewhere.
     guardian = read(hand / "src" / "guardian.rs")
-    if guardian.count("pub const GATE_MAX_BYTES") != 1:
-        errors.append("guardian: GATE_MAX_BYTES not defined exactly once")
+    if guardian.count("pub const CHAIN_MAX_BYTES") != 1:
+        errors.append("guardian: CHAIN_MAX_BYTES not defined exactly once")
     for rs in sorted((hand / "src").rglob("*.rs")):
         if rs.name == "guardian.rs":
             continue
         if "32 * 1024 * 1024" in read(rs):
-            errors.append(f"{rs.relative_to(root)}: literal guardian cap duplicates GATE_MAX_BYTES")
+            errors.append(f"{rs.relative_to(root)}: literal guardian cap duplicates CHAIN_MAX_BYTES")
     executor = read(hand / "src" / "executor.rs")
     if not re.search(r"exec_enabled: false(?![A-Za-z0-9_])", executor):
         errors.append("executor: HandConfig default is not exec_enabled=false")

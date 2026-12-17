@@ -52,7 +52,7 @@ pub enum Verdict {
 /// gate at this size refused every installer over 32 MiB before it
 /// started (Windows Hand runs 102/103: VLC MSI, handler-never-fired
 /// because prepare_execution failed in 18 ms, no install ever ran).
-pub const GATE_MAX_BYTES: u64 = 32 * 1024 * 1024;
+pub const CHAIN_MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The guardian. `base` is an optional path the guardian depends on; when
 /// it is set and does not exist, the guardian is absent (proof 8.7).
@@ -102,19 +102,31 @@ impl Guardian {
             Ok(f) => f,
             Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
         };
-        match f.metadata() {
-            Ok(m) if m.is_file() => {}
+        let snapshot_len = match f.metadata() {
+            Ok(m) if m.is_file() => m.len(),
             _ => return Verdict::Unknown("not_regular_file".to_string()),
-        }
+        };
         let mut hasher = Sha256::new();
+        let mut total_read: u64 = 0;
         let mut tail: Vec<u8> = Vec::new();
         let mut buf = vec![0u8; 1024 * 1024];
         loop {
-            let n = match f.read(&mut buf) {
+            // Council 344: work is bounded by the snapshot length
+            // (+1 growth probe); a file that grows/shrinks during
+            // the scan is Unknown, never a torn Clear.
+            let want = ((snapshot_len + 1).saturating_sub(total_read) as usize).min(buf.len());
+            if want == 0 {
+                return Verdict::Unknown("changed_during_scan".to_string());
+            }
+            let n = match f.read(&mut buf[..want]) {
                 Ok(0) => break,
                 Ok(n) => n,
                 Err(_) => return Verdict::Unknown("read_failed".to_string()),
             };
+            total_read += n as u64;
+            if total_read > snapshot_len {
+                return Verdict::Unknown("changed_during_scan".to_string());
+            }
             hasher.update(&buf[..n]);
             let mut window = std::mem::take(&mut tail);
             window.extend_from_slice(&buf[..n]);
@@ -123,6 +135,9 @@ impl Guardian {
             }
             let keep = (EICAR.len() - 1).min(window.len());
             tail = window[window.len() - keep..].to_vec();
+        }
+        if total_read != snapshot_len {
+            return Verdict::Unknown("changed_during_scan".to_string());
         }
         if crate::hex_encode(&hasher.finalize()) == EICAR_SHA256 {
             return Verdict::Block("eicar".to_string());
@@ -317,15 +332,44 @@ mod tests {
         // is judged (streamed), not refused by size; EICAR buried
         // past the cap and across a chunk boundary still blocks.
         let big = dir.join("big.bin");
-        fs::write(&big, vec![0u8; (GATE_MAX_BYTES + 1) as usize]).unwrap();
+        fs::write(&big, vec![0u8; (CHAIN_MAX_BYTES + 1) as usize]).unwrap();
         assert_eq!(g.gate(&big), Ok(()));
         assert_eq!(g.verdict(&big), Verdict::Clear);
-        let mut poisoned = vec![0u8; (GATE_MAX_BYTES + 1) as usize];
+        let mut poisoned = vec![0u8; (CHAIN_MAX_BYTES + 1) as usize];
         poisoned.extend_from_slice(EICAR);
         fs::write(&big, &poisoned).unwrap();
         assert_eq!(g.verdict(&big), Verdict::Block("eicar".to_string()));
         assert_eq!(g.gate(&big), Err("blocked_eicar".to_string()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn eicar_straddling_chunk_boundary_blocks() {
+        // Council 344: EICAR starting at 1MiB-k for k in 1..68 must
+        // block (overlap logic), and streamed verdict must equal
+        // bounded verdict on every file at/under the chain cap.
+        let g = Guardian::default();
+        for k in [1usize, 17, 34, 67] {
+            let mut bytes = vec![0u8; 1024 * 1024 - k];
+            bytes.extend_from_slice(EICAR);
+            bytes.extend_from_slice(&[0u8; 64]);
+            let path = write_temp(&format!("straddle{k}.bin"), &bytes);
+            assert_eq!(g.verdict(&path), Verdict::Block("eicar".to_string()), "k={k}");
+            assert_eq!(g.verdict(&path), g.verdict_bounded(&path, CHAIN_MAX_BYTES), "k={k}");
+            let _ = fs::remove_dir_all(path.parent().unwrap());
+        }
+        for (name, bytes) in [("d1.bin", &b"clean"[..]), ("d2.bin", EICAR), ("d3.bin", &[][..])] {
+            let path = write_temp(name, bytes);
+            assert_eq!(g.verdict(&path), g.verdict_bounded(&path, CHAIN_MAX_BYTES), "{name}");
+            let _ = fs::remove_dir_all(path.parent().unwrap());
+        }
+        // Intentional divergence, test-locked (council 344): the
+        // chain refuses oversize by name; the gate judges it.
+        let big = write_temp("diverge.bin", &vec![0u8; (CHAIN_MAX_BYTES + 1) as usize]);
+        assert_eq!(g.verdict(&big), Verdict::Clear);
+        assert_eq!(g.verdict_bounded(&big, CHAIN_MAX_BYTES),
+                   Verdict::Unknown("file_too_large".to_string()));
+        let _ = fs::remove_dir_all(big.parent().unwrap());
     }
 
     #[test]
@@ -338,12 +382,12 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let at = dir.join("at.bin");
-        fs::write(&at, vec![0u8; GATE_MAX_BYTES as usize]).unwrap();
+        fs::write(&at, vec![0u8; CHAIN_MAX_BYTES as usize]).unwrap();
         assert_eq!(g.gate(&at), Ok(()));
         let over = dir.join("over.bin");
-        fs::write(&over, vec![0u8; (GATE_MAX_BYTES + 1) as usize]).unwrap();
+        fs::write(&over, vec![0u8; (CHAIN_MAX_BYTES + 1) as usize]).unwrap();
         assert_eq!(g.gate(&over), Ok(()));
-        assert_eq!(g.verdict_bounded(&over, GATE_MAX_BYTES), Verdict::Unknown("file_too_large".to_string()));
+        assert_eq!(g.verdict_bounded(&over, CHAIN_MAX_BYTES), Verdict::Unknown("file_too_large".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }
 }

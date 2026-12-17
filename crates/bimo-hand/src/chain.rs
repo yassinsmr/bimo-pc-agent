@@ -116,7 +116,7 @@ pub fn run_guardian_chain(
     now: u64,
 ) -> ChainOutcome {
     let _ = fs::create_dir_all(data_dir);
-    let verdict = guardian.verdict_bounded(target, crate::guardian::GATE_MAX_BYTES);
+    let verdict = guardian.verdict_bounded(target, crate::guardian::CHAIN_MAX_BYTES);
     let verdict_name = match &verdict {
         Verdict::Clear => "clear".to_string(),
         Verdict::Block(r) => format!("block:{}", r),
