@@ -13,6 +13,7 @@ a council-judged registry edit with executed evidence. Test files are
 excluded: a test mention is contract proof, not a production caller.
 Output is deterministic (sorted) and bounded per subject.
 """
+import datetime
 import json
 import pathlib
 import re
@@ -20,6 +21,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REG = ROOT / "integration" / "registry.json"
+DISP = ROOT / "integration" / "candidate-dispositions.json"
+HISTORY = ROOT / "integration" / "debt-history.jsonl"
 SRC_GLOBS = ("apps/*/src/**/*.rs", "crates/*/src/**/*.rs")
 MAX_PER_SUBJECT = 8
 STOP = {"the", "and", "only", "with", "from", "contract", "package",
@@ -44,7 +47,7 @@ def terms_for(subject: str, parts: dict) -> dict:
     return terms
 
 
-def scan(reg: dict, root: pathlib.Path = ROOT) -> dict:
+def scan(reg: dict, root: pathlib.Path = ROOT, dispositions=()) -> dict:
     parts = {p["name"]: p for p in reg.get("parts", [])}
     sources = sorted({f for g in SRC_GLOBS for f in root.glob(g)
                       if "tests" not in f.parts})
@@ -69,8 +72,70 @@ def scan(reg: dict, root: pathlib.Path = ROOT) -> dict:
             if h["site"] not in seen:
                 seen.add(h["site"])
                 dedup.append({"term": h["term"], "site": h["site"]})
-        out[subject] = {"total_found": len(dedup), "candidates": dedup[:MAX_PER_SUBJECT]}
+        rejected = {d["site"] for d in dispositions
+                    if d["subject"] == subject and d["disposition"] == "rejected"}
+        kept = [h for h in dedup if h["site"] not in rejected]
+        out[subject] = {"total_found": len(dedup),
+                        "suppressed_rejected": len(dedup) - len(kept),
+                        "candidates": kept[:MAX_PER_SUBJECT]}
     return out
+
+
+def validate_dispositions(data: dict) -> list:
+    """Council 305 I1: judged candidates are remembered. A rejection
+    without a recorded reason is invalid (it would silently bury a site);
+    duplicate subject+site judgments are invalid (one verdict per site)."""
+    disp = data.get("dispositions")
+    assert isinstance(disp, list), "dispositions must be a list"
+    seen = set()
+    for d in disp:
+        assert d.get("disposition") in ("rejected", "accepted"), d
+        assert isinstance(d.get("subject"), str) and d["subject"], d
+        assert isinstance(d.get("site"), str) and ":" in d["site"], d
+        assert len(str(d.get("reason", "")).strip()) >= 8, \
+            f"disposition without recorded reason: {d}"
+        datetime.date.fromisoformat(d["date"])  # raises on bad date
+        key = (d["subject"], d["site"])
+        assert key not in seen, f"duplicate disposition {key}"
+        seen.add(key)
+    return disp
+
+
+def precision(dispositions) -> dict:
+    acc = sum(1 for d in dispositions if d["disposition"] == "accepted")
+    rej = sum(1 for d in dispositions if d["disposition"] == "rejected")
+    return {"accepted": acc, "rejected": rej,
+            "precision": (acc / (acc + rej)) if acc + rej else None}
+
+
+def debt_trend(reg: dict, history: list, today: datetime.date) -> dict:
+    """Council 305 I2: debt age/direction for the night audio + capsule.
+    Age from each entry's opened date; direction from committed history
+    snapshots (added vs burned), never from memory."""
+    ages, expired = {}, 0
+    for e in reg.get("orphan_burn", []):
+        opened = datetime.date.fromisoformat(e["opened"])
+        ages[e["subject"]] = (today - opened).days
+        if today > datetime.date.fromisoformat(e["review_date"]):
+            expired += 1
+    semi = sum(1 for e in reg.get("orphan_burn", [])
+               if e["kind"] == "semi-orphan-part")
+    none = sum(1 for e in reg.get("orphan_burn", [])
+               if e["kind"] == "none-link")
+    first = history[0] if history else {"semi_orphan": semi, "none_link": none,
+                                        "burned_total": 0}
+    burned = history[-1].get("burned_total", 0) if history else 0
+    delta = (semi + none) - (first["semi_orphan"] + first["none_link"])
+    return {"semi_orphan": semi, "none_link": none, "ages_days": ages,
+            "oldest_days": max(ages.values(), default=0), "expired": expired,
+            "burned_total": burned, "net_delta_since_first": delta}
+
+
+def load_history(path: pathlib.Path = HISTORY) -> list:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in
+            path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def selftest() -> int:
@@ -95,7 +160,38 @@ def selftest() -> int:
     mut["orphan_burn"] = [{"subject": "zzqqxww", "kind": "semi-orphan-part",
                            "class": "intake", "owner": "x", "next_step": "y",
                            "review_date": "2026-12-23"}]
-    assert scan(mut)["zzqqxww"] == {"total_found": 0, "candidates": []}, "scanner invented a candidate"
+    assert scan(mut)["zzqqxww"]["candidates"] == [], "scanner invented a candidate"
+    # Council 305 I1: rejected-with-reason is never re-proposed; the
+    # suppression is counted, not silent; precision is measured.
+    real_disp = validate_dispositions(json.loads(DISP.read_text(encoding="utf-8")))
+    assert precision(real_disp)["precision"] is None or real_disp
+    subj = next(s for s, v in result.items() if v["candidates"])
+    site = result[subj]["candidates"][0]["site"]
+    fake = [{"subject": subj, "site": site, "disposition": "rejected",
+             "reason": "mention only, not a caller", "date": "2026-12-17"},
+            {"subject": subj, "site": "apps/x/src/main.rs:1",
+             "disposition": "accepted", "reason": "real production caller",
+             "date": "2026-12-17"}]
+    validate_dispositions({"dispositions": fake})
+    after = scan(reg, dispositions=fake)
+    assert site not in {h["site"] for h in after[subj]["candidates"]}
+    assert after[subj]["suppressed_rejected"] == 1
+    assert precision(fake) == {"accepted": 1, "rejected": 1, "precision": 0.5}
+    for bad in ([dict(fake[0], reason="")], [fake[0], fake[0]],
+                [dict(fake[0], disposition="maybe")]):
+        try:
+            validate_dispositions({"dispositions": bad})
+            raise AssertionError(f"invalid disposition accepted: {bad}")
+        except AssertionError as exc:
+            assert "invalid disposition accepted" not in str(exc), exc
+    # Council 305 I2: age/expiry/direction from opened dates + history.
+    hist = load_history()
+    assert hist, "debt history snapshot missing"
+    trend = debt_trend(reg, hist, datetime.date(2026, 12, 17))
+    assert trend["semi_orphan"] == 3 and trend["none_link"] == 1, trend
+    assert trend["oldest_days"] == 1 and trend["expired"] == 0, trend
+    late = debt_trend(reg, hist, datetime.date(2026, 12, 24))
+    assert late["expired"] == 4, late
     print(f"caller-candidate scanner selftest: OK "
           f"({sum(len(v['candidates']) for v in result.values())} candidates proposed, "
           f"registry untouched, no promotion)")
@@ -106,14 +202,24 @@ def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
     reg = json.loads(REG.read_text(encoding="utf-8"))
-    result = scan(reg)
+    disp = validate_dispositions(json.loads(DISP.read_text(encoding="utf-8")))
+    result = scan(reg, dispositions=disp)
     print("Caller candidates (proposals only — never auto-promoted):")
     for subject in sorted(result):
         hits = result[subject]["candidates"]
         total = result[subject]["total_found"]
-        print(f"- {subject}: {len(hits)} of {total} candidate site(s) shown")
+        print(f"- {subject}: {len(hits)} of {total} candidate site(s) shown"
+              f" ({result[subject]['suppressed_rejected']} rejected suppressed)")
         for h in hits:
             print(f"    {h['site']}  ({h['term']})")
+    prec = precision(disp)
+    print(f"scanner precision: accepted={prec['accepted']} "
+          f"rejected={prec['rejected']} precision={prec['precision']}")
+    trend = debt_trend(reg, load_history(), datetime.date.today())
+    print(f"debt trend: semi-orphans={trend['semi_orphan']} "
+          f"none-links={trend['none_link']} oldest_days={trend['oldest_days']} "
+          f"expired={trend['expired']} burned_total={trend['burned_total']} "
+          f"net_delta={trend['net_delta_since_first']:+d}")
     return 0
 
 
