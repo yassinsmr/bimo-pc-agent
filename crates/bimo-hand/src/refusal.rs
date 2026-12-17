@@ -238,8 +238,8 @@ impl RefusalDelta {
     pub fn render_arabic(&self) -> String {
         if self.reset {
             return format!(
-                "عدادات الرفض تعاودات من الصفر (إعادة تشغيل أو تصفير): المجهولة منذ الإقلاع {}",
-                self.unknown_total);
+                "عدادات الرفض تعاودات من الصفر (إعادة تشغيل أو تصفير): قرار {}، توقف بأمان {}، فساد مسمى {}، المجهولة منذ الإقلاع {}",
+                self.decide, self.safe_stop, self.named_corruption, self.unknown_total);
         }
         format!(
             "رفضات جديدة: قرار {}، توقف بأمان {}، فساد مسمى {}، مجهولة {} (المجهولة منذ الإقلاع {})",
@@ -322,10 +322,19 @@ impl RefusalCounters {
             || self.seq < baseline.seq
             || self.unknown < baseline.unknown
             || self.by_name.iter().zip(baseline.by_name.iter()).any(|(c, b)| c < b);
-        let unknown_delta = self.unknown.saturating_sub(baseline.unknown);
+        // Council 350 (contrarian): a reset/other-epoch baseline
+        // must not launder a refusal spike — the delta then
+        // carries the full current-epoch totals, not a diff.
+        let (d, s, n, unknown_delta) = if reset {
+            let (td, ts, tn) = self.category_totals();
+            (td, ts, tn, self.unknown)
+        } else {
+            (d, s, n.saturating_add(self.unknown.saturating_sub(baseline.unknown)),
+             self.unknown.saturating_sub(baseline.unknown))
+        };
         RefusalDelta {
             decide: d, safe_stop: s,
-            named_corruption: n.saturating_add(unknown_delta),
+            named_corruption: n,
             unknown_delta, unknown_total: self.unknown,
             baseline_epoch: baseline.epoch, epoch: self.epoch,
             baseline_seq: baseline.seq, seq: self.seq,
@@ -363,15 +372,15 @@ impl RefusalCounters {
         let mut parts = line.split_whitespace();
         if parts.next()? != "refusal-counters:v1" { return None; }
         let mut c = RefusalCounters::new();
-        let (mut seen_epoch, mut seen_seq) = (false, false);
+        let (mut seen_epoch, mut seen_seq, mut seen_unknown, mut seen_esc) = (false, false, false, false);
         for part in parts {
             let (k, v) = part.split_once('=')?;
             let num: u64 = v.parse().ok()?;
             match k {
                 "epoch" if !seen_epoch => { c.epoch = num; seen_epoch = true; }
                 "seq" if !seen_seq => { c.seq = num; seen_seq = true; }
-                "unknown" => c.unknown = num,
-                "escalated" => c.escalated_up_to = num,
+                "unknown" if !seen_unknown => { c.unknown = num; seen_unknown = true; }
+                "escalated" if !seen_esc => { c.escalated_up_to = num; seen_esc = true; }
                 name => {
                     let i = REFUSAL_TABLE.iter().position(|(n, _)| *n == name)?;
                     if c.by_name[i] != 0 { return None; }
@@ -379,7 +388,12 @@ impl RefusalCounters {
                 }
             }
         }
-        if !seen_epoch || !seen_seq || c.escalated_up_to > c.unknown { return None; }
+        if !seen_epoch || !seen_seq || !seen_unknown || !seen_esc
+            || c.escalated_up_to > c.unknown { return None; }
+        // Sequence must cover every counted record (council 350):
+        // a smaller seq means replay/truncation, reject whole.
+        let counted = c.by_name.iter().fold(c.unknown, |a, x| a.saturating_add(*x));
+        if c.seq < counted { return None; }
         Some(c)
     }
 
@@ -668,6 +682,13 @@ mod tests {
         let d2 = other.delta_since(&c);
         assert!(d2.reset && !d2.is_silent());
         assert!(d2.render_arabic().contains("تعاودات"));
+        // Spike not laundered: c viewed from other-epoch baseline
+        // carries full current totals (council 350 contrarian).
+        let d3 = c.delta_since(&other);
+        assert!(d3.reset);
+        assert_eq!((d3.safe_stop, d3.named_corruption, d3.unknown_delta), (1, 1, 1));
+        assert_eq!(d.render_arabic(),
+            "رفضات جديدة: قرار 0، توقف بأمان 1، فساد مسمى 1، مجهولة 1 (المجهولة منذ الإقلاع 1)");
         // Persisted round-trip preserves identity + counts.
         let line = c.to_persisted_line();
         assert!(!line.contains("foreign_x"), "unknown detail never persisted: {}", line);
@@ -685,6 +706,10 @@ mod tests {
             "refusal-counters:v1 epoch=7 seq=2 unknown=0 escalated=1",
             "refusal-counters:v2 epoch=7 seq=2 unknown=0 escalated=0",
             "refusal-counters:v1 epoch=7 seq=2 unknown=0 escalated=0 caller_refused:approval_expired=1 caller_refused:approval_expired=2",
+            "refusal-counters:v1 epoch=7 epoch=7 seq=2 unknown=0 escalated=0",
+            "refusal-counters:v1 epoch=7 seq=2 unknown=0 unknown=0 escalated=0",
+            "refusal-counters:v1 epoch=7 seq=1 unknown=2 escalated=0",
+            "refusal-counters:v1 epoch=7 seq=2 unknown=0",
             "",
         ] {
             assert!(RefusalCounters::from_persisted_line(bad).is_none(), "{}", bad);
