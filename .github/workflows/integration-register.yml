@@ -111,6 +111,7 @@ jobs:
           cargo test -p bimo-core golden_edge_table_and_crash_point_restart 2>&1 | tee -a executed.log
           cargo test -p bimo-core shadow_journal_bounded_rotation_faults_and_daily_summary 2>&1 | tee -a executed.log
           cargo test -p bimo-core shadow_journal_eviction_tombstone_cumulative_and_health_sidecar 2>&1 | tee -a executed.log
+          cargo test -p bimo-core shadow_journal_crash_matrix_and_health_identity 2>&1 | tee -a executed.log
           cargo test -p bimo-island bus_replay_golden_trace_and_corrupt_epoch 2>&1 | tee -a executed.log
           cargo test -p bimo-core chain_dispatch_cache_clear_only_and_bounded_queue_named_refusal 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test chain_dispatch_caller chain_dispatch_caller 2>&1 | tee -a executed.log

@@ -507,11 +507,53 @@ pub enum JournalHealth {
     Unknown,
 }
 
-pub fn read_journal_health(dir: &Path, now_secs: u64, max_age_secs: u64) -> JournalHealth {
+/// Journal identity binding (council 327 survivor I16): FNV-1a
+/// over both generations' bytes (presence-marked, rotated first)
+/// plus the summary counters, so a sidecar only reads Fresh for
+/// the exact journal state it was derived from. A swapped,
+/// truncated, appended-after, or counter-forged state mismatches
+/// and reads Unknown — never fresh. Not a MAC: it binds identity
+/// against crash/staleness confusion, not against an attacker who
+/// can rewrite both files (arrival authenticity owns that).
+fn journal_identity(dir: &Path, journal_file: &str, counters: [u64; 4]) -> Option<(u64, u64)> {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut total: u64 = 0;
+    let mix = |hash: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *hash ^= b as u64;
+            *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for name in [format!("{journal_file}.1"), journal_file.to_string()] {
+        match std::fs::read(dir.join(&name)) {
+            Ok(bytes) => {
+                if bytes.len() as u64 > SHADOW_JOURNAL_CAP_BYTES {
+                    return None;
+                }
+                mix(&mut hash, &[0xA5]);
+                mix(&mut hash, &bytes);
+                total += bytes.len() as u64;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => mix(&mut hash, &[0x5A]),
+            Err(_) => return None,
+        }
+    }
+    for c in counters {
+        mix(&mut hash, &c.to_le_bytes());
+    }
+    Some((hash, total))
+}
+
+pub fn read_journal_health(
+    dir: &Path,
+    journal_file: &str,
+    now_secs: u64,
+    max_age_secs: u64,
+) -> JournalHealth {
     let Ok(text) = std::fs::read_to_string(dir.join("initiative-shadow-health.json")) else {
         return JournalHealth::Unknown;
     };
-    if text.len() > 4096 || !text.contains("\"bimo.shadow_journal_health.v1\"") {
+    if text.len() > 4096 || !text.contains("\"bimo.shadow_journal_health.v2\"") {
         return JournalHealth::Unknown;
     }
     let (Some(generated_at), Some(receipts), Some(duplicates), Some(corrupt), Some(evicted)) = (
@@ -523,6 +565,19 @@ pub fn read_journal_health(dir: &Path, now_secs: u64, max_age_secs: u64) -> Jour
     ) else {
         return JournalHealth::Unknown;
     };
+    // Identity must match the journal as it stands now (I16):
+    // missing identity (old v1 sidecar), swapped/truncated/
+    // appended journal, or forged counters all read Unknown.
+    let (Some(journal_id), Some(journal_bytes)) = (
+        field_str(&text, "journal_id").and_then(|s| u64::from_str_radix(s, 16).ok()),
+        field_u64(&text, "journal_bytes"),
+    ) else {
+        return JournalHealth::Unknown;
+    };
+    match journal_identity(dir, journal_file, [receipts, duplicates, corrupt, evicted]) {
+        Some((id, bytes)) if id == journal_id && bytes == journal_bytes => {}
+        _ => return JournalHealth::Unknown,
+    }
     // Stale or future-dated sidecar = unknown, never trusted.
     if generated_at > now_secs || now_secs - generated_at > max_age_secs {
         return JournalHealth::Unknown;
@@ -536,11 +591,21 @@ pub fn read_journal_health(dir: &Path, now_secs: u64, max_age_secs: u64) -> Jour
     }
 }
 
-fn write_health_sidecar(dir: &Path, s: &ShadowDaySummary, now_secs: u64) {
+fn write_health_sidecar(dir: &Path, journal_file: &str, s: &ShadowDaySummary, now_secs: u64) {
     // Best-effort by design (I5): failure here never fails the
-    // refresh and never touches the journal append path.
+    // refresh and never touches the journal append path. Identity
+    // (I16) is computed from the journal as it stands; if it
+    // cannot be read bounded, no sidecar is written at all, so a
+    // stale one can never pair with an unreadable journal.
+    let Some((journal_id, journal_bytes)) = journal_identity(
+        dir,
+        journal_file,
+        [s.receipts, s.duplicates, s.corrupt_lines, s.evicted_receipts_cumulative],
+    ) else {
+        return;
+    };
     let body = format!(
-        "{{\"schema\":\"bimo.shadow_journal_health.v1\",\"generated_at\":{now_secs},\"receipts\":{},\"duplicates\":{},\"corrupt_lines\":{},\"evicted_receipts_cumulative\":{},\"evicted_count_unknown\":{},\"shadow_only\":true}}\n",
+        "{{\"schema\":\"bimo.shadow_journal_health.v2\",\"generated_at\":{now_secs},\"receipts\":{},\"duplicates\":{},\"corrupt_lines\":{},\"evicted_receipts_cumulative\":{},\"evicted_count_unknown\":{},\"journal_id\":\"{journal_id:016x}\",\"journal_bytes\":{journal_bytes},\"shadow_only\":true}}\n",
         s.receipts, s.duplicates, s.corrupt_lines,
         s.evicted_receipts_cumulative, s.evicted_count_unknown
     );
@@ -585,7 +650,7 @@ pub fn refresh_daily_summary(
             std::fs::rename(&tmp, dir.join("initiative-shadow-summary.txt"))
         })
         .map_err(|_| "shadow_summary_write_failed")?;
-    write_health_sidecar(dir, &summary, now_secs);
+    write_health_sidecar(dir, journal_file, &summary, now_secs);
     Ok(summary)
 }
 
@@ -751,16 +816,16 @@ mod tests {
         // stale/missing/corrupt read Unknown, never blocks.
         let now = 1_700_000_100u64;
         refresh_daily_summary(&dir, "initiative-shadow.log.jsonl", now, 10_000).unwrap();
-        match read_journal_health(&dir, now + 60, 3600) {
+        match read_journal_health(&dir, "initiative-shadow.log.jsonl", now + 60, 3600) {
             JournalHealth::Fresh { evicted_receipts_cumulative, .. } => {
                 assert_eq!(evicted_receipts_cumulative, s.evicted_receipts_cumulative);
             }
             other => panic!("expected fresh health, got {other:?}"),
         }
-        assert_eq!(read_journal_health(&dir, now + 7200, 3600), JournalHealth::Unknown);
-        assert_eq!(read_journal_health(&dir, now - 10, 3600), JournalHealth::Unknown);
+        assert_eq!(read_journal_health(&dir, "initiative-shadow.log.jsonl", now + 7200, 3600), JournalHealth::Unknown);
+        assert_eq!(read_journal_health(&dir, "initiative-shadow.log.jsonl", now - 10, 3600), JournalHealth::Unknown);
         std::fs::write(dir.join("initiative-shadow-health.json"), "garbage").unwrap();
-        assert_eq!(read_journal_health(&dir, now, 3600), JournalHealth::Unknown);
+        assert_eq!(read_journal_health(&dir, "initiative-shadow.log.jsonl", now, 3600), JournalHealth::Unknown);
         // Health write blocked (path is a directory): refresh and
         // journaling still succeed — sidecar never blocks.
         std::fs::remove_file(dir.join("initiative-shadow-health.json")).unwrap();
@@ -820,5 +885,93 @@ mod tests {
         // Cap includes tombstone: active never exceeds cap in the
         // many-rotation run above (cap 400 >= 384 reserve path).
         assert!(active.len() as u64 <= cap, "active {} > cap {cap}", active.len());
+    }
+
+    // proves: initiative->supervisor (crash matrix + health identity leg, council 327)
+    #[test]
+    fn shadow_journal_crash_matrix_and_health_identity() {
+        let now = 1_700_000_100u64;
+        let f = "initiative-shadow.log.jsonl";
+        // I16: fresh sidecar binds to exact journal state.
+        let dir = tmpdir("identity");
+        for i in 0..3u64 {
+            append_bounded(&dir, f, &receipt(now + i, "t", i, "would_ask"), 10_000).unwrap();
+        }
+        refresh_daily_summary(&dir, f, now + 10, 10_000).unwrap();
+        assert!(matches!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Fresh { .. }));
+        let sidecar = std::fs::read_to_string(dir.join("initiative-shadow-health.json")).unwrap();
+        let journal = std::fs::read_to_string(dir.join(f)).unwrap();
+        // Appended after sidecar: stale identity -> Unknown.
+        append_bounded(&dir, f, &receipt(now + 9, "t", 9, "would_ask"), 10_000).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        // Swapped journal, same byte length, different content.
+        std::fs::write(dir.join(f), journal.replace("\"t\"", "\"u\"")).unwrap();
+        assert_eq!(std::fs::metadata(dir.join(f)).unwrap().len(), journal.len() as u64);
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        // Truncated journal.
+        std::fs::write(dir.join(f), &journal[..journal.len() / 2]).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        // Forged counters with the true journal restored.
+        std::fs::write(dir.join(f), &journal).unwrap();
+        std::fs::write(dir.join("initiative-shadow-health.json"),
+                       sidecar.replace("\"receipts\":3", "\"receipts\":0")).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        // Torn sidecar write and old v1 schema: Unknown.
+        std::fs::write(dir.join("initiative-shadow-health.json"), &sidecar[..40]).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        std::fs::write(dir.join("initiative-shadow-health.json"),
+                       sidecar.replace("health.v2", "health.v1")).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        // Missing sidecar with non-empty journal: Unknown, and one
+        // corrupt byte in the journal never reads fresh either.
+        std::fs::remove_file(dir.join("initiative-shadow-health.json")).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+        std::fs::write(dir.join("initiative-shadow-health.json"), &sidecar).unwrap();
+        let mut bad = journal.clone().into_bytes();
+        bad[10] ^= 1;
+        std::fs::write(dir.join(f), bad).unwrap();
+        assert_eq!(read_journal_health(&dir, f, now + 20, 3600), JournalHealth::Unknown);
+
+        // I3 crash matrix, filesystem-state per named point:
+        // (a) mid-line append then restart append: torn line counts
+        // corrupt, next receipt whole, nothing double-counted.
+        let d2 = tmpdir("crash-midline");
+        let whole = receipt(now, "a", 1, "would_ask");
+        std::fs::write(d2.join(f), &whole[..whole.len() / 2]).unwrap();
+        append_bounded(&d2, f, &receipt(now + 1, "a", 2, "would_ask"), 10_000).unwrap();
+        let s = refresh_daily_summary(&d2, f, now + 10, 10_000).unwrap();
+        assert_eq!((s.receipts, s.corrupt_lines), (1, 1));
+        // (b) crash after .bak park, before tombstone fold: parked
+        // receipts fold into tombstone on next append, .bak gone.
+        let d3 = tmpdir("crash-parked");
+        std::fs::write(d3.join(format!("{f}.1.bak")), receipt(now, "a", 1, "would_ask")).unwrap();
+        append_bounded(&d3, f, &receipt(now + 1, "a", 2, "would_ask"), 10_000).unwrap();
+        assert!(!d3.join(format!("{f}.1.bak")).exists());
+        let s = refresh_daily_summary(&d3, f, now + 10, 10_000).unwrap();
+        assert_eq!((s.receipts, s.evicted_receipts_cumulative), (1, 1));
+        // (c) non-file .bak: named failure, active untouched.
+        let d4 = tmpdir("crash-bakdir");
+        append_bounded(&d4, f, &receipt(now, "a", 1, "would_ask"), 10_000).unwrap();
+        std::fs::create_dir_all(d4.join(format!("{f}.1.bak"))).unwrap();
+        let before = std::fs::read_to_string(d4.join(f)).unwrap();
+        assert_eq!(append_bounded(&d4, f, &receipt(now + 1, "a", 2, "would_ask"), 10_000),
+                   Err("shadow_journal_rotate_failed"));
+        assert_eq!(std::fs::read_to_string(d4.join(f)).unwrap(), before);
+        // (d) evict mid-batch at the cap-192 chunk boundary:
+        // retained + evicted accounts for every receipt, bounded.
+        let d5 = tmpdir("crash-chunk");
+        let mut batch = String::new();
+        for i in 0..40u64 { batch += &receipt(now + i, "a", i, "would_ask"); }
+        append_bounded_chunked(&d5, f, &batch, 400).unwrap();
+        let s = refresh_daily_summary(&d5, f, now + 100, 10_000).unwrap();
+        assert_eq!(s.receipts + s.evicted_receipts_cumulative, 40);
+        assert!(std::fs::metadata(d5.join(f)).unwrap().len() <= 400);
+        // (e) duplicate re-emit after crash-after-sync: counted as
+        // duplicate, headline receipts unchanged (no double-count).
+        let d6 = tmpdir("crash-dupe");
+        append_bounded(&d6, f, &receipt(now, "a", 1, "would_ask"), 10_000).unwrap();
+        append_bounded(&d6, f, &receipt(now, "a", 1, "would_ask"), 10_000).unwrap();
+        let s = refresh_daily_summary(&d6, f, now + 10, 10_000).unwrap();
+        assert_eq!((s.receipts, s.duplicates), (1, 1));
     }
 }

@@ -415,7 +415,7 @@ fn main() {
         // own state — Unknown is never rendered as healthy.
         {
             let health = bimo_core::shadow_journal::read_journal_health(
-                &data_dir, now_secs, 3600,
+                &data_dir, "initiative-shadow.log.jsonl", now_secs, 3600,
             );
             let (state, evicted) = match health {
                 bimo_core::shadow_journal::JournalHealth::Fresh {
