@@ -315,6 +315,24 @@ jobs:
           STEPS_JSON: ${{ toJSON(steps) }}
           JOB_STATUS: ${{ job.status }}
         run: |
+          # Council 315 survivor: the failure signature JSON is
+          # published to hand-results (readable without artifact
+          # auth), computed once here so BOTH the normal and the
+          # early-no-json paths publish it and record a real sig=.
+          $sigKey = "unavailable"
+          $sigFile = "$env:RUNNER_TEMP\ci-failure-signature.json"
+          $sigScript = "$env:RUNNER_TEMP\ci-failure-signature.py"
+          $sigWf = "$env:RUNNER_TEMP\windows-hand.yml"
+          if ((Test-Path $sigScript) -and (Test-Path $sigWf)) {
+            python $sigScript --order-from-workflow $sigWf --no-summary --out $sigFile | Out-Null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $sigFile)) {
+              $sigObj = Get-Content $sigFile -Raw | ConvertFrom-Json
+              if ($sigObj.first_failed_step) { $sigKey = $sigObj.compare_key } else { $sigKey = "none" }
+            } else {
+              Write-Host "::warning::flake-ledger signature unavailable at publish; sig=unavailable recorded (council 340)"
+              $sigFile = $null
+            }
+          } else { $sigFile = $null }
           if (Test-Path hand-self-test.json) {
             New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\hand-results" | Out-Null
             Move-Item hand-self-test.json "$env:RUNNER_TEMP\hand-results\hand-self-test.json" -Force
@@ -358,26 +376,7 @@ jobs:
             $postcondition = $rep.env_fingerprint.msiserver_postcondition
             if (-not $postcondition) { $postcondition = "msiserver-unknown" }
             $flakeDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            # Council 313 survivor: automatic flake signature ledger.
-            # compare_key at publish time (steps completed so far;
-            # publish/egress/signature tail not yet run) is appended
-            # as sig= so check-flake-rule.py counts repeats per
-            # signature in any 7-day window mechanically. Clean run
-            # or unavailable script = sig=none (named, never guessed);
-            # ledger failure never blocks publishing the evidence.
-            $sigKey = "unavailable"
-            $sigScript = "$env:RUNNER_TEMP\ci-failure-signature.py"
-            $sigWf = "$env:RUNNER_TEMP\windows-hand.yml"
-            if ((Test-Path $sigScript) -and (Test-Path $sigWf)) {
-              $sigTmp = "$env:RUNNER_TEMP\flake-signature.json"
-              python $sigScript --order-from-workflow $sigWf --no-summary --out $sigTmp | Out-Null
-              if ($LASTEXITCODE -eq 0 -and (Test-Path $sigTmp)) {
-                $sigObj = Get-Content $sigTmp -Raw | ConvertFrom-Json
-                if ($sigObj.first_failed_step) { $sigKey = $sigObj.compare_key } else { $sigKey = "none" }
-              } else {
-                Write-Host "::warning::flake-ledger signature unavailable at publish; sig=unavailable recorded (council 340)"
-              }
-            }
+            # Council 313/315: sigKey computed once at step top.
             $flakeLine = "| $runNumber | $($rep.verdict) | $($p81.status) | $kind | $cancelMs | $rc | $runnerName | pre=$precondition | after=$postcondition | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate | sig=$sigKey |"
             $stopTriggered = (($p81.status -eq "fail" -or $p81.status -eq "inconclusive") -and $kind -eq "cancel-cap-tree-alive")
             git config user.name "github-actions[bot]"
@@ -414,8 +413,13 @@ jobs:
               ) | Add-Content -Path hand-flake-log.md -Encoding utf8
             }
             Add-Content -Path hand-flake-log.md -Value $flakeLine -Encoding utf8
+            if ($sigFile -and (Test-Path $sigFile)) { Copy-Item $sigFile ci-failure-signature.json -Force; git add ci-failure-signature.json }
             python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file hand-self-test.json --scan-file hand-flake-log.md
             if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on publish files; nothing pushed" }
+            if (Test-Path ci-failure-signature.json) {
+              python "$env:RUNNER_TEMP\check-publish-egress.py" --scan-file ci-failure-signature.json
+              if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on ci-failure-signature.json; nothing pushed" }
+            }
             $flakeCheck = python "$env:RUNNER_TEMP\check-flake-rule.py" hand-flake-log.md
             Write-Host $flakeCheck
             if ($LASTEXITCODE -ne 0) { throw "flake-rule checker failed on hand-flake-log.md; nothing pushed" }
@@ -449,7 +453,7 @@ jobs:
             $runNumber = "${{ github.run_number }}"
             $runnerName = "${{ runner.name }}"
             $flakeDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            $flakeLine = "| $runNumber | unknown | unknown | early-no-json |  |  | $runnerName | pre=msiserver-unknown | after=msiserver-unknown | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate | sig=unavailable |"
+            $flakeLine = "| $runNumber | unknown | unknown | early-no-json |  |  | $runnerName | pre=msiserver-unknown | after=msiserver-unknown | rule=216-v1 | sha=${{ github.sha }} | date=$flakeDate | sig=$sigKey |"
             Write-Host "::warning::flake-ledger early failure: no hand-self-test.json, recording early-no-json line (council 340)"
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -466,6 +470,14 @@ jobs:
             if (Test-Path $flakeChecker) {
               python $flakeChecker hand-flake-log.md
               if ($LASTEXITCODE -ne 0) { throw "flake-rule checker failed on early flake line; nothing pushed" }
+            }
+            if ($sigFile -and (Test-Path $sigFile)) {
+              Copy-Item $sigFile ci-failure-signature.json -Force
+              if ($checker -and (Test-Path $checker)) {
+                python $checker --scan-file ci-failure-signature.json
+                if ($LASTEXITCODE -ne 0) { throw "publish-egress scan failed closed on early ci-failure-signature.json; nothing pushed" }
+              }
+              git add ci-failure-signature.json
             }
             git add hand-flake-log.md
             git diff --cached --quiet

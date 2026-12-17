@@ -45,6 +45,11 @@ pub enum Verdict {
     Unknown(String),
 }
 
+/// Named cap for every guardian judgment (council 315 survivor):
+/// one bounded path only — `verdict`, `gate` and the chain all read
+/// at most this many bytes; oversize is Unknown, fail-closed.
+pub const GATE_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
 /// The guardian. `base` is an optional path the guardian depends on; when
 /// it is set and does not exist, the guardian is absent (proof 8.7).
 /// `Guardian::default()` is the built-in fingerprint list, always present.
@@ -73,25 +78,11 @@ impl Guardian {
         }
     }
 
-    /// The fingerprint verdict for one file.
+    /// The fingerprint verdict for one file. Council 315 survivor:
+    /// delegates to the bounded path — there is no second,
+    /// unbounded judgment path left to diverge.
     pub fn verdict(&self, path: &Path) -> Verdict {
-        if !self.is_available() {
-            return Verdict::Unknown("guardian_unavailable".to_string());
-        }
-        if !path.exists() {
-            return Verdict::Unknown("file_not_found".to_string());
-        }
-        let bytes = match fs::read(path) {
-            Ok(b) => b,
-            Err(e) => return Verdict::Unknown(format!("read_failed: {}", e)),
-        };
-        if contains_eicar(&bytes) {
-            return Verdict::Block("eicar".to_string());
-        }
-        if sha256_hex(&bytes) == EICAR_SHA256 {
-            return Verdict::Block("eicar".to_string());
-        }
-        Verdict::Clear
+        self.verdict_bounded(path, GATE_MAX_BYTES)
     }
 
     /// Bounded verdict (council 282 condition): reads at most
@@ -142,7 +133,7 @@ impl Guardian {
     /// error naming the reason (`blocked_eicar` /
     /// `guardian_unavailable`).
     pub fn gate(&self, path: &Path) -> Result<(), String> {
-        match self.verdict(path) {
+        match self.verdict_bounded(path, GATE_MAX_BYTES) {
             Verdict::Clear => Ok(()),
             Verdict::Block(reason) => Err(format!("blocked_{}", reason)),
             Verdict::Unknown(reason) => Err(reason),
@@ -266,5 +257,21 @@ mod tests {
     fn eicar_constant_is_68_bytes() {
         assert_eq!(EICAR.len(), 68);
         assert_eq!(sha256_hex(EICAR), EICAR_SHA256);
+    }
+
+    #[test]
+    fn gate_is_bounded_and_names_directory() {
+        // Council 315 survivor: gate() must refuse oversize and
+        // directories by name, never read unbounded.
+        let g = Guardian::default();
+        let dir = std::env::temp_dir().join(format!("bimo-hand-gate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(g.gate(&dir), Err("not_regular_file".to_string()));
+        let big = dir.join("big.bin");
+        fs::write(&big, vec![0u8; (GATE_MAX_BYTES + 1) as usize]).unwrap();
+        assert_eq!(g.gate(&big), Err("file_too_large".to_string()));
+        assert_eq!(g.verdict(&big), Verdict::Unknown("file_too_large".to_string()));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
