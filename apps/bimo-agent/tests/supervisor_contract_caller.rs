@@ -44,7 +44,7 @@ fn supervisor_contract_caller_production_wiring_and_fence() {
         .any(|(n, c, k)| *n == refusal && *c == RefusalCategory::SafeStop && *k >= 1));
 
     // Unknown contract name: named corruption, never softer.
-    let (category, title) = refusal_surface("caller_refused:no_such_name_439");
+    let (category, title) = refusal_surface("caller_refused:no_such_name_439"); // refusal-fixture: unknown-probe
     assert_eq!(category, RefusalCategory::NamedCorruption);
     assert_eq!(title, "فساد مسمى");
 
@@ -80,7 +80,7 @@ fn supervisor_boot_fence_fault_matrix_and_probe_scope() {
         other => panic!("forced-open must halt, got {other:?}"),
     }
     // Unknown name and foreign vocabulary halt too, never softer.
-    for bad in ["caller_refused:no_such_name_456", "totally_foreign", ""] {
+    for bad in ["caller_refused:no_such_name_456", "totally_foreign", ""] { // refusal-fixture: unknown-probe
         assert!(
             matches!(boot_fence_decision(Err(bad.into())), BootFenceDecision::Halt { .. }),
             "{bad} must halt"

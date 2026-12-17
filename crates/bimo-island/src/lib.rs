@@ -1337,6 +1337,129 @@ mod summary_gate_property_tests {
             assert!(presented > 0, "first refusal must present");
         }
     }
+
+    /// Council 325 survivor F2: adversarial coalesce sequences
+    /// against an independent oracle of the alert discipline
+    /// (council 290/324 spec, re-derived here, not copied from the
+    /// gate): same-name run re-presents first + every 100th, name
+    /// change or accepted summary resets the run, at most 5
+    /// presented per 100-refusal window (window survives accepts),
+    /// restart = new gate (counts zero, first refusal presents).
+    /// Every step's presented/coalesced delta must equal the oracle.
+    #[test]
+    fn refusal_coalesce_adversarial_sequences_match_oracle() {
+        #[derive(Default)]
+        struct Oracle {
+            last: Option<&'static str>, run: u64,
+            window: u64, window_presented: u64,
+            presented: u64, coalesced: u64,
+        }
+        impl Oracle {
+            fn refusal(&mut self, name: &'static str) -> bool {
+                self.run = if self.last == Some(name) {
+                    self.run + 1
+                } else { self.last = Some(name); 1 };
+                if self.window >= 100 {
+                    self.window = 0; self.window_presented = 0;
+                }
+                self.window += 1;
+                let due = self.run == 1 || self.run % 100 == 0;
+                let present = due && self.window_presented < 5;
+                if present {
+                    self.window_presented += 1; self.presented += 1;
+                } else { self.coalesced += 1; }
+                present
+            }
+            fn accept(&mut self) { self.last = None; self.run = 0; }
+        }
+        const NAMES: [&str; 6] = [
+            "eye_summary_silent", "eye_summary_from_future",
+            "eye_summary_stale", "eye_summary_replayed",
+            "eye_summary_epoch_unknown", "eye_summary_stale_epoch"];
+        fn step(gate: &mut SummaryGate, oracle: &mut Oracle,
+                name: &'static str, ctx: &str) {
+            let before = gate.refusal_alert_counts();
+            let want = oracle.refusal(name);
+            let got = gate.refusal_alert_decision(name);
+            assert_eq!(got, want, "{ctx} name={name}");
+            let after = gate.refusal_alert_counts();
+            assert_eq!(after, (oracle.presented, oracle.coalesced),
+                "{ctx} counts name={name}");
+            assert_eq!(after.0 - before.0, u64::from(want), "{ctx}");
+        }
+        // Boundary runs crossing 99/100/101 and 199/200/201, then
+        // name churn that tries to buy presentations past the cap.
+        let mut gate = SummaryGate::new();
+        let mut oracle = Oracle::default();
+        for (i, len) in [1u64, 2, 5, 6, 99, 100, 101, 199, 200, 201]
+            .iter().enumerate() {
+            for _ in 0..*len {
+                step(&mut gate, &mut oracle, NAMES[i % 6],
+                     "boundary-run");
+            }
+        }
+        for i in 0..250u64 { // two-name churn
+            step(&mut gate, &mut oracle, NAMES[(i % 2) as usize],
+                 "two-name-churn");
+        }
+        for i in 0..250u64 { // six-name churn
+            step(&mut gate, &mut oracle, NAMES[(i % 6) as usize],
+                 "six-name-churn");
+        }
+        // Accept resets the run but not the window: drive through
+        // the real accept path, oracle mirrors the spec.
+        let mut seq = 0u64;
+        for round in 0..30u64 {
+            seq += 1;
+            assert!(gate.accept(&summary(7, seq, 1000), 1000).is_ok());
+            oracle.accept();
+            for _ in 0..(round % 7 + 1) {
+                step(&mut gate, &mut oracle, NAMES[3], "accept-reset");
+            }
+        }
+        // Restart: a new gate reopens presentation, counts zero.
+        let mut gate = SummaryGate::new();
+        let mut oracle = Oracle::default();
+        assert_eq!(gate.refusal_alert_counts(), (0, 0));
+        for _ in 0..205 {
+            step(&mut gate, &mut oracle, NAMES[0], "restart-run");
+        }
+        assert_eq!(oracle.presented, 3, "first + 100th + 200th");
+        // Random adversarial mix: name churn + accept resets.
+        let mut gate = SummaryGate::new();
+        let mut oracle = Oracle::default();
+        let mut seed = 0x325_325u64;
+        let mut rnd = move || {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            seed
+        };
+        let mut seq = 0u64;
+        for i in 0..20000u64 {
+            match rnd() % 16 {
+                0 => { // accepted summary resets run only
+                    seq += 1;
+                    assert!(gate.accept(&summary(9, seq, 1000), 1000)
+                        .is_ok(), "step {i}");
+                    oracle.accept();
+                }
+                1 => { // burst of one name crossing a boundary
+                    let name = NAMES[(rnd() % 6) as usize];
+                    for _ in 0..(95 + rnd() % 12) {
+                        step(&mut gate, &mut oracle, name, "burst");
+                    }
+                }
+                _ => {
+                    let name = NAMES[(rnd() % 6) as usize];
+                    step(&mut gate, &mut oracle, name, "random");
+                }
+            }
+        }
+        let (presented, coalesced) = gate.refusal_alert_counts();
+        assert_eq!(presented + coalesced,
+                   oracle.presented + oracle.coalesced);
+        assert!(presented > 0 && coalesced > presented,
+            "sequence must coalesce most: {presented}/{coalesced}");
+    }
 }
 
 #[cfg(test)]

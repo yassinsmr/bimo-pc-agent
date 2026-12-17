@@ -23,6 +23,7 @@ on:
       - "scripts/ci-head-classifier.py"
       - "scripts/ci-failure-signature.py"
       - "scripts/check-epoch-minting-checklist.py"
+      - "scripts/check-refusal-fixture-names.py"
       - "scripts/boot-health-digest.py"
       - "scripts/head-receipt.py"
       - ".github/workflows/windows-hand.yml"
@@ -45,6 +46,10 @@ jobs:
         uses: actions/checkout@v4
       - name: Register gate
         run: python3 scripts/check-integration-register.py
+      - name: Refusal fixture-name lint (council 325 F1)
+        run: |
+          python3 scripts/check-refusal-fixture-names.py --selftest
+          python3 scripts/check-refusal-fixture-names.py
       - name: Required-link matrix fresh (council 279 F6)
         run: |
           python3 scripts/gen-required-links.py --check
@@ -114,6 +119,7 @@ jobs:
           cargo test -p bimo-island reason_dictionary_storm 2>&1 | tee -a executed.log
           cargo test -p bimo-island epoch_adversarial_vectors_double_producer_race_and_table_harness 2>&1 | tee -a executed.log
           cargo test -p bimo-island summary_gate_property_sequences_match_oracle_and_invariants 2>&1 | tee -a executed.log
+          cargo test -p bimo-island refusal_coalesce_adversarial_sequences_match_oracle 2>&1 | tee -a executed.log
           cargo test -p bimo-core mint_boot_epoch_increases_and_fails_closed 2>&1 | tee -a executed.log
           cargo test -p bimo-hand ambient_ledger_new_entry_os_mimic_unresolved_blocks_closure 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --bin bimo-agent coalescer_ 2>&1 | tee -a executed.log
