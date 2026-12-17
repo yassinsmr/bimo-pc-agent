@@ -137,6 +137,44 @@ pub struct CapProfile {
     pub max_link_queued: usize,
 }
 
+impl CapProfile {
+    /// Reject a stale/crafted profile (council 346): identity must
+    /// match this build and every cap must be non-zero and inside
+    /// the envelope budget — a serialized profile can never widen
+    /// limits past the compiled ones.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.profile_id != CAPS_PROFILE_ID {
+            return Err("caps_profile_id_mismatch");
+        }
+        if self.schema_version != ENVELOPE_SCHEMA_VERSION {
+            return Err("caps_schema_version_mismatch");
+        }
+        let caps = [
+            self.max_envelope_bytes, self.max_id_bytes, self.max_kind_bytes,
+            self.max_class_bytes, self.max_dedup_key_bytes, self.max_args_bytes,
+            self.max_revert_plan_bytes, self.max_value_depth, self.max_value_nodes,
+            self.max_link_queued,
+        ];
+        if caps.iter().any(|c| *c == 0) {
+            return Err("caps_zero_value");
+        }
+        if self.max_envelope_bytes > MAX_ENVELOPE_BYTES
+            || self.max_args_bytes > MAX_ARGS_BYTES
+            || self.max_revert_plan_bytes > MAX_REVERT_PLAN_BYTES
+            || self.max_id_bytes > MAX_ID_BYTES
+            || self.max_kind_bytes > MAX_KIND_BYTES
+            || self.max_class_bytes > MAX_CLASS_BYTES
+            || self.max_dedup_key_bytes > MAX_DEDUP_KEY_BYTES
+            || self.max_value_depth > MAX_VALUE_DEPTH
+            || self.max_value_nodes > MAX_VALUE_NODES
+            || self.max_link_queued > MAX_LINK_QUEUED
+        {
+            return Err("caps_wider_than_compiled");
+        }
+        Ok(())
+    }
+}
+
 pub fn cap_profile() -> CapProfile {
     CapProfile {
         profile_id: CAPS_PROFILE_ID,
@@ -914,6 +952,19 @@ mod tests {
         assert_eq!(prof.max_link_queued, MAX_LINK_QUEUED);
         let json = serde_json::to_string(&prof).unwrap();
         assert!(json.contains("\"profile_id\":\"caps:v1\""));
+        // Golden serialized numbers (council 346): any cap change
+        // must bump the profile deliberately, never drift silently.
+        assert_eq!(json, "{\"profile_id\":\"caps:v1\",\"schema_version\":1,\"max_envelope_bytes\":65536,\"max_id_bytes\":128,\"max_kind_bytes\":64,\"max_class_bytes\":32,\"max_dedup_key_bytes\":256,\"max_args_bytes\":32768,\"max_revert_plan_bytes\":16384,\"max_value_depth\":32,\"max_value_nodes\":4096,\"max_link_queued\":512}");
+        assert_eq!(prof.validate(), Ok(()));
+        let mut wide = prof.clone();
+        wide.max_args_bytes = MAX_ARGS_BYTES + 1;
+        assert_eq!(wide.validate(), Err("caps_wider_than_compiled"));
+        let mut stale = prof.clone();
+        stale.profile_id = "caps:v0";
+        assert_eq!(stale.validate(), Err("caps_profile_id_mismatch"));
+        let mut zero = prof;
+        zero.max_link_queued = 0;
+        assert_eq!(zero.validate(), Err("caps_zero_value"));
     }
 
     #[test]

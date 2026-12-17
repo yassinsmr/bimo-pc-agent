@@ -20,6 +20,7 @@
   "enable.rs: .store(true) on gate (council 250)",
   ".cargo/config.toml: injects self-test cfg (council 250)",
   "{}: literal guardian cap duplicates CHAIN_MAX_BYTES",
+  "{}: product constant outside self_test.rs (spec 8.11)",
   "{}: execution enabled literal",
   "{}: execution enabled by assignment (council 249 survivor 4)",
   "{}: enable_execution called outside self-test binary",

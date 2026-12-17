@@ -109,6 +109,7 @@ def variants():
       ("outside-hand-ref","crates/bimo-eye/src/lib.rs","pub fn fuzz(){ let _ = enable_execution; }\n"),
       ("gate-cap-duplicate","crates/bimo-hand/src/guardian.rs","\npub const CHAIN_MAX_BYTES: u64 = 1;\n"),
       ("gate-cap-literal","crates/bimo-hand/src/caller.rs","\nfn fuzz_cap() -> u64 { 32 * 1024 * 1024 }\n"),
+      ("product-constant-comment","crates/bimo-hand/src/caller.rs","\n// vlc product constant mutant (cycle 468)\n"),
     ]
     rng.shuffle(out)
     return out

@@ -245,6 +245,10 @@ fn main() {
         link_intake_guard::RefusalCoalescer::new(),
     ));
     let link_duplicates_loop = link_duplicates.clone();
+    // Council 317 S1 / 346: content-free refusal counters by
+    // (field, reason); the production intake path is the counted
+    // one, totals journaled with every intake outcome.
+    let mut link_refusal_counters = bimo_hand::link::LinkRefusalCounters::new();
     // Council 310: crash-loss bound named at every boot — exact
     // counts hold for graceful shutdown; an abrupt kill loses
     // at most JOURNAL_EVERY-1 pending suppressed repeats, and
@@ -889,11 +893,12 @@ fn main() {
             }
         }
         if let Event::LinkEnvelope { raw_json } = ev {
-            let outcome = bimo_hand::link::intake_envelope_json(
+            let outcome = bimo_hand::link::intake_envelope_json_counted(
                 &chain_data_dir,
                 raw_json.as_bytes(),
                 link_last_seen.unwrap_or(0),
                 now_secs,
+                &mut link_refusal_counters,
             );
             let (name, detail) = match &outcome {
                 Ok(bimo_hand::link::IntakeOutcome::Enqueued { id, class }) => (
@@ -964,7 +969,10 @@ fn main() {
                         "first_seen": first_seen,
                         "last_seen": last_seen,
                         "refused_total":
-                            link_refusals_loop.borrow().total_refused()}),
+                            link_refusals_loop.borrow().total_refused(),
+                        "refusal_counters_total": link_refusal_counters.total(),
+                        "refusal_counters_unknown": link_refusal_counters.unknown_count(),
+                        "caps_profile": bimo_hand::link::CAPS_PROFILE_ID}),
                 );
             }
             if log {
