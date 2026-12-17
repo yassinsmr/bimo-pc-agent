@@ -139,10 +139,14 @@ pub struct EyeSummary {
 }
 impl EyeSummary {
     pub const MAX_AGE_SECS: u64 = 120;
+    /// Single source for freshness refusal codes (council 336):
+    /// emitter, dictionary and tests all consume these.
+    pub const FRESHNESS_REFUSAL_CODES: [&'static str; 3] =
+        ["eye_summary_silent", "eye_summary_from_future", "eye_summary_stale"];
     pub fn freshness(&self, now_secs: u64) -> Result<(), &'static str> {
-        if self.seq == 0 { return Err("eye_summary_silent"); }
-        if self.produced_at_secs > now_secs { return Err("eye_summary_from_future"); }
-        if now_secs - self.produced_at_secs > Self::MAX_AGE_SECS { return Err("eye_summary_stale"); }
+        if self.seq == 0 { return Err(Self::FRESHNESS_REFUSAL_CODES[0]); }
+        if self.produced_at_secs > now_secs { return Err(Self::FRESHNESS_REFUSAL_CODES[1]); }
+        if now_secs - self.produced_at_secs > Self::MAX_AGE_SECS { return Err(Self::FRESHNESS_REFUSAL_CODES[2]); }
         Ok(())
     }
     pub fn island_state(&self) -> IslandState {

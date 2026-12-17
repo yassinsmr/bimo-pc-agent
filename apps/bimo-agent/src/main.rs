@@ -206,6 +206,8 @@ fn main() {
     let boot_epoch = mint_boot_epoch(&data_dir.join("boot-epoch"));
     let mut eye = EyeProducer::new(boot_epoch);
     let mut summary_gate = bimo_island::SummaryGate::new();
+    let mut eye_refusal_last: Option<&'static str> = None;
+    let mut eye_refusal_run: u64 = 0;
     // Eye -> island production caller (cycle 437, integration law):
     // the chain outcome's exact journaled surface is presented
     // through the stale-surface gate in this loop, so a replayed
@@ -470,6 +472,17 @@ fn main() {
                 if log {
                     let _ = writeln!(std::io::stderr(), "[eye] summary refused: {name}");
                 }
+                // Council 336: eye refusals journal plain language
+                // for night audio, coalesced first/name-change/100.
+                if eye_refusal_last == Some(name) { eye_refusal_run += 1; }
+                else { eye_refusal_last = Some(name); eye_refusal_run = 1; }
+                if eye_refusal_run == 1 || eye_refusal_run % 100 == 0 {
+                    bimo_hand::append_log_line(&chain_data_dir, "hand.log.jsonl",
+                        &serde_json::json!({"ts": now_secs,
+                            "event": "eye.summary_refused", "reason": name,
+                            "reason_plain": bimo_island::reason_plain(name),
+                            "coalesced_run": eye_refusal_run}));
+                }
             }
         }
         let mut surface_presented = false;
@@ -595,7 +608,7 @@ fn main() {
             // reason code; stale-refusal journal lines coalesce
             // (first of run + every 100, exact count carried).
             let (surface_geo, surface_decision, surface_journal, surface_coalesced) =
-                surface_gate_loop.borrow_mut().decide(&outcome.surface);
+                surface_gate_loop.borrow_mut().decide_at(&outcome.surface, now_secs);
             match surface_geo {
                 Some(geo) => {
                     surface_presented = true;
@@ -611,8 +624,8 @@ fn main() {
                     }
                 }
                 None => {
-                    surface_gate_loop.borrow_mut().record_suppressed(now_secs);
                     if surface_journal {
+                        let storm = surface_gate_loop.borrow().replay_storm_health(now_secs);
                         bimo_hand::append_log_line(
                             &chain_data_dir,
                             "hand.log.jsonl",
@@ -621,8 +634,10 @@ fn main() {
                                 "trace_id": outcome.trace_id,
                                 "reason": surface_decision.code(),
                                 "reason_plain": bimo_island::reason_plain(surface_decision.code()),
-                                "replay_storm": surface_gate_loop.borrow().replay_storm_health(now_secs).level_code,
-                                "replay_storm_window": surface_gate_loop.borrow().replay_storm_health(now_secs).window_count,
+                                "replay_storm": storm.level_code,
+                                "replay_storm_plain": bimo_island::reason_plain(storm.level_code),
+                                "replay_storm_window_lower_bound": storm.window_count,
+                                "replay_storm_window_capped": storm.window_capped,
                                 "coalesced": surface_coalesced,
                                 "suppressed_total": surface_gate_loop.borrow().suppressed_total(),
                                 "seq": outcome.surface.seq}),

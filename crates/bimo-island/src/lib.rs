@@ -193,6 +193,14 @@ impl SurfaceGate {
     /// Caller records each suppressed surface with its clock;
     /// health is display-only (supervisor/night), never a gate.
     pub fn record_suppressed(&mut self, now_secs: u64) { self.storm.record_suppressed(now_secs); }
+    /// Production path (council 336): suppression and storm
+    /// recording are one call, so totals cannot diverge.
+    pub fn decide_at(&mut self, surface: &NeighbourSurface, now_secs: u64)
+        -> (Option<IslandGeometry>, SurfaceDecision, bool, u64) {
+        let out = self.decide(surface);
+        if out.0.is_none() { self.storm.record_suppressed(now_secs); }
+        out
+    }
     pub fn replay_storm_health(&self, now_secs: u64) -> ReplayStormHealth { self.storm.health(now_secs) }
 
     /// Decide + present. Returns (geometry if shown, decision,
@@ -255,9 +263,9 @@ pub const REASON_PLAIN_DICTIONARY: &[(&str, &str)] = &[
     ("eye_summary_replayed", "ملخص العين تعاود، ترفض"),
     ("eye_summary_epoch_unknown", "ما معروفش من أي إقلاع جا ملخص العين، ترفض"),
     ("eye_summary_stale_epoch", "ملخص العين من إقلاع قديم، ترفض"),
-    ("replay_storm_normal", "تكرار الأسطح القديمة في الحد العادي"),
-    ("replay_storm_elevated", "تكرار الأسطح القديمة زاد على العادي"),
-    ("replay_storm_storm", "عاصفة تكرار: أسطح قديمة كتعاود بزاف"),
+    ("replay_storm_normal", "تكرار الأسطح المكبوتة في الحد العادي"),
+    ("replay_storm_elevated", "تكرار الأسطح المكبوتة زاد على العادي"),
+    ("replay_storm_storm", "عاصفة تكرار: أسطح مكبوتة كتعاود بزاف"),
 ];
 pub fn reason_plain(code: &str) -> Option<&'static str> {
     REASON_PLAIN_DICTIONARY.iter().find(|(c, _)| *c == code).map(|(_, t)| *t)
@@ -271,6 +279,7 @@ pub fn reason_plain(code: &str) -> Option<&'static str> {
 pub struct ReplayStormHealth {
     pub level_code: &'static str,
     pub window_count: u64,
+    pub window_capped: bool,
     pub total_suppressed: u64,
 }
 #[derive(Debug)]
@@ -304,7 +313,7 @@ impl ReplayStormTracker {
         let level_code = if window_count >= Self::STORM_AT { "replay_storm_storm" }
             else if window_count >= Self::ELEVATED_AT { "replay_storm_elevated" }
             else { "replay_storm_normal" };
-        ReplayStormHealth { level_code, window_count, total_suppressed: self.total }
+        ReplayStormHealth { level_code, window_count, window_capped: window_count as usize >= self.ring.len(), total_suppressed: self.total }
     }
 }
 
@@ -360,6 +369,9 @@ pub struct SummaryGate {
     refusal_window_presented: u64,
 }
 impl SummaryGate {
+    /// Single source for gate refusal codes (council 336).
+    pub const GATE_REFUSAL_CODES: [&'static str; 3] =
+        ["eye_summary_replayed", "eye_summary_epoch_unknown", "eye_summary_stale_epoch"];
     pub fn new() -> Self { SummaryGate::default() }
     pub fn refusal_counters(&self) -> SummaryRefusalCounters { self.counters }
     /// (presented, coalesced) refusal-Alert counts, exact.
@@ -407,10 +419,10 @@ impl SummaryGate {
         // Freshness first: a stale/future summary from a new epoch
         // must not advance last_epoch and lock out the real boot.
         if let Err(e) = summary.freshness(now_secs) { return Err(self.refuse(e)); }
-        if summary.boot_epoch == 0 { return Err(self.refuse("eye_summary_epoch_unknown")); }
-        if summary.boot_epoch < self.last_epoch { return Err(self.refuse("eye_summary_stale_epoch")); }
+        if summary.boot_epoch == 0 { return Err(self.refuse(Self::GATE_REFUSAL_CODES[1])); }
+        if summary.boot_epoch < self.last_epoch { return Err(self.refuse(Self::GATE_REFUSAL_CODES[2])); }
         if summary.boot_epoch == self.last_epoch && summary.seq <= self.last_seq {
-            return Err(self.refuse("eye_summary_replayed"));
+            return Err(self.refuse(Self::GATE_REFUSAL_CODES[0]));
         }
         // Greater epoch = new boot: seq baseline resets (any greater
         // epoch accepted; requiring +1 would wedge after two restarts).
@@ -1337,9 +1349,10 @@ mod reason_dictionary_storm_tests {
             SurfaceDecision::SuppressedStaleOrReplayed.code(),
             SurfaceDecision::SuppressedDuplicate.code(),
             SurfaceDecision::SuppressedEqualSeqConflict.code(),
-            "eye_summary_silent", "eye_summary_from_future", "eye_summary_stale",
-            "eye_summary_replayed", "eye_summary_epoch_unknown", "eye_summary_stale_epoch",
         ];
+        let emitted: Vec<&str> = emitted.iter().copied()
+            .chain(EyeSummary::FRESHNESS_REFUSAL_CODES)
+            .chain(SummaryGate::GATE_REFUSAL_CODES).collect();
         for code in emitted {
             let plain = reason_plain(code).unwrap_or_else(|| panic!("no plain text for {code}"));
             assert!(!plain.is_empty() && !plain.contains('_'), "{code}: {plain}");
@@ -1367,5 +1380,14 @@ mod reason_dictionary_storm_tests {
         assert_eq!(t.health(1061).level_code, "replay_storm_normal");
         assert_eq!(t.health(999).window_count, 0);
         assert!(reason_plain(h.level_code).is_some());
+        assert!(h.window_capped);
+        // decide_at: storm total == suppressed_total always.
+        let mut g = SurfaceGate::new();
+        let surf = |seq: u64| NeighbourSurface { trace_id: "t".into(), part: "g".into(), seq,
+            state: IslandState::Alert, title: "t".into(), cause: "c".into(), fix_button: "f".into() };
+        g.decide_at(&surf(5), 1000);
+        for _ in 0..30 { g.decide_at(&surf(5), 1000); }
+        assert_eq!(g.replay_storm_health(1000).total_suppressed, g.suppressed_total());
+        assert_eq!(g.suppressed_total(), 30);
     }
 }
