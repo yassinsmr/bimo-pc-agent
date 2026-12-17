@@ -795,6 +795,25 @@ pub fn acknowledge_escape_debt_baseline_advance(
     if baseline_fp == finding_fp || finding_fp.starts_with("unreadable:") {
         return Err("ack_baseline_advance_unstable".to_string());
     }
+    // Council 348 conditions (4 accept-with-conditions, 1 reject):
+    // stability is not legitimacy. Baseline-advance eligibility is
+    // field-level: the sectioned fingerprint must prove Actions
+    // (a=) and Principals (p=) are byte-identical between baseline
+    // and finding — an action/principal mutation on a trusted
+    // pre-existing task is the classic quiet persistence move and
+    // can never be laundered here. Missing section evidence
+    // (legacy/opaque fingerprint) refuses, fail-closed.
+    let section = |fp: &str, key: &str| {
+        fp.split(';')
+            .find_map(|part| part.strip_prefix(key))
+            .map(|v| v.to_string())
+    };
+    for key in ["a=", "p="] {
+        match (section(baseline_fp, key), section(finding_fp, key)) {
+            (Some(b), Some(f)) if b == f && !b.is_empty() => {}
+            _ => return Err("ack_baseline_advance_action_or_principal_changed".to_string()),
+        }
+    }
     let entry = incident
         .get("catalogue_entry")
         .and_then(|v| v.as_str())
@@ -822,6 +841,8 @@ pub fn acknowledge_escape_debt_baseline_advance(
     if let Some(mut value) = read_json_file(&incident_path) {
         value["baseline_advanced"] = json!(true);
         value["cleanup_confirmed"] = json!(false);
+        value["baseline_advance_reason"] =
+            json!("pre-existing-modified, actions+principals identical, two stable re-scans = finding fingerprint (council 348)");
         write_json_file(&incident_path, &value)?;
     }
     Ok(())
@@ -2310,6 +2331,24 @@ mod tests {
         assert_eq!(
             acknowledge_escape_debt_baseline_advance(&dir, "esc-new", &sum),
             Err("ack_baseline_advance_new_entry".to_string())
+        );
+        assert!(escape_debt_block(&dir).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+
+    #[test]
+    fn baseline_advance_refuses_action_change() {
+        // Council 348: a pre-existing task whose Actions section
+        // changed can never baseline-advance, however stable.
+        let dir = test_dir();
+        let base = "t3:w=aaaa;a=1111;p=2222;t=3333;s=4444;o=5555;e=Exec:6666;u=0;x=0";
+        let find = "t3:w=bbbb;a=9999;p=2222;t=3333;s=4444;o=5555;e=Exec:7777;u=0;x=0";
+        record_escape_debt_fingerprinted(&dir, "esc-act", "scheduled-task", "modified T", "inspect", "T", Some(base), Some(find)).unwrap();
+        let sum = escape_ack_challenge(&dir, "esc-act").unwrap()["ack_checksum"].as_str().unwrap().to_string();
+        assert_eq!(
+            acknowledge_escape_debt_baseline_advance(&dir, "esc-act", &sum),
+            Err("ack_baseline_advance_action_or_principal_changed".to_string())
         );
         assert!(escape_debt_block(&dir).is_some());
         let _ = fs::remove_dir_all(&dir);
