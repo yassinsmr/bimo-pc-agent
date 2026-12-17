@@ -45,9 +45,13 @@ pub enum Verdict {
     Unknown(String),
 }
 
-/// Named cap for every guardian judgment (council 315 survivor):
-/// one bounded path only — `verdict`, `gate` and the chain all read
-/// at most this many bytes; oversize is Unknown, fail-closed.
+/// Memory bound for the chain's bounded judgment (council 315
+/// survivor, corrected cycle 467): `verdict_bounded` refuses files
+/// over this size by name. `verdict`/`gate` judge installers of any
+/// size by streaming (bounded memory, full content) — capping the
+/// gate at this size refused every installer over 32 MiB before it
+/// started (Windows Hand runs 102/103: VLC MSI, handler-never-fired
+/// because prepare_execution failed in 18 ms, no install ever ran).
 pub const GATE_MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The guardian. `base` is an optional path the guardian depends on; when
@@ -78,11 +82,52 @@ impl Guardian {
         }
     }
 
-    /// The fingerprint verdict for one file. Council 315 survivor:
-    /// delegates to the bounded path — there is no second,
-    /// unbounded judgment path left to diverge.
+    /// The fingerprint verdict for one file: streamed in bounded
+    /// chunks, so memory stays flat at any file size while the
+    /// whole content is judged (EICAR substring with chunk-boundary
+    /// overlap + incremental SHA-256). One judgment semantics for
+    /// every size — no size-based refusal, no unbounded read.
     pub fn verdict(&self, path: &Path) -> Verdict {
-        self.verdict_bounded(path, GATE_MAX_BYTES)
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        if !self.is_available() {
+            return Verdict::Unknown("guardian_unavailable".to_string());
+        }
+        match fs::metadata(path) {
+            Ok(m) if m.is_file() => {}
+            Ok(_) => return Verdict::Unknown("not_regular_file".to_string()),
+            Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
+        }
+        let mut f = match fs::File::open(path) {
+            Ok(f) => f,
+            Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
+        };
+        match f.metadata() {
+            Ok(m) if m.is_file() => {}
+            _ => return Verdict::Unknown("not_regular_file".to_string()),
+        }
+        let mut hasher = Sha256::new();
+        let mut tail: Vec<u8> = Vec::new();
+        let mut buf = vec![0u8; 1024 * 1024];
+        loop {
+            let n = match f.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(_) => return Verdict::Unknown("read_failed".to_string()),
+            };
+            hasher.update(&buf[..n]);
+            let mut window = std::mem::take(&mut tail);
+            window.extend_from_slice(&buf[..n]);
+            if contains_eicar(&window) {
+                return Verdict::Block("eicar".to_string());
+            }
+            let keep = (EICAR.len() - 1).min(window.len());
+            tail = window[window.len() - keep..].to_vec();
+        }
+        if crate::hex_encode(&hasher.finalize()) == EICAR_SHA256 {
+            return Verdict::Block("eicar".to_string());
+        }
+        Verdict::Clear
     }
 
     /// Bounded verdict (council 282 condition): reads at most
@@ -133,7 +178,7 @@ impl Guardian {
     /// error naming the reason (`blocked_eicar` /
     /// `guardian_unavailable`).
     pub fn gate(&self, path: &Path) -> Result<(), String> {
-        match self.verdict_bounded(path, GATE_MAX_BYTES) {
+        match self.verdict(path) {
             Verdict::Clear => Ok(()),
             Verdict::Block(reason) => Err(format!("blocked_{}", reason)),
             Verdict::Unknown(reason) => Err(reason),
@@ -268,16 +313,26 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(g.gate(&dir), Err("not_regular_file".to_string()));
+        // Cycle 467 regression: a clean installer over the old cap
+        // is judged (streamed), not refused by size; EICAR buried
+        // past the cap and across a chunk boundary still blocks.
         let big = dir.join("big.bin");
         fs::write(&big, vec![0u8; (GATE_MAX_BYTES + 1) as usize]).unwrap();
-        assert_eq!(g.gate(&big), Err("file_too_large".to_string()));
-        assert_eq!(g.verdict(&big), Verdict::Unknown("file_too_large".to_string()));
+        assert_eq!(g.gate(&big), Ok(()));
+        assert_eq!(g.verdict(&big), Verdict::Clear);
+        let mut poisoned = vec![0u8; (GATE_MAX_BYTES + 1) as usize];
+        poisoned.extend_from_slice(EICAR);
+        fs::write(&big, &poisoned).unwrap();
+        assert_eq!(g.verdict(&big), Verdict::Block("eicar".to_string()));
+        assert_eq!(g.gate(&big), Err("blocked_eicar".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn gate_boundary_exact_cap() {
-        // Council 342 condition: at-cap is judged, cap+1 refused.
+        // Council 342 boundary, corrected cycle 467: at-cap and
+        // cap+1 clean files are both judged by streaming; the cap
+        // bounds only verdict_bounded (chain), asserted there.
         let g = Guardian::default();
         let dir = std::env::temp_dir().join(format!("bimo-hand-gateb-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -287,7 +342,8 @@ mod tests {
         assert_eq!(g.gate(&at), Ok(()));
         let over = dir.join("over.bin");
         fs::write(&over, vec![0u8; (GATE_MAX_BYTES + 1) as usize]).unwrap();
-        assert_eq!(g.gate(&over), Err("file_too_large".to_string()));
+        assert_eq!(g.gate(&over), Ok(()));
+        assert_eq!(g.verdict_bounded(&over, GATE_MAX_BYTES), Verdict::Unknown("file_too_large".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }
 }

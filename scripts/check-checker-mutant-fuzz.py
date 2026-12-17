@@ -107,6 +107,8 @@ def variants():
       ("brakes-assert-suffix","crates/bimo-hand/src/bin/brakes_drill.rs",R("assert!(!EXEC_ENABLED,","assert!(!EXEC_ENABLED_X,")),
       ("mint-token-suffix","crates/bimo-hand/src/caller.rs",R("production_mint_disabled_shadow_only_council182\"","production_mint_disabled_shadow_only_council182_x\"")),
       ("outside-hand-ref","crates/bimo-eye/src/lib.rs","pub fn fuzz(){ let _ = enable_execution; }\n"),
+      ("gate-cap-duplicate","crates/bimo-hand/src/guardian.rs","\npub const GATE_MAX_BYTES: u64 = 1;\n"),
+      ("gate-cap-literal","crates/bimo-hand/src/caller.rs","\nfn fuzz_cap() -> u64 { 32 * 1024 * 1024 }\n"),
     ]
     rng.shuffle(out)
     return out
