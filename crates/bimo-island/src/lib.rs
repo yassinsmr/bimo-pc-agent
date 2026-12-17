@@ -170,6 +170,7 @@ pub struct SurfaceGate {
     suppressed_since_journal: u64,
     last_was_suppressed: bool,
     last_fingerprint: Option<(IslandState, String, String)>,
+    storm: ReplayStormTracker,
 }
 
 impl SurfaceGate {
@@ -189,6 +190,10 @@ impl SurfaceGate {
     /// journals this marker at boot (council 308).
     pub fn volatile_restart(&self) -> bool { self.last_seq == 0 }
     pub fn suppressed_total(&self) -> u64 { self.suppressed_total }
+    /// Caller records each suppressed surface with its clock;
+    /// health is display-only (supervisor/night), never a gate.
+    pub fn record_suppressed(&mut self, now_secs: u64) { self.storm.record_suppressed(now_secs); }
+    pub fn replay_storm_health(&self, now_secs: u64) -> ReplayStormHealth { self.storm.health(now_secs) }
 
     /// Decide + present. Returns (geometry if shown, decision,
     /// journal-worthy, coalesced suppressions since last journal
@@ -230,6 +235,76 @@ impl SurfaceGate {
     /// Some(geometry) if accepted and presented, None if stale.
     pub fn accept(&mut self, surface: &NeighbourSurface) -> Option<IslandGeometry> {
         self.decide(surface).0
+    }
+}
+
+
+/// Plain-language reason dictionary (council 309 survivor 1):
+/// generated from the codes this crate actually emits — every
+/// SurfaceDecision code and every eye-summary refusal name has
+/// exactly one simple sentence for the island / night audio.
+/// Unknown code = None, never an invented explanation.
+pub const REASON_PLAIN_DICTIONARY: &[(&str, &str)] = &[
+    ("surface_shown_newer", "بان سطح جديد وخدا بلاصة اللي كان"),
+    ("island_surface_stale_or_replayed", "سطح قديم ولا معاود ما بانش"),
+    ("island_surface_duplicate", "نفس السطح تعاود، ما بانش مرة أخرى"),
+    ("island_surface_equal_seq_conflict", "جوج أسطح بنفس الرقم ومختلفين، الثاني ما بانش"),
+    ("eye_summary_silent", "العين ساكتة، ما وصل حتى ملخص"),
+    ("eye_summary_from_future", "ملخص العين جاي من وقت في المستقبل، ترفض"),
+    ("eye_summary_stale", "ملخص العين قديم، ترفض"),
+    ("eye_summary_replayed", "ملخص العين تعاود، ترفض"),
+    ("eye_summary_epoch_unknown", "ما معروفش من أي إقلاع جا ملخص العين، ترفض"),
+    ("eye_summary_stale_epoch", "ملخص العين من إقلاع قديم، ترفض"),
+    ("replay_storm_normal", "تكرار الأسطح القديمة في الحد العادي"),
+    ("replay_storm_elevated", "تكرار الأسطح القديمة زاد على العادي"),
+    ("replay_storm_storm", "عاصفة تكرار: أسطح قديمة كتعاود بزاف"),
+];
+pub fn reason_plain(code: &str) -> Option<&'static str> {
+    REASON_PLAIN_DICTIONARY.iter().find(|(c, _)| *c == code).map(|(_, t)| *t)
+}
+
+/// Replay-storm health signal (council 309 survivor 2): display
+/// only for supervisor / night audio — it never changes a gate
+/// decision. Bounded ring of suppression timestamps; exact total
+/// kept separately so overflow loses timing, never the count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplayStormHealth {
+    pub level_code: &'static str,
+    pub window_count: u64,
+    pub total_suppressed: u64,
+}
+#[derive(Debug)]
+pub struct ReplayStormTracker {
+    ring: [u64; 128],
+    head: usize,
+    filled: usize,
+    total: u64,
+}
+impl Default for ReplayStormTracker {
+    fn default() -> Self { Self { ring: [0; 128], head: 0, filled: 0, total: 0 } }
+}
+impl ReplayStormTracker {
+    pub const WINDOW_SECS: u64 = 60;
+    pub const ELEVATED_AT: u64 = 20;
+    pub const STORM_AT: u64 = 100;
+    pub fn new() -> Self { Self::default() }
+    pub fn record_suppressed(&mut self, now_secs: u64) {
+        self.ring[self.head] = now_secs;
+        self.head = (self.head + 1) % self.ring.len();
+        self.filled = (self.filled + 1).min(self.ring.len());
+        self.total = self.total.saturating_add(1);
+    }
+    /// Window count is a lower bound once the ring wraps (named:
+    /// timing beyond 128 in-window suppressions is not retained,
+    /// but STORM_AT < ring size so the level stays exact).
+    pub fn health(&self, now_secs: u64) -> ReplayStormHealth {
+        let window_count = self.ring[..self.filled].iter()
+            .filter(|&&t| now_secs.saturating_sub(t) < Self::WINDOW_SECS && t <= now_secs)
+            .count() as u64;
+        let level_code = if window_count >= Self::STORM_AT { "replay_storm_storm" }
+            else if window_count >= Self::ELEVATED_AT { "replay_storm_elevated" }
+            else { "replay_storm_normal" };
+        ReplayStormHealth { level_code, window_count, total_suppressed: self.total }
     }
 }
 
@@ -1249,5 +1324,48 @@ mod summary_gate_property_tests {
                  {refused} refusals");
             assert!(presented > 0, "first refusal must present");
         }
+    }
+}
+
+#[cfg(test)]
+mod reason_dictionary_storm_tests {
+    use super::*;
+    #[test]
+    fn dictionary_covers_every_emitted_code_exactly_once() {
+        let emitted = [
+            SurfaceDecision::ShownNewer.code(),
+            SurfaceDecision::SuppressedStaleOrReplayed.code(),
+            SurfaceDecision::SuppressedDuplicate.code(),
+            SurfaceDecision::SuppressedEqualSeqConflict.code(),
+            "eye_summary_silent", "eye_summary_from_future", "eye_summary_stale",
+            "eye_summary_replayed", "eye_summary_epoch_unknown", "eye_summary_stale_epoch",
+        ];
+        for code in emitted {
+            let plain = reason_plain(code).unwrap_or_else(|| panic!("no plain text for {code}"));
+            assert!(!plain.is_empty() && !plain.contains('_'), "{code}: {plain}");
+            assert_eq!(REASON_PLAIN_DICTIONARY.iter().filter(|(c, _)| *c == code).count(), 1);
+        }
+        assert_eq!(reason_plain("no_such_code"), None);
+        let mut codes: Vec<_> = REASON_PLAIN_DICTIONARY.iter().map(|(c, _)| *c).collect();
+        codes.sort(); codes.dedup();
+        assert_eq!(codes.len(), REASON_PLAIN_DICTIONARY.len(), "duplicate dictionary code");
+    }
+    #[test]
+    fn replay_storm_levels_window_and_exact_total() {
+        let mut t = ReplayStormTracker::new();
+        assert_eq!(t.health(1000).level_code, "replay_storm_normal");
+        for _ in 0..19 { t.record_suppressed(1000); }
+        assert_eq!(t.health(1000).level_code, "replay_storm_normal");
+        t.record_suppressed(1000);
+        assert_eq!(t.health(1000).level_code, "replay_storm_elevated");
+        for _ in 0..200 { t.record_suppressed(1000); }
+        let h = t.health(1000);
+        assert_eq!(h.level_code, "replay_storm_storm");
+        assert_eq!(h.total_suppressed, 220);
+        assert!(h.window_count <= 128);
+        // Window expires; future timestamps never count.
+        assert_eq!(t.health(1061).level_code, "replay_storm_normal");
+        assert_eq!(t.health(999).window_count, 0);
+        assert!(reason_plain(h.level_code).is_some());
     }
 }

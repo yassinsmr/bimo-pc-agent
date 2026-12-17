@@ -611,6 +611,7 @@ fn main() {
                     }
                 }
                 None => {
+                    surface_gate_loop.borrow_mut().record_suppressed(now_secs);
                     if surface_journal {
                         bimo_hand::append_log_line(
                             &chain_data_dir,
@@ -619,6 +620,9 @@ fn main() {
                                 "event": "chain.surface_refused",
                                 "trace_id": outcome.trace_id,
                                 "reason": surface_decision.code(),
+                                "reason_plain": bimo_island::reason_plain(surface_decision.code()),
+                                "replay_storm": surface_gate_loop.borrow().replay_storm_health(now_secs).level_code,
+                                "replay_storm_window": surface_gate_loop.borrow().replay_storm_health(now_secs).window_count,
                                 "coalesced": surface_coalesced,
                                 "suppressed_total": surface_gate_loop.borrow().suppressed_total(),
                                 "seq": outcome.surface.seq}),
