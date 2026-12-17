@@ -7,12 +7,12 @@
     "vlc-constants-check"
   ],
   "first_failed_step": "vlc-constants-check",
-  "head_sha": "50f69928b86d9cd22dceed8f18ee265a6dfa5368",
+  "head_sha": "dd26986cac8520a7f9a58f811fec827bad564228",
   "job": "hand",
   "job_status": "failure",
   "ref": "refs/heads/main",
   "run_attempt": "1",
-  "run_id": "49991322424",
+  "run_id": "49991617982",
   "schema": "ci-failure-signature-v1",
   "signature_id": "693022b05f79ea13",
   "workflow": "Windows Hand"
