@@ -35,6 +35,23 @@ ROOT = Path(__file__).resolve().parent.parent
 TABLE_SRC = ROOT / "crates/bimo-hand/src/refusal.rs"
 UNITS = ("caller_refused", "enable_refused", "enable_act_refused",
          "enable_undo_refused")
+# Council 355 conditions: exclusions are enumerated, never silent.
+# A new *_refused wrapper unit or a new marked unknown-probe fails
+# until it is listed here with its rationale in the same diff.
+ALLOWED_WRAPPERS = {
+    "delegation_escape_refused": "brake vocabulary, own mapping",
+    "permit_refused": "wrapper prefix around brake reason",
+    "caller_journal_refused": "journal-write failure wrapper, "
+        "detail is record name + io kind, not table vocabulary",
+    "enable_journal_refused": "journal-write failure wrapper, "
+        "detail is record name + io kind, not table vocabulary",
+}
+EXPECTED_MARKED_PROBES = {
+    ("apps/bimo-agent/tests/supervisor_contract_caller.rs",
+     "caller_refused:no_such_name_439"),
+    ("apps/bimo-agent/tests/supervisor_contract_caller.rs",
+     "caller_refused:no_such_name_456"),
+}
 TABLE_RE = re.compile(
     r'\(\"((?:caller|enable|enable_act|enable_undo)_refused:[a-z0-9_]+)\"'
     r',\s*RefusalCategory::(\w+)\)')
@@ -72,10 +89,22 @@ def lint_sources(sources, table_names):
             if f"{unit}:{{" in text:
                 problems.append(
                     f"{path}: dynamic refusal construction {unit}:{{")
+        for unit in sorted(set(re.findall(
+                r'"([a-z][a-z0-9_]*_refused):' , text))):
+            if unit not in UNITS and unit not in ALLOWED_WRAPPERS:
+                problems.append(
+                    f"{path}: unlisted refusal wrapper {unit}:"
+                    " (allowlist with rationale or bring in scope)")
         marked = set()
         for line in text.splitlines():
             if "refusal-fixture: unknown-probe" in line:
-                marked.update(extract_names(line))
+                for name in extract_names(line):
+                    marked.add(name)
+                    if (path, name) not in EXPECTED_MARKED_PROBES:
+                        problems.append(
+                            f"{path}: unlisted unknown-probe {name}"
+                            " (enumerate in EXPECTED_MARKED_PROBES"
+                            " with reason in same diff)")
         for name in sorted(set(extract_names(text)) - marked):
             if name not in table_names:
                 problems.append(
@@ -131,12 +160,13 @@ def selftest():
     assert lint_sources(
         {"a.rs": '"delegation_escape_refused:shell-interpreter"'},
         names) == []
-    # Deliberate unknown probe passes only when explicitly marked.
+    # Deliberate unknown probe: unmarked fails; marked but
+    # unlisted also fails (council 355 enumeration condition).
     probe = '"caller_refused:no_such_name_999"'
     assert len(lint_sources({"a.rs": probe}, names)) == 1
     assert lint_sources(
         {"a.rs": probe + " // refusal-fixture: unknown-probe"},
-        names) == []
+        names), "marked-but-unlisted probe must fail"
     # Dynamic construction fails closed.
     dyn = lint_sources({"a.rs": 'format!("caller_refused:{}", r)'},
                        names)
@@ -146,9 +176,21 @@ def selftest():
     assert len(gen) == 3, gen
     for line in gen:
         assert line.split(": ", 1)[1] in names, line
-    # The real tree is clean right now (lint proves itself on it).
-    real = lint_sources(collect_sources(), names)
+    # Council 355 mutants: unlisted wrapper / unlisted marked
+    # probe must go red, not merely pass a clean tree.
+    assert lint_sources({"a.rs": '"newgate_refused:whatever"'},
+                        names), "wrapper mutant must fail"
+    assert lint_sources(
+        {"a.rs": '"caller_refused:no_such_x"'
+                 " // refusal-fixture: unknown-probe"}, names), \
+        "unlisted marked probe must fail"
+    # The real tree is clean right now (lint proves itself on it),
+    # and every enumerated probe is still present (no stale list).
+    sources = collect_sources()
+    real = lint_sources(sources, names)
     assert real == [], real
+    for path, name in EXPECTED_MARKED_PROBES:
+        assert name in sources.get(path, ""), f"stale probe {name}"
     print("refusal_fixture_names_selftest: True")
     return 0
 
@@ -175,7 +217,9 @@ def main(argv):
             print(" ", p)
         return 1
     print(f"refusal fixture lint: clean "
-          f"({len(table)} table names)")
+          f"({len(table)} table names, "
+          f"{len(EXPECTED_MARKED_PROBES)} marked probes, "
+          f"{len(ALLOWED_WRAPPERS)} allowed wrappers)")
     return 0
 
 
