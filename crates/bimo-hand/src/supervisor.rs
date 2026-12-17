@@ -142,6 +142,20 @@ pub fn refusal_night_delta(baseline: &crate::refusal::RefusalCounters) -> Option
     }
 }
 
+/// Structured refusal delta from the live counters (council 319
+/// S1); None only on poisoned lock = named unknown, never zero.
+pub fn refusal_delta(
+    baseline: &crate::refusal::RefusalCounters,
+) -> Option<crate::refusal::RefusalDelta> {
+    REFUSAL_COUNTERS.lock().ok().map(|c| c.delta_since(baseline))
+}
+
+/// Stamp the boot epoch on the live counters once (council 319
+/// S2); false = refused (already stamped/recorded), never forced.
+pub fn refusal_stamp_epoch(epoch: u64) -> bool {
+    REFUSAL_COUNTERS.lock().map(|mut c| c.stamp_epoch(epoch)).unwrap_or(false)
+}
+
 pub fn refusal_unknown_escalation_peek() -> Option<u64> {
     REFUSAL_COUNTERS.lock().ok().and_then(|c| c.peek_unknown_escalation())
 }

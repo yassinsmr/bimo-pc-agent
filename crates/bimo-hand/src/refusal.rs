@@ -197,11 +197,54 @@ pub struct RefusalCounters {
     by_name: [u64; REFUSAL_TABLE.len()],
     unknown: u64,
     escalated_up_to: u64,
+    /// Council 319 S2: boot epoch this counter instance belongs to
+    /// (0 = unstamped) and a per-record sequence. A baseline clone
+    /// carries both, so a reset/restart/stale baseline is detectable
+    /// by identity, not only by counts going backwards.
+    epoch: u64,
+    seq: u64,
 }
 
 impl Default for RefusalCounters {
     fn default() -> Self {
-        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, escalated_up_to: 0 }
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, escalated_up_to: 0, epoch: 0, seq: 0 }
+    }
+}
+
+/// Structured refusal delta value (council 319 S1). Machine
+/// fields only; `render_arabic` is the sole Arabic layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusalDelta {
+    pub decide: u64,
+    pub safe_stop: u64,
+    /// Includes the unknown delta (unknowns are NamedCorruption).
+    pub named_corruption: u64,
+    pub unknown_delta: u64,
+    pub unknown_total: u64,
+    pub baseline_epoch: u64,
+    pub epoch: u64,
+    pub baseline_seq: u64,
+    pub seq: u64,
+    pub reset: bool,
+}
+
+impl RefusalDelta {
+    pub fn is_silent(&self) -> bool {
+        !self.reset && self.decide == 0 && self.safe_stop == 0
+            && self.named_corruption == 0 && self.unknown_delta == 0
+    }
+
+    /// Arabic night-audio rendering — presentation only.
+    pub fn render_arabic(&self) -> String {
+        if self.reset {
+            return format!(
+                "عدادات الرفض تعاودات من الصفر (إعادة تشغيل أو تصفير): المجهولة منذ الإقلاع {}",
+                self.unknown_total);
+        }
+        format!(
+            "رفضات جديدة: قرار {}، توقف بأمان {}، فساد مسمى {}، مجهولة {} (المجهولة منذ الإقلاع {})",
+            self.decide, self.safe_stop, self.named_corruption,
+            self.unknown_delta, self.unknown_total)
     }
 }
 
@@ -211,11 +254,27 @@ impl RefusalCounters {
     }
 
     pub const fn new_const() -> Self {
-        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, escalated_up_to: 0 }
+        Self { by_name: [0; REFUSAL_TABLE.len()], unknown: 0, escalated_up_to: 0, epoch: 0, seq: 0 }
+    }
+
+    pub fn epoch(&self) -> u64 { self.epoch }
+    pub fn seq(&self) -> u64 { self.seq }
+
+    /// Stamp the boot epoch once (council 319 S2). Refuses to
+    /// re-stamp a different epoch over recorded counts: that would
+    /// launder a reset into continuity. Returns true when stamped
+    /// (or already this epoch).
+    pub fn stamp_epoch(&mut self, epoch: u64) -> bool {
+        if epoch == 0 { return false; }
+        if self.epoch == epoch { return true; }
+        if self.epoch != 0 || self.seq != 0 { return false; }
+        self.epoch = epoch;
+        true
     }
 
     /// Record one refusal; returns its category (unknown = corruption).
     pub fn record(&mut self, name: &str) -> RefusalCategory {
+        self.seq = self.seq.saturating_add(1);
         match table_index(name) {
             Some(i) => {
                 self.by_name[i] = self.by_name[i].saturating_add(1);
@@ -242,12 +301,13 @@ impl RefusalCounters {
         self.unknown
     }
 
-    /// Night-audio delta since a baseline clone (council 273 I8):
-    /// silent (None) when nothing changed; otherwise one plain line
-    /// with per-category deltas. The unknown delta is always named
-    /// explicitly in the line, never folded silently into corruption,
-    /// and an unknown-only change still produces the line.
-    pub fn night_delta_since(&self, baseline: &RefusalCounters) -> Option<String> {
+    /// Structured refusal delta (council 319 S1): the value
+    /// consumers (night audio, UI, log search) read; Arabic is a
+    /// separate rendering layer (`RefusalDelta::render_arabic`),
+    /// never parsed back. `reset` is true when the baseline is
+    /// from another epoch, ahead in sequence, or ahead in any
+    /// count — a restart/reset/corrupt baseline, never silent zero.
+    pub fn delta_since(&self, baseline: &RefusalCounters) -> RefusalDelta {
         let (mut d, mut s, mut n) = (0u64, 0u64, 0u64);
         for ((_, cat), (cur, base)) in REFUSAL_TABLE.iter()
             .zip(self.by_name.iter().zip(baseline.by_name.iter())) {
@@ -258,23 +318,69 @@ impl RefusalCounters {
                 RefusalCategory::NamedCorruption => n = n.saturating_add(delta),
             }
         }
-        // Council 318: a backwards baseline (restart/reset/corrupt
-        // clone) must never render as silent zero.
-        if self.unknown < baseline.unknown
-            || self.by_name.iter().zip(baseline.by_name.iter()).any(|(c, b)| c < b) {
-            return Some(format!(
-                "عدادات الرفض تعاودات من الصفر (إعادة تشغيل أو تصفير): المجهولة منذ الإقلاع {}",
-                self.unknown
-            ));
-        }
+        let reset = (self.epoch != 0 && baseline.epoch != 0 && self.epoch != baseline.epoch)
+            || self.seq < baseline.seq
+            || self.unknown < baseline.unknown
+            || self.by_name.iter().zip(baseline.by_name.iter()).any(|(c, b)| c < b);
         let unknown_delta = self.unknown.saturating_sub(baseline.unknown);
-        if d == 0 && s == 0 && n == 0 && unknown_delta == 0 {
-            return None;
+        RefusalDelta {
+            decide: d, safe_stop: s,
+            named_corruption: n.saturating_add(unknown_delta),
+            unknown_delta, unknown_total: self.unknown,
+            baseline_epoch: baseline.epoch, epoch: self.epoch,
+            baseline_seq: baseline.seq, seq: self.seq,
+            reset,
         }
-        Some(format!(
-            "رفضات جديدة: قرار {}، توقف بأمان {}، فساد مسمى {}، مجهولة {} (المجهولة منذ الإقلاع {})",
-            d, s, n.saturating_add(unknown_delta), unknown_delta, self.unknown
-        ))
+    }
+
+    /// Night-audio delta since a baseline clone (council 273 I8):
+    /// silent (None) when nothing changed; otherwise the Arabic
+    /// rendering of the structured delta. The unknown delta is
+    /// always named explicitly, never folded silently into
+    /// corruption, and an unknown-only change still speaks.
+    pub fn night_delta_since(&self, baseline: &RefusalCounters) -> Option<String> {
+        let delta = self.delta_since(baseline);
+        if delta.is_silent() { None } else { Some(delta.render_arabic()) }
+    }
+
+    /// Persist counters with their epoch/sequence identity
+    /// (council 319 S2) as one bounded line:
+    /// `refusal-counters:v1 epoch=E seq=S unknown=U escalated=X name=count,...`
+    /// Only closed-table base names, never detail. Parsing is
+    /// fail-closed: any unknown field/name or malformed number
+    /// rejects the whole line (None), never a partial restore.
+    pub fn to_persisted_line(&self) -> String {
+        let mut out = format!(
+            "refusal-counters:v1 epoch={} seq={} unknown={} escalated={}",
+            self.epoch, self.seq, self.unknown, self.escalated_up_to);
+        for ((name, _), c) in REFUSAL_TABLE.iter().zip(self.by_name.iter()) {
+            if *c > 0 { out.push_str(&format!(" {}={}", name, c)); }
+        }
+        out
+    }
+
+    pub fn from_persisted_line(line: &str) -> Option<RefusalCounters> {
+        let mut parts = line.split_whitespace();
+        if parts.next()? != "refusal-counters:v1" { return None; }
+        let mut c = RefusalCounters::new();
+        let (mut seen_epoch, mut seen_seq) = (false, false);
+        for part in parts {
+            let (k, v) = part.split_once('=')?;
+            let num: u64 = v.parse().ok()?;
+            match k {
+                "epoch" if !seen_epoch => { c.epoch = num; seen_epoch = true; }
+                "seq" if !seen_seq => { c.seq = num; seen_seq = true; }
+                "unknown" => c.unknown = num,
+                "escalated" => c.escalated_up_to = num,
+                name => {
+                    let i = REFUSAL_TABLE.iter().position(|(n, _)| *n == name)?;
+                    if c.by_name[i] != 0 { return None; }
+                    c.by_name[i] = num;
+                }
+            }
+        }
+        if !seen_epoch || !seen_seq || c.escalated_up_to > c.unknown { return None; }
+        Some(c)
     }
 
     /// Delivery-safe escalation (council 318): peek the cumulative
@@ -533,6 +639,56 @@ mod tests {
         let fresh = RefusalCounters::new();
         let line = fresh.night_delta_since(&c).expect("reset baseline speaks");
         assert!(line.contains("تعاودات"), "{}", line);
+    }
+
+    #[test]
+    fn structured_delta_epoch_seq_persisted_roundtrip_fail_closed() {
+        // Council 319 S1+S2: structured value, Arabic separate;
+        // epoch/seq identity detects reset; persisted line
+        // round-trips and rejects foreign/malformed input whole.
+        let mut c = RefusalCounters::new();
+        assert!(c.stamp_epoch(7));
+        assert!(c.stamp_epoch(7));
+        assert!(!c.stamp_epoch(8), "no re-stamp over identity");
+        assert!(!RefusalCounters::new().stamp_epoch(0));
+        let base = c.clone();
+        c.record("caller_refused:approval_expired");
+        c.record("foreign_x");
+        assert_eq!(c.seq(), 2);
+        assert!(!c.stamp_epoch(9), "no re-stamp over recorded counts");
+        let d = c.delta_since(&base);
+        assert_eq!((d.decide, d.safe_stop, d.named_corruption, d.unknown_delta), (0, 1, 1, 1));
+        assert_eq!((d.baseline_epoch, d.epoch, d.baseline_seq, d.seq, d.reset), (7, 7, 0, 2, false));
+        assert!(!d.is_silent());
+        assert!(d.render_arabic().contains("مجهولة 1"));
+        assert_eq!(c.night_delta_since(&base), Some(d.render_arabic()));
+        // Other-epoch baseline = reset even with lower counts.
+        let mut other = RefusalCounters::new();
+        assert!(other.stamp_epoch(8));
+        let d2 = other.delta_since(&c);
+        assert!(d2.reset && !d2.is_silent());
+        assert!(d2.render_arabic().contains("تعاودات"));
+        // Persisted round-trip preserves identity + counts.
+        let line = c.to_persisted_line();
+        assert!(!line.contains("foreign_x"), "unknown detail never persisted: {}", line);
+        let back = RefusalCounters::from_persisted_line(&line).expect("roundtrip");
+        assert_eq!((back.epoch(), back.seq(), back.unknown_count()), (7, 2, 1));
+        assert_eq!(back.snapshot(), c.snapshot());
+        assert!(back.delta_since(&c).is_silent());
+        // Fail-closed parse: foreign name, bad number, missing
+        // epoch/seq, escalated>unknown, duplicate name.
+        for bad in [
+            "refusal-counters:v1 epoch=7 seq=2 unknown=0 escalated=0 foreign=1",
+            "refusal-counters:v1 epoch=7 seq=x unknown=0 escalated=0",
+            "refusal-counters:v1 seq=2 unknown=0 escalated=0",
+            "refusal-counters:v1 epoch=7 unknown=0 escalated=0",
+            "refusal-counters:v1 epoch=7 seq=2 unknown=0 escalated=1",
+            "refusal-counters:v2 epoch=7 seq=2 unknown=0 escalated=0",
+            "refusal-counters:v1 epoch=7 seq=2 unknown=0 escalated=0 caller_refused:approval_expired=1 caller_refused:approval_expired=2",
+            "",
+        ] {
+            assert!(RefusalCounters::from_persisted_line(bad).is_none(), "{}", bad);
+        }
     }
 
     #[test]
