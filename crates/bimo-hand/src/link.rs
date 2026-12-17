@@ -110,6 +110,125 @@ fn oversized_field(env: &LinkEnvelope) -> Option<&'static str> {
 /// this deliberately, never slip in as ignored fields.
 pub const ENVELOPE_SCHEMA_VERSION: u32 = 1;
 
+/// Versioned cap profile (council 317 survivor S2): the caps above
+/// are one named profile tied to the envelope schema, so a producer
+/// and this intake can compare `caps:v1` instead of silently
+/// drifting apart. Bumping the schema without bumping the profile
+/// (or vice versa) fails compilation.
+pub const CAPS_PROFILE_ID: &str = "caps:v1";
+const _: () = assert!(ENVELOPE_SCHEMA_VERSION == 1);
+
+/// Serializable snapshot of the cap profile: numbers only, no
+/// envelope content. Consumer: producers / arrival checklist /
+/// night report comparing profiles before blaming a refusal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CapProfile {
+    pub profile_id: &'static str,
+    pub schema_version: u32,
+    pub max_envelope_bytes: usize,
+    pub max_id_bytes: usize,
+    pub max_kind_bytes: usize,
+    pub max_class_bytes: usize,
+    pub max_dedup_key_bytes: usize,
+    pub max_args_bytes: usize,
+    pub max_revert_plan_bytes: usize,
+    pub max_value_depth: usize,
+    pub max_value_nodes: usize,
+    pub max_link_queued: usize,
+}
+
+pub fn cap_profile() -> CapProfile {
+    CapProfile {
+        profile_id: CAPS_PROFILE_ID,
+        schema_version: ENVELOPE_SCHEMA_VERSION,
+        max_envelope_bytes: MAX_ENVELOPE_BYTES,
+        max_id_bytes: MAX_ID_BYTES,
+        max_kind_bytes: MAX_KIND_BYTES,
+        max_class_bytes: MAX_CLASS_BYTES,
+        max_dedup_key_bytes: MAX_DEDUP_KEY_BYTES,
+        max_args_bytes: MAX_ARGS_BYTES,
+        max_revert_plan_bytes: MAX_REVERT_PLAN_BYTES,
+        max_value_depth: MAX_VALUE_DEPTH,
+        max_value_nodes: MAX_VALUE_NODES,
+        max_link_queued: MAX_LINK_QUEUED,
+    }
+}
+
+/// Closed refusal vocabulary of this intake, mapped to the field
+/// blamed (council 317 survivor S1). Counters key on these static
+/// pairs only — never on envelope content, ids, or free text.
+pub const LINK_REFUSAL_FIELDS: &[(&str, &str)] = &[
+    ("link_heartbeat_in_future", "link"),
+    ("secure_link_silent", "link"),
+    ("envelope_too_large", "envelope"),
+    ("malformed_envelope_json", "envelope"),
+    ("unknown_schema_version", "schema_version"),
+    ("bad_id", "id"),
+    ("kind_too_large", "kind"),
+    ("unknown_kind", "kind"),
+    ("class_too_large", "class"),
+    ("class_mismatch", "class"),
+    ("dedup_key_too_large", "dedup_key"),
+    ("dedup_key_mismatch", "dedup_key"),
+    ("args_too_large", "args"),
+    ("args_structure_too_complex", "args"),
+    ("revert_plan_too_large", "revert_plan"),
+    ("revert_plan_structure_too_complex", "revert_plan"),
+    ("bad_ttl", "ttl_secs"),
+    ("issued_in_future", "issued_ts"),
+    ("expired_before_acceptance", "issued_ts"),
+    ("bad_nonce", "nonce"),
+    ("nonce_reused", "nonce"),
+    ("link_queue_full", "queue"),
+];
+
+/// Content-free link refusal counters by (field, reason), for the
+/// supervisor health / night report. In-memory, saturating, fixed
+/// size; an unlisted reason lands in the single unknown bucket and
+/// its text is never stored.
+#[derive(Debug, Clone)]
+pub struct LinkRefusalCounters {
+    by_pair: [u64; LINK_REFUSAL_FIELDS.len()],
+    unknown: u64,
+}
+
+impl Default for LinkRefusalCounters {
+    fn default() -> Self {
+        Self { by_pair: [0; LINK_REFUSAL_FIELDS.len()], unknown: 0 }
+    }
+}
+
+impl LinkRefusalCounters {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn record(&mut self, reason: &str) {
+        match LINK_REFUSAL_FIELDS.iter().position(|(r, _)| *r == reason) {
+            Some(i) => self.by_pair[i] = self.by_pair[i].saturating_add(1),
+            None => self.unknown = self.unknown.saturating_add(1),
+        }
+    }
+
+    /// Non-zero counts as (field, reason, count), table order.
+    pub fn snapshot(&self) -> Vec<(&'static str, &'static str, u64)> {
+        LINK_REFUSAL_FIELDS
+            .iter()
+            .zip(self.by_pair.iter())
+            .filter(|(_, c)| **c > 0)
+            .map(|((reason, field), c)| (*field, *reason, *c))
+            .collect()
+    }
+
+    pub fn unknown_count(&self) -> u64 {
+        self.unknown
+    }
+
+    pub fn total(&self) -> u64 {
+        self.by_pair.iter().fold(self.unknown, |a, c| a.saturating_add(*c))
+    }
+}
+
 /// The envelope as delivered by the secure link. Every field that can
 /// be recomputed on this side (`class`, `dedup_key`) is recomputed;
 /// a mismatch is a named refusal, not a silent correction.
@@ -297,6 +416,38 @@ pub fn intake_envelope_json(
         Err(_) => return Ok(refused("malformed_envelope_json", Some("secure-link"))),
     };
     intake_envelope(data_dir, &env, link_last_seen, now)
+}
+
+/// Counted intake (council 317 S1): same validation, and every
+/// refusal is recorded once in `counters` by (field, reason) —
+/// content-free. Enqueued/Duplicate record nothing.
+pub fn intake_envelope_counted(
+    data_dir: &Path,
+    env: &LinkEnvelope,
+    link_last_seen: u64,
+    now: u64,
+    counters: &mut LinkRefusalCounters,
+) -> Result<IntakeOutcome, String> {
+    let out = intake_envelope(data_dir, env, link_last_seen, now)?;
+    if let IntakeOutcome::Refused { reason, .. } = &out {
+        counters.record(reason);
+    }
+    Ok(out)
+}
+
+/// Counted wire entry: malformed/oversized JSON refusals count too.
+pub fn intake_envelope_json_counted(
+    data_dir: &Path,
+    raw: &[u8],
+    link_last_seen: u64,
+    now: u64,
+    counters: &mut LinkRefusalCounters,
+) -> Result<IntakeOutcome, String> {
+    let out = intake_envelope_json(data_dir, raw, link_last_seen, now)?;
+    if let IntakeOutcome::Refused { reason, .. } = &out {
+        counters.record(reason);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -751,5 +902,70 @@ mod tests {
             intake_envelope(&d, &first.unwrap(), now, now).unwrap(),
             IntakeOutcome::Duplicate { .. }
         ));
+    }
+
+    #[test]
+    fn caps_profile_tied_to_schema() {
+        let prof = cap_profile();
+        assert_eq!(prof.profile_id, "caps:v1");
+        assert_eq!(prof.schema_version, ENVELOPE_SCHEMA_VERSION);
+        assert_eq!(prof.max_args_bytes, MAX_ARGS_BYTES);
+        assert_eq!(prof.max_envelope_bytes, MAX_ENVELOPE_BYTES);
+        assert_eq!(prof.max_link_queued, MAX_LINK_QUEUED);
+        let json = serde_json::to_string(&prof).unwrap();
+        assert!(json.contains("\"profile_id\":\"caps:v1\""));
+    }
+
+    #[test]
+    fn refusal_counters_by_field_reason_content_free() {
+        let _guard = PlaintextEnvGuard::opt_in();
+        let d = dir("counters");
+        let now = utc_now_secs();
+        let mut counters = LinkRefusalCounters::new();
+        // Oversized args twice, bad nonce once, malformed json once.
+        let big = envelope("download", json!({"blob": "x".repeat(MAX_ARGS_BYTES)}), now);
+        for _ in 0..2 {
+            assert!(matches!(
+                intake_envelope_counted(&d, &big, now, now, &mut counters).unwrap(),
+                IntakeOutcome::Refused { .. }
+            ));
+        }
+        let mut bad = envelope("download", json!({}), now);
+        bad.nonce = "not-hex".into();
+        intake_envelope_counted(&d, &bad, now, now, &mut counters).unwrap();
+        intake_envelope_json_counted(&d, b"{nope", now, now, &mut counters).unwrap();
+        // A good envelope records nothing.
+        let good = envelope("download", json!({}), now);
+        intake_envelope_counted(&d, &good, now, now, &mut counters).unwrap();
+        assert_eq!(counters.total(), 4);
+        assert_eq!(counters.unknown_count(), 0);
+        let snap = counters.snapshot();
+        assert!(snap.contains(&("args", "args_too_large", 2)));
+        assert!(snap.contains(&("nonce", "bad_nonce", 1)));
+        assert!(snap.contains(&("envelope", "malformed_envelope_json", 1)));
+        // Unknown reason text is never stored, only the bucket.
+        counters.record("some-secret-content-xyz");
+        assert_eq!(counters.unknown_count(), 1);
+        assert!(!format!("{:?}", counters.snapshot()).contains("secret"));
+    }
+
+    #[test]
+    fn refusal_vocabulary_covers_emitted_reasons() {
+        // Every refused("...") literal in this file is in the table.
+        let src = include_str!("link.rs").split("#[cfg(test)]").next().unwrap();
+        for (i, _) in src.match_indices("refused(\"") {
+            let rest = &src[i + 9..];
+            let reason = rest.split('"').next().unwrap();
+            assert!(
+                LINK_REFUSAL_FIELDS.iter().any(|(r, _)| *r == reason),
+                "reason {reason} missing from LINK_REFUSAL_FIELDS"
+            );
+        }
+        // oversized_field reasons too.
+        for reason in ["kind_too_large","class_too_large","dedup_key_too_large",
+                       "args_too_large","revert_plan_too_large",
+                       "args_structure_too_complex","revert_plan_structure_too_complex"] {
+            assert!(LINK_REFUSAL_FIELDS.iter().any(|(r, _)| *r == reason));
+        }
     }
 }

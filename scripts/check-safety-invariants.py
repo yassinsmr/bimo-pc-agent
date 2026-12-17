@@ -37,6 +37,14 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
             continue
         if "32 * 1024 * 1024" in read(rs):
             errors.append(f"{rs.relative_to(root)}: literal guardian cap duplicates CHAIN_MAX_BYTES")
+    # Cycle 468: mirror the Windows Hand vlc-constants-check locally
+    # (Integration) so a stray product constant in a comment fails
+    # fast here, not only on the Windows runner (runs 104/105 root).
+    for rs in sorted((hand / "src").rglob("*.rs")):
+        if rs.name == "self_test.rs":
+            continue
+        if re.search(r"vlc|videolan|3\.0\.20|firefox|mozilla", read(rs), re.I):
+            errors.append(f"{rs.relative_to(root)}: product constant outside self_test.rs (spec 8.11)")
     executor = read(hand / "src" / "executor.rs")
     if not re.search(r"exec_enabled: false(?![A-Za-z0-9_])", executor):
         errors.append("executor: HandConfig default is not exec_enabled=false")

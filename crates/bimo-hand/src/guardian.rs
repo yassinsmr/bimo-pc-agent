@@ -50,8 +50,8 @@ pub enum Verdict {
 /// over this size by name. `verdict`/`gate` judge installers of any
 /// size by streaming (bounded memory, full content) — capping the
 /// gate at this size refused every installer over 32 MiB before it
-/// started (Windows Hand runs 102/103: VLC MSI, handler-never-fired
-/// because prepare_execution failed in 18 ms, no install ever ran).
+/// started (Windows Hand runs 102/103: handler-never-fired because
+/// prepare_execution failed in 18 ms, no install ever ran).
 pub const CHAIN_MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The guardian. `base` is an optional path the guardian depends on; when
