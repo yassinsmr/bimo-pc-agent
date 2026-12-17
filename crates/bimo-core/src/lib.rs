@@ -238,15 +238,23 @@ impl EyeProducer {
 /// `eye_summary_epoch_unknown`; failure never guesses an epoch.
 /// A missing file is a first boot (epoch 1); a present but
 /// unparsable file is corruption, not a first boot.
+///
+/// Council 353 condition (cycle 475): the direct mint is not
+/// reachable from outside this crate — compiler-enforced, not
+/// merely scanned for:
+/// ```compile_fail
+/// use bimo_core::mint_boot_epoch_direct;
+/// ```
 pub fn mint_boot_epoch(counter_path: &std::path::Path) -> u64 {
-    // Council 321 S1 (cycle 474): this wrapper is the ONLY public
-    // minting API. The direct mint below is private to this module;
-    // CI (check-epoch-minting-checklist.py) fails closed on any
-    // file outside this module naming the direct mint.
-    mint_boot_epoch_direct(counter_path)
+    // Council 321 S1 (474) + 353 (475): sole public minting API;
+    // direct mint lives in a private submodule, pub(super) only,
+    // so no other module in this crate can name it either. CI
+    // textual scan is the second fence, not the boundary.
+    mint_inner::mint_boot_epoch_direct(counter_path)
 }
 
-fn mint_boot_epoch_direct(counter_path: &std::path::Path) -> u64 {
+mod mint_inner {
+pub(super) fn mint_boot_epoch_direct(counter_path: &std::path::Path) -> u64 {
     // Exclusive mint lock (council 276): two agents sharing one
     // counter must never hand out the same epoch. A lock that
     // cannot be taken (stale or contended) fails closed to 0.
@@ -306,6 +314,8 @@ fn mint_boot_epoch_locked(counter_path: &std::path::Path) -> u64 {
         }
     }
 }
+
+} // mod mint_inner
 
 /// The event bus: producers send, the agent loop blocks on `recv()`.
 pub struct Bus {

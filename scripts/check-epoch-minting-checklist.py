@@ -42,6 +42,16 @@ SOURCES = {
 
 DIRECT_MINT = "mint_boot_epoch_direct"
 DIRECT_ALLOWED = {"crates/bimo-core/src/lib.rs"}
+# Council 353/354 (475): exact occurrence invariant in the one
+# allowed file — compile_fail doctest line + wrapper call +
+# definition = 3. A fourth (alias/second path) fails closed.
+DIRECT_OCCURRENCES = 3
+# Scan roots derived, not fixed: every top-level dir except
+# build output/VCS, so a new crate root cannot escape (353).
+SCAN_EXCLUDE = {"target", ".git"}
+def scan_roots():
+    return sorted(d for d in ROOT.iterdir()
+                  if d.is_dir() and d.name not in SCAN_EXCLUDE)
 
 def check(checklist_text, read_source, caller_files=None, direct_caller_files=None):
     errors = [f"missing required line: {line}" for line in REQUIRED
@@ -55,21 +65,30 @@ def check(checklist_text, read_source, caller_files=None, direct_caller_files=No
     for rel in (direct_caller_files or []):
         if rel not in DIRECT_ALLOWED:
             errors.append(f"direct mint outside wrapper module: {rel}")
+    allowed_text = read_source("crates/bimo-core/src/lib.rs")
+    if allowed_text.count(DIRECT_MINT) != DIRECT_OCCURRENCES:
+        errors.append(
+            f"direct mint occurrences {allowed_text.count(DIRECT_MINT)}"
+            f" != {DIRECT_OCCURRENCES} in allowed file")
+    if "compile_fail" not in allowed_text:
+        errors.append("compile_fail privacy doctest missing")
+    if "mod mint_inner" not in allowed_text:
+        errors.append("private mint_inner submodule missing")
     return errors
 
 
 def find_caller_files():
     found = []
-    for base in ("crates", "apps", "tools"):
-        for path in sorted((ROOT / base).rglob("*.rs")):
+    for base in scan_roots():
+        for path in sorted(base.rglob("*.rs")):
             if "mint_boot_epoch" in path.read_text(errors="ignore"):
                 found.append(str(path.relative_to(ROOT)))
     return found
 
 def find_direct_caller_files():
     found = []
-    for base in ("crates", "apps", "tools"):
-        for path in sorted((ROOT / base).rglob("*.rs")):
+    for base in scan_roots():
+        for path in sorted(base.rglob("*.rs")):
             if DIRECT_MINT in path.read_text(errors="ignore"):
                 found.append(str(path.relative_to(ROOT)))
     return found
@@ -87,6 +106,15 @@ def main(argv):
         assert check(checklist, read, ["crates/evil/src/lib.rs"])
         # Council 321 S1 mutant: planted direct-mint caller fails.
         assert check(checklist, read, [], ["apps/evil/src/main.rs"])
+        # Council 354 bypass corpus: every shape naming the direct
+        # mint outside the allowed file fails, incl. build.rs and
+        # a brand-new top-level crate root.
+        for evil in ("crates/evil/src/lib.rs", "crates/evil/build.rs",
+                     "newroot/src/lib.rs", "apps/evil/tests/t.rs",
+                     "tools/evil/benches/b.rs"):
+            assert check(checklist, read, [], [evil]), evil
+        # Wrapper re-export mutant: unregistered caller fails.
+        assert check(checklist, read, ["crates/evil/src/lib.rs"])
         assert not check(checklist, read, find_caller_files(),
                          find_direct_caller_files()), \
             check(checklist, read, find_caller_files(),

@@ -117,6 +117,7 @@ jobs:
           cargo test -p bimo-core mint_boot_epoch_increases_and_fails_closed 2>&1 | tee -a executed.log
           cargo test -p bimo-hand ambient_ledger_new_entry_os_mimic_unresolved_blocks_closure 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --bin bimo-agent coalescer_ 2>&1 | tee -a executed.log
+          cargo test -p bimo-core --doc mint_boot_epoch 2>&1 | tee -a executed.log
           python3 scripts/check-epoch-minting-checklist.py --selftest
           python3 scripts/check-epoch-minting-checklist.py
           python3 scripts/ci-head-classifier.py --selftest
