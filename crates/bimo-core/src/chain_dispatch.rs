@@ -217,6 +217,15 @@ impl<T> BoundedWorkerQueue<T> {
 pub const BLOCK_AGGREGATE_CAP: usize = 256;
 pub const BLOCK_JOURNAL_EVERY: u64 = 100;
 pub const BLOCK_AGGREGATE_WINDOW_SECS: u64 = 300;
+/// Council 334: per-key aggregation alone does not bound a
+/// distinct-fingerprint flood (10k first Blocks each journal).
+/// First-Block journal lines are globally rate-bounded per
+/// window; overflow firsts defer their journal line (counted
+/// pending, recovered on repeat-after-window, resolve, eviction
+/// summary or shutdown flush) while the Block surface still
+/// presents every time.
+pub const BLOCK_FIRST_JOURNAL_PER_WINDOW: u64 = 60;
+pub const BLOCK_FIRST_JOURNAL_WINDOW_SECS: u64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BlockAggregateDecision {
@@ -248,9 +257,13 @@ pub struct RepeatBlockAggregator {
     cap: usize,
     order: VecDeque<(FileFingerprint, String)>,
     entries: HashMap<(FileFingerprint, String), BlockEntry>,
+    evicted_summaries: VecDeque<BlockAggregateSummary>,
+    first_window_start: u64,
+    first_journaled_in_window: u64,
     pub total_blocks: u64,
     pub journaled: u64,
     pub aggregated_repeats: u64,
+    pub deferred_firsts: u64,
     pub evicted_entries: u64,
     pub evicted_pending: u64,
     pub evicted_count: u64,
@@ -298,25 +311,62 @@ impl RepeatBlockAggregator {
                             self.evicted_entries = self.evicted_entries.saturating_add(1);
                             self.evicted_pending = self.evicted_pending.saturating_add(evicted.pending);
                             self.evicted_count = self.evicted_count.saturating_add(evicted.count);
+                            // Council 334: eviction flushes a named
+                            // summary for the caller to journal;
+                            // a counter alone is silent amnesia.
+                            self.evicted_summaries.push_back(BlockAggregateSummary {
+                                fingerprint: old.0,
+                                reason: old.1,
+                                count: evicted.count,
+                                first_seen: evicted.first_seen,
+                                last_seen: evicted.last_seen,
+                                pending: evicted.pending,
+                            });
                         }
                     }
                     None => break,
                 }
             }
+            // Global first-Block journal rate bound (334).
+            if now_secs.saturating_sub(self.first_window_start) >= BLOCK_FIRST_JOURNAL_WINDOW_SECS {
+                self.first_window_start = now_secs;
+                self.first_journaled_in_window = 0;
+            }
+            let defer_first = self.first_journaled_in_window >= BLOCK_FIRST_JOURNAL_PER_WINDOW;
             self.order.push_back(key.clone());
             self.entries.insert(key, BlockEntry {
                 count: 1,
                 first_seen: now_secs,
                 last_seen: now_secs,
-                pending: 0,
-                window_start: now_secs,
+                pending: if defer_first { 1 } else { 0 },
+                // Deferred first recovers on a repeat one global
+                // window later, not a full aggregate window.
+                window_start: if defer_first {
+                    now_secs.saturating_sub(
+                        BLOCK_AGGREGATE_WINDOW_SECS - BLOCK_FIRST_JOURNAL_WINDOW_SECS,
+                    )
+                } else {
+                    now_secs
+                },
             });
-            self.journaled = self.journaled.saturating_add(1);
-            BlockAggregateDecision::Journal {
-                count: 1,
-                first_seen: now_secs,
-                last_seen: now_secs,
-                coalesced: 0,
+            if defer_first {
+                self.deferred_firsts = self.deferred_firsts.saturating_add(1);
+                self.aggregated_repeats = self.aggregated_repeats.saturating_add(1);
+                BlockAggregateDecision::Aggregated {
+                    count: 1,
+                    first_seen: now_secs,
+                    last_seen: now_secs,
+                    pending: 1,
+                }
+            } else {
+                self.first_journaled_in_window = self.first_journaled_in_window.saturating_add(1);
+                self.journaled = self.journaled.saturating_add(1);
+                BlockAggregateDecision::Journal {
+                    count: 1,
+                    first_seen: now_secs,
+                    last_seen: now_secs,
+                    coalesced: 0,
+                }
             }
         }
     }
@@ -365,6 +415,12 @@ impl RepeatBlockAggregator {
             }
         }
         out
+    }
+
+    /// Drain evicted-key summaries for the caller to journal by
+    /// name (council 334); empty when nothing was evicted.
+    pub fn take_evicted(&mut self) -> Vec<BlockAggregateSummary> {
+        self.evicted_summaries.drain(..).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -517,6 +573,21 @@ impl<T> RetryLedger<T> {
 
     pub fn mark_re_enqueued(&mut self) {
         self.re_enqueued = self.re_enqueued.saturating_add(1);
+    }
+
+    /// Council 334: shutdown names every pending entry (bounded
+    /// by the cap), not just a count, so lost intent is
+    /// actionable after a restart.
+    pub fn pending_summaries(&self) -> Vec<RetryExpiredSummary> {
+        self.entries
+            .iter()
+            .map(|e| RetryExpiredSummary {
+                fingerprint: e.fingerprint.clone(),
+                attempts: e.attempts,
+                first_seen: e.first_seen,
+                last_seen: e.last_seen,
+            })
+            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -717,5 +788,58 @@ mod tests {
         assert!(ledger2.is_empty());
         assert_eq!(retry_backoff_secs(1), 2);
         assert_eq!(retry_backoff_secs(10), 60);
+        // Poison entry fairness (334): a not-due head entry does
+        // not starve a due entry behind it.
+        let mut ledger3 = RetryLedger::<u32>::new(4);
+        assert_eq!(ledger3.offer(a.clone(), 1, 0), Ok(RetryOffer::Offered));
+        assert_eq!(ledger3.offer(b.clone(), 2, 0), Ok(RetryOffer::Offered));
+        let head = ledger3.take_due(2).expect("head due");
+        assert_eq!(ledger3.requeue(head, 2), Ok(())); // backoff to 6, behind b
+        let next = ledger3.take_due(2).expect("b still drains");
+        assert_eq!(next.item, 2);
+        // Pending summaries name every entry for shutdown (334).
+        let pending = ledger3.pending_summaries();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].fingerprint, a);
+        assert_eq!(pending[0].attempts, 1);
+    }
+
+    #[test]
+    fn distinct_fingerprint_flood_journal_rate_bounded_and_eviction_named() {
+        // Council 334: 100 distinct first Blocks in one second
+        // journal at most the global window cap; the rest defer
+        // counted and recover exactly at flush.
+        let mut agg = RepeatBlockAggregator::new(BLOCK_AGGREGATE_CAP);
+        let mut journaled = 0u64;
+        for i in 0..100u64 {
+            let key = fp(&format!("flood{i}.exe"), i, 100, 0);
+            if matches!(agg.observe(&key, "blocked_eicar", 10_000),
+                BlockAggregateDecision::Journal { .. })
+            {
+                journaled += 1;
+            }
+        }
+        assert_eq!(journaled, BLOCK_FIRST_JOURNAL_PER_WINDOW);
+        assert_eq!(agg.deferred_firsts, 40);
+        let flushed_pending: u64 = agg.flush().iter().map(|s| s.pending).sum();
+        assert_eq!(flushed_pending, 40);
+        assert_eq!(journaled + flushed_pending, agg.total_blocks);
+        // Eviction returns a named summary, not just a counter.
+        let mut agg2 = RepeatBlockAggregator::new(1);
+        let x = fp("x.exe", 1, 1, 0);
+        assert!(matches!(agg2.observe(&x, "blocked_eicar", 100),
+            BlockAggregateDecision::Journal { .. }));
+        assert!(matches!(agg2.observe(&x, "blocked_eicar", 101),
+            BlockAggregateDecision::Aggregated { pending: 1, .. }));
+        assert!(matches!(agg2.observe(&fp("y.exe", 1, 1, 0), "blocked_eicar", 102),
+            BlockAggregateDecision::Journal { .. }));
+        let evicted = agg2.take_evicted();
+        assert_eq!(evicted.len(), 1);
+        assert_eq!(evicted[0].fingerprint, x);
+        assert_eq!(evicted[0].count, 2);
+        assert_eq!(evicted[0].pending, 1);
+        assert!(agg2.take_evicted().is_empty());
+        // Reconciliation: total = live counts + evicted counts.
+        assert_eq!(agg2.total_blocks, 1 + agg2.evicted_count);
     }
 }

@@ -39,6 +39,11 @@ fn chain_dispatch_caller_production_wiring_and_bounds() {
         "chain.retry_expired",
         "chain.retry_exhausted",
         "chain.retry_ledger_flush",
+        "chain.block_repeat_evicted",
+        "chain.dispatch_volatile_restart",
+        "chain.retry_ledger_pending",
+        "take_evicted",
+        "pending_summaries",
     ] {
         assert!(main_rs.contains(needle), "missing wiring: {needle}");
     }

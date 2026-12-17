@@ -250,6 +250,12 @@ fn main() {
     bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
         &serde_json::json!({"event": "link.intake_coalescer_volatile_restart",
             "reason": "pending_suppressed_counts_volatile_crash_loss_bounded_99"}));
+    // Council 334: same abrupt-termination honesty for the
+    // Block aggregator + retry ledger — pending repeats/retries
+    // are volatile, first Blocks and named refusals are not.
+    bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+        &serde_json::json!({"event": "chain.dispatch_volatile_restart",
+            "reason": "block_aggregate_pending_and_retry_ledger_volatile_crash_loss_bounded"}));
 
     // Supervisor-contract -> supervisor production caller (cycle
     // 439, integration law; council 288 conditions cycle 456):
@@ -526,6 +532,21 @@ fn main() {
                             // journaled line; nothing is lost.
                             journal_counters = false;
                         }
+                    }
+                    // Council 334: evicted keys journal by name.
+                    for evicted in block_aggregator_loop.borrow_mut().take_evicted() {
+                        bimo_hand::append_log_line(
+                            &chain_data_dir,
+                            "hand.log.jsonl",
+                            &serde_json::json!({"ts": now_secs,
+                                "event": "chain.block_repeat_evicted",
+                                "trace_id": outcome.trace_id,
+                                "reason": evicted.reason,
+                                "count": evicted.count,
+                                "first_seen": evicted.first_seen,
+                                "last_seen": evicted.last_seen,
+                                "coalesced": evicted.pending}),
+                        );
                     }
                 }
             } else if outcome.decision == "shadow_accepted_execution_disabled" {
@@ -1143,6 +1164,17 @@ fn main() {
     }
     let retry_pending = retry_ledger.borrow().len();
     if retry_pending > 0 {
+        // Council 334: name each pending entry (cap-bounded),
+        // not just the count, so lost intent is actionable.
+        for pending in retry_ledger.borrow().pending_summaries() {
+            bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+                &serde_json::json!({"event": "chain.retry_ledger_pending",
+                    "reason": "chain_retry_ledger_volatile_pending",
+                    "path": pending.fingerprint.path,
+                    "attempts": pending.attempts,
+                    "first_seen": pending.first_seen,
+                    "last_seen": pending.last_seen}));
+        }
         bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
             &serde_json::json!({"event": "chain.retry_ledger_flush",
                 "reason": "chain_retry_ledger_volatile_pending",
