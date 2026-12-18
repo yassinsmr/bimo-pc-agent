@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -268,5 +268,48 @@ mod scenario {
         );
         assert_eq!(blocked.decision, "refused");
         assert_eq!(blocked.island_state, "alert");
+        // A10 (cycle 487): supervisor dies and returns
+        // mid-scenario. Same clean file, only the supervisor
+        // heartbeat age changes: fresh -> shadow/done, aged past
+        // two beats -> refused by name/alert with flipped eye
+        // wording, renewed -> shadow again. Recovery never
+        // enables execution.
+        let d10 = dir("e2e-supervisor-return");
+        let clean10 = d10.join("clean.txt");
+        fs::write(&clean10, b"hello").unwrap();
+        let control10 = HandControl::new(&d10, 30);
+        control10.write_supervisor_heartbeat().unwrap();
+        let alive = run_guardian_chain(
+            &d10, &clean10, &Guardian::default(), &control10,
+            "trace-scenario-sup-alive", now, now,
+        );
+        assert_eq!(alive.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(alive.island_state, "done");
+        fs::write(
+            d10.join("supervisor.heartbeat"),
+            format!("{{\"ts\":{}}}", now - 1_000),
+        )
+        .unwrap();
+        let dead = run_guardian_chain(
+            &d10, &clean10, &Guardian::default(), &control10,
+            "trace-scenario-sup-dead", now, now,
+        );
+        assert_eq!(dead.decision, "refused");
+        assert_eq!(dead.reason, "supervisor_silent");
+        assert_eq!(dead.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(dead.island_state, "alert");
+        assert_ne!(dead.eye_title, alive.eye_title);
+        assert_ne!(dead.eye_cause, alive.eye_cause);
+        // Journal replay from disk alone keeps the dead trace.
+        let dead_events = replay_chain(&d10, "trace-scenario-sup-dead");
+        assert_eq!(dead_events[1]["reason"], "supervisor_silent");
+        control10.write_supervisor_heartbeat().unwrap();
+        let returned = run_guardian_chain(
+            &d10, &clean10, &Guardian::default(), &control10,
+            "trace-scenario-sup-returned", now, now,
+        );
+        assert_eq!(returned.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(returned.island_state, "done");
+
     }
 }

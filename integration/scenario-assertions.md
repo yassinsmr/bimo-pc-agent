@@ -24,6 +24,8 @@ reason -> supervisor verifies after a part restart.
 | A8 | Same scenario proven on the real Legion (Windows hooks producer, glass surface, real restart) | fullscreen overlay gate is separate and arrival-only | declared — arrival |
 | A9 | Initiative is a second scenario trigger (trial law item 6, cycle 484): a due approved task mints exactly one shadow would_surface receipt and attention debt flips 0->1, yet the receipt grants no permission — the guardian chain on a clean file stays shadow-accepted with execution disabled | not-due tick mints nothing; malformed task record refused by name with no receipt, and the safety chain still refuses a Block file with initiative broken | simulated |
 
+| A10 | Supervisor dies and returns mid-scenario (cycle 487): the same clean file is shadow-accepted while the supervisor heartbeat is fresh, refused by name (`supervisor_silent`, island Alert, eye wording flips) once the heartbeat ages past two beats, and shadow-accepted again after the heartbeat is renewed — recovery never enables execution | aged heartbeat is the break variant; renewal is the handshake back | simulated |
+
 Evidence: `apps/bimo-agent/tests/scenario_e2e.rs`
 (`scenario_eye_guardian_hand_island_supervisor_restart`), run in
 the Integration Register workflow on every relevant push.
