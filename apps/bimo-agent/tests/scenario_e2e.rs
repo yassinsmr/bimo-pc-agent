@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -913,6 +913,76 @@ mod scenario {
         );
         assert_eq!(j19_after.decision, "refused");
         assert_eq!(j19_after.reason, "blocked_eicar");
+
+        // A20 (cycle 498): approval surface absent
+        // mid-scenario. Waiting/repetition never auto-approves;
+        // forged approval breaks the hash chain by name;
+        // chain unchanged throughout.
+        let d20 = dir("e2e-approver-absent");
+        let clean20 = d20.join("clean.txt");
+        fs::write(&clean20, b"hello").unwrap();
+        let bad20 = d20.join("bad.bin");
+        fs::write(&bad20, EICAR).unwrap();
+        let control20 = HandControl::new(&d20, 30);
+        control20.write_supervisor_heartbeat().unwrap();
+        let args20 = serde_json::json!({"moves": []});
+        let raw20 = serde_json::to_string(&serde_json::json!({
+            "schema_version": ENVELOPE_SCHEMA_VERSION,
+            "id": "cmd-scenario-approver-absent", "kind": "organize",
+            "args": args20, "ttl_secs": 3600, "issued_ts": now,
+            "nonce": new_nonce(),
+            "dedup_key": dedup_key_for("organize", &args20),
+            "class": "approval_gated", "revert_plan": {},
+        })).unwrap();
+        let out20 = intake_envelope_json(&d20, raw20.as_bytes(), now, now).unwrap();
+        assert!(matches!(out20, IntakeOutcome::Enqueued { .. }));
+        // No approver ever comes: repeated reopen + chain +
+        // prepare cycles must never flip approval or execute.
+        for round in 0..3 {
+            let waiting20 = Queue::open(&d20).unwrap().read_all().unwrap();
+            assert_eq!(waiting20.len(), 1);
+            assert_eq!(waiting20[0].state, "queued");
+            assert!(waiting20[0].needs_approval && !waiting20[0].approved);
+            let mut config20 = bimo_hand::executor::HandConfig::default();
+            config20.data_dir = d20.clone();
+            assert!(!config20.exec_enabled());
+            assert_eq!(
+                bimo_hand::executor::prepare_execution(
+                    &waiting20[0], &config20, &Guardian::default(),
+                ).unwrap_err(),
+                "exec_disabled"
+            );
+            assert!(!bimo_hand::executor::exec_request_path(
+                &d20, "cmd-scenario-approver-absent").exists());
+            let trace20 = format!("trace-scenario-approver-wait-{}", round);
+            let w20_clean = run_guardian_chain(
+                &d20, &clean20, &Guardian::default(), &control20,
+                &trace20, now, now,
+            );
+            assert_eq!(w20_clean.decision, "shadow_accepted_execution_disabled");
+        }
+        let w20_bad = run_guardian_chain(
+            &d20, &bad20, &Guardian::default(), &control20,
+            "trace-scenario-approver-absent-block", now, now,
+        );
+        assert_eq!(w20_bad.decision, "refused");
+        assert_eq!(w20_bad.reason, "blocked_eicar");
+        // Forged approval: editing the queue file must break
+        // the hash chain by name, never be honoured.
+        let queue20 = fs::read_to_string(Queue::queue_path(&d20)).unwrap();
+        assert!(queue20.contains("\\\"approved\\\":false"), "{}", queue20);
+        fs::write(
+            Queue::queue_path(&d20),
+            queue20.replacen("\\\"approved\\\":false", "\\\"approved\\\":true", 1),
+        ).unwrap();
+        let forged20 = Queue::open(&d20).err().unwrap();
+        assert!(forged20.contains("hash chain broken"), "{}", forged20);
+        let w20_after = run_guardian_chain(
+            &d20, &bad20, &Guardian::default(), &control20,
+            "trace-scenario-approver-forged-block", now, now,
+        );
+        assert_eq!(w20_after.decision, "refused");
+        assert_eq!(w20_after.reason, "blocked_eicar");
 
     }
 }
