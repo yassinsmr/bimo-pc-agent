@@ -218,18 +218,36 @@ pub fn run_guardian_chain(
     // once from the journal count only when the counter is absent
     // or implausible (A25: poisoned counter never mints).
     let seq_path = data_dir.join("chain-surface-seq");
-    let seq = match fs::read_to_string(&seq_path)
+    let counter_next = fs::read_to_string(&seq_path)
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok())
         .filter(|n| *n < MAX_PLAUSIBLE_SURFACE_SEQ)
-    {
-        Some(n) => n.saturating_add(1),
-        None => (fs::read_to_string(data_dir.join("hand.log.jsonl"))
-            .unwrap_or_default()
-            .matches("chain.island_surface")
-            .count() as u64)
-            .saturating_add(1),
-    };
+        .map(|n| n.saturating_add(1));
+    // A26 (cycle 504): a rolled-back counter (backup restore /
+    // partial state copy) must never mint at or below a seq the
+    // journal already carries, or the island gate suppresses a
+    // Block Alert as stale behind an earlier Done. The journal
+    // is capped (1MiB + one rotated generation), so scanning it
+    // for the max plausible island_surface seq is bounded.
+    // Implausible journal seqs are ignored (A25 poisoning).
+    let mut journal_next = 1u64;
+    for name in ["hand.log.jsonl", "hand.log.jsonl.1"] {
+        if let Ok(text) = fs::read_to_string(data_dir.join(name)) {
+            for line in text.lines() {
+                if !line.contains("chain.island_surface") {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    if let Some(n) = v.get("seq").and_then(|x| x.as_u64()) {
+                        if n < MAX_PLAUSIBLE_SURFACE_SEQ {
+                            journal_next = journal_next.max(n.saturating_add(1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let seq = counter_next.unwrap_or(0).max(journal_next);
     let _ = fs::write(&seq_path, seq.to_string());
     let surface = NeighbourSurface {
         trace_id: trace_id.to_string(),

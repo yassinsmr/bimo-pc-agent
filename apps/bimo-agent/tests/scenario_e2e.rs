@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1248,6 +1248,51 @@ mod scenario {
         assert_eq!(ev25[2]["seq"].as_u64(), Some(poisoned25.surface_seq));
 
 
+
+        // A26 (cycle 504): rolled-back surface-seq counter
+        // (backup restore) must not mint an Alert seq at or
+        // below seqs already journalled, or the gate
+        // suppresses the Block Alert as stale behind Done.
+        let d26 = dir("e2e-rolled-back-surface-seq");
+        let clean26 = d26.join("clean.txt");
+        fs::write(&clean26, b"hello").unwrap();
+        let bad26 = d26.join("bad.bin");
+        fs::write(&bad26, EICAR).unwrap();
+        let control26 = HandControl::new(&d26, 30);
+        control26.write_supervisor_heartbeat().unwrap();
+        let mut gate26 = bimo_island::SurfaceGate::new();
+        let mut last26 = 0u64;
+        for i in 0..3 {
+            let out = run_guardian_chain(
+                &d26, &clean26, &Guardian::default(), &control26,
+                &format!("trace-scenario-rollback-clean-{i}"), now, now,
+            );
+            assert_eq!(out.decision, "shadow_accepted_execution_disabled");
+            assert!(out.surface_seq > last26);
+            last26 = out.surface_seq;
+            assert!(gate26.accept(&out.surface).is_some());
+        }
+        assert_eq!(gate26.current_state(), Some(bimo_core::IslandState::Done));
+        fs::write(d26.join("chain-surface-seq"), "1").unwrap();
+        let blocked26 = run_guardian_chain(
+            &d26, &bad26, &Guardian::default(), &control26,
+            "trace-scenario-rollback-block", now, now,
+        );
+        assert_eq!(blocked26.decision, "refused");
+        assert_eq!(blocked26.reason, "blocked_eicar");
+        assert!(blocked26.surface_seq > last26,
+            "rolled-back counter minted seq {} at/below journalled {}",
+            blocked26.surface_seq, last26);
+        assert!(gate26.accept(&blocked26.surface).is_some(),
+            "Block Alert must show, not be suppressed stale");
+        assert_eq!(gate26.current_state(), Some(bimo_core::IslandState::Alert));
+        let after26 = run_guardian_chain(
+            &d26, &clean26, &Guardian::default(), &control26,
+            "trace-scenario-rollback-after", now, now,
+        );
+        assert!(after26.surface_seq > blocked26.surface_seq);
+        assert!(gate26.accept(&after26.surface).is_some());
+        assert_eq!(gate26.current_state(), Some(bimo_core::IslandState::Done));
 
     }
 }
