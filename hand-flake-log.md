@@ -63,3 +63,4 @@ FLAKE/RUN RULE 216-v1 (council 216, predeclared cycle 399; computable form counc
 | 112 | fail | fail | prepare-blocked | 0 |  | GitHub Actions 1000001969 | pre=msiserver-stopped | after=msiexec-present | rule=216-v1 | sha=137deb23d40e0caac748876dc5370fa089ea98a6 | date=2026-12-17T11:31:24Z | sig=1673e694468bce60+run-self-test |
 | 113 | pass | pass |  | 1637 | 1602 | GitHub Actions 1000002044 | pre=msiserver-stopped | after=msiexec-present | rule=216-v1 | sha=76af3e50d9dd5f71a5b68deb08395415db54976a | date=2026-12-18T08:27:58Z | sig=none |
 | 114 | pass | pass |  | 1344 | 1602 | GitHub Actions 1000002085 | pre=msiserver-stopped | after=msiexec-present | rule=216-v1 | sha=27020a95899bd0f85ec9037bbe27e7ae66041700 | date=2026-12-18T14:25:45Z | sig=none |
+| 115 | pass | pass |  | 1574 | 1602 | GitHub Actions 1000002115 | pre=msiserver-stopped | after=msiexec-present | rule=216-v1 | sha=38cecf5033d446d5bb39c8ada6701f3d432bdb4a | date=2026-12-18T18:27:17Z | sig=none |
