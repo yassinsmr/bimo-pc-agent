@@ -10,6 +10,7 @@
 pub mod chain_dispatch;
 pub mod initiative;
 pub mod shadow_journal;
+pub mod trace_capsule;
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::SystemTime;

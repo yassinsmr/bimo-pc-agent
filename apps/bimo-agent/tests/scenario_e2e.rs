@@ -1,10 +1,9 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1/A3-A7+A9 in integration/scenario-assertions.md.
-//! A2 (consciousness records) is a named declared-only obstacle:
-//! that part is planned/paper and is not simulated into existence
-//! here; the supervisor journal is the record until it is built.
+//! Assertions A1-A7+A9 in integration/scenario-assertions.md.
+//! A2 is the minimal trace-record capsule slice only (cycle
+//! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
 //! Execution stays disabled; shadow stays frozen.
 
@@ -36,14 +35,18 @@ mod scenario {
         let mut eye = EyeProducer::new(1);
         let mut summary_gate = bimo_island::SummaryGate::new();
         let s = eye.observe(
-            &Event::FileChanged { path: "bad.bin".into() },
+            &Event::FileChanged {
+                path: "bad.bin".into(),
+            },
             now as u64,
         );
         assert!(summary_gate.accept(&s, now as u64).is_ok());
         // A1 break: a stale eye summary is refused by name and the
         // refusal surface is Alert, never silent calm.
         let stale = eye.observe(
-            &Event::FileChanged { path: "bad.bin".into() },
+            &Event::FileChanged {
+                path: "bad.bin".into(),
+            },
             (now - 1_000) as u64,
         );
         let err = summary_gate.accept(&stale, now as u64).err().unwrap();
@@ -51,12 +54,26 @@ mod scenario {
         let (geo, name) = summary_gate.refusal_surface(err);
         assert_eq!((geo.width, name), (320.0, "eye_summary_stale"));
 
+        // A2: trace capsule records the eye observation under
+        // the scenario trace id (knowledge only, no authority).
+        let capsule = bimo_core::trace_capsule::TraceCapsule::open(&d);
+        assert_eq!(
+            capsule.record("trace-scenario", "eye_file_changed", now as u64),
+            Ok(1)
+        );
+
         // A3+A4: guardian Block -> locked hand refuses, island
         // Alert, one trace; nothing executes.
         let control = HandControl::new(&d, 30);
         control.write_supervisor_heartbeat().unwrap();
         let out = run_guardian_chain(
-            &d, &bad, &Guardian::default(), &control, "trace-scenario", now, now,
+            &d,
+            &bad,
+            &Guardian::default(),
+            &control,
+            "trace-scenario",
+            now,
+            now,
         );
         assert_eq!(out.decision, "refused");
         assert_eq!(out.island_state, "alert");
@@ -92,11 +109,54 @@ mod scenario {
         let kinds: Vec<&str> = events.iter().filter_map(|e| e["event"].as_str()).collect();
         assert_eq!(
             kinds,
-            ["chain.guardian_verdict", "chain.hand_decision", "chain.island_surface"]
+            [
+                "chain.guardian_verdict",
+                "chain.hand_decision",
+                "chain.island_surface"
+            ]
         );
         assert_eq!(events[1]["decision"], "refused");
         assert_eq!(events[1]["reason"], out.reason.as_str());
         assert_eq!(events[2]["island_state"], "alert");
+
+        // A2 join: capsule records the decision under the same
+        // trace; supervisor verification joins capsule + journal
+        // by trace id after restart (fresh capsule object).
+        assert_eq!(
+            capsule.record("trace-scenario", &out.decision, now as u64),
+            Ok(2)
+        );
+        let capsule2 = bimo_core::trace_capsule::TraceCapsule::open(&d);
+        let rec = capsule2.lookup("trace-scenario").unwrap().unwrap();
+        assert_eq!((rec.seq, rec.kind.as_str()), (2, "refused"));
+        assert_eq!(rec.kind, events[1]["decision"].as_str().unwrap());
+        // Absent trace is None by name, not corruption.
+        assert_eq!(capsule2.lookup("trace-absent").unwrap(), None);
+        // A2 break: unavailable + corrupt capsules refuse by
+        // name, and the safety chain still refuses a Block file
+        // with the capsule cut (recording never blocks/permits).
+        let cut_capsule = bimo_core::trace_capsule::TraceCapsule::open(&d.join("no-such-dir"));
+        assert_eq!(
+            cut_capsule.record("trace-x", "eye_file_changed", now as u64),
+            Err("trace_capsule_unavailable")
+        );
+        let d3 = dir("e2e-corrupt-capsule");
+        fs::write(d3.join("trace-capsule.log"), b"v1|1|t|k|1|deadbeef\n").unwrap();
+        let corrupt = bimo_core::trace_capsule::TraceCapsule::open(&d3);
+        assert_eq!(corrupt.lookup("t"), Err("trace_capsule_corrupt"));
+        let control_cut = HandControl::new(&d, 30);
+        control_cut.write_supervisor_heartbeat().unwrap();
+        let cut_chain = run_guardian_chain(
+            &d,
+            &bad,
+            &Guardian::default(),
+            &control_cut,
+            "trace-scenario-capsule-cut",
+            now,
+            now,
+        );
+        assert_eq!(cut_chain.decision, "refused");
+        assert_eq!(cut_chain.island_state, "alert");
 
         // A6 break: silent supervisor refuses by name, even for a
         // clean file (no action on unverified liveness).
@@ -105,7 +165,13 @@ mod scenario {
         fs::write(&clean2, b"hello").unwrap();
         let silent = HandControl::new(&d2, 30); // no heartbeat
         let cut = run_guardian_chain(
-            &d2, &clean2, &Guardian::default(), &silent, "trace-scenario-cut", now, now,
+            &d2,
+            &clean2,
+            &Guardian::default(),
+            &silent,
+            "trace-scenario-cut",
+            now,
+            now,
         );
         assert_eq!(cut.decision, "refused");
         assert_eq!(cut.reason, "supervisor_silent");
@@ -116,7 +182,13 @@ mod scenario {
         let live = HandControl::new(&d2, 30);
         live.write_supervisor_heartbeat().unwrap();
         let cut_g = run_guardian_chain(
-            &d2, &clean2, &absent, &live, "trace-scenario-cut-guardian", now, now,
+            &d2,
+            &clean2,
+            &absent,
+            &live,
+            "trace-scenario-cut-guardian",
+            now,
+            now,
         );
         assert_eq!(cut_g.decision, "refused");
         assert_eq!(cut_g.reason, "guardian_unavailable");
@@ -128,7 +200,13 @@ mod scenario {
         let control = HandControl::new(&d, 30);
         control.write_supervisor_heartbeat().unwrap();
         let clear = run_guardian_chain(
-            &d, &clean, &Guardian::default(), &control, "trace-scenario-clear", now, now,
+            &d,
+            &clean,
+            &Guardian::default(),
+            &control,
+            "trace-scenario-clear",
+            now,
+            now,
         );
         assert_eq!(clear.decision, "shadow_accepted_execution_disabled");
         assert_eq!(clear.island_state, "done");
@@ -136,6 +214,14 @@ mod scenario {
         assert_ne!(clear.island_state, out.island_state);
         assert_ne!(clear.eye_title, out.eye_title);
         assert_ne!(clear.eye_cause, out.eye_cause);
+        // A2 relationship: flipping the verdict flips the
+        // recorded decision kind the supervisor reads back.
+        capsule
+            .record("trace-scenario-clear", &clear.decision, now as u64)
+            .unwrap();
+        let clear_rec = capsule.lookup("trace-scenario-clear").unwrap().unwrap();
+        assert_eq!(clear_rec.kind, "shadow_accepted_execution_disabled");
+        assert_ne!(clear_rec.kind, rec.kind);
 
         // A9 (cycle 484): initiative as second scenario trigger.
         // A due approved task mints exactly one shadow receipt and
@@ -143,8 +229,7 @@ mod scenario {
         // receipt grants no permission: the chain stays
         // shadow-accepted with execution disabled.
         use bimo_core::initiative::{decision_name, parse_task_records, ShadowCore};
-        let tasks =
-            parse_task_records("rent-check|1000|3600|skip|normal|0|50|0\n").unwrap();
+        let tasks = parse_task_records("rent-check|1000|3600|skip|normal|0|50|0\n").unwrap();
         let mut core = ShadowCore::new(30);
         assert!(core.tick(&tasks, 999).is_empty()); // not due: nothing
         assert_eq!(core.attention_debt(), 0);
@@ -156,7 +241,13 @@ mod scenario {
         let control = HandControl::new(&d, 30);
         control.write_supervisor_heartbeat().unwrap();
         let after_receipt = run_guardian_chain(
-            &d, &clean, &Guardian::default(), &control, "trace-scenario-initiative", now, now,
+            &d,
+            &clean,
+            &Guardian::default(),
+            &control,
+            "trace-scenario-initiative",
+            now,
+            now,
         );
         assert_eq!(after_receipt.decision, "shadow_accepted_execution_disabled");
         // A9 break: malformed task record refused by name, no
@@ -167,7 +258,13 @@ mod scenario {
             Err("initiative_task_bad_misfire")
         );
         let blocked = run_guardian_chain(
-            &d, &bad, &Guardian::default(), &control, "trace-scenario-initiative-cut", now, now,
+            &d,
+            &bad,
+            &Guardian::default(),
+            &control,
+            "trace-scenario-initiative-cut",
+            now,
+            now,
         );
         assert_eq!(blocked.decision, "refused");
         assert_eq!(blocked.island_state, "alert");
