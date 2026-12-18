@@ -252,15 +252,48 @@ pub fn run_guardian_chain(
     }
 }
 
-/// Replay after restart: rebuild what happened for one trace id from
-/// the supervisor log alone. Returns the recorded events in order.
-pub fn replay_chain(data_dir: &Path, trace_id: &str) -> Vec<Value> {
+/// Checked replay after restart (A19, cycle 497): rebuild what
+/// happened for one trace id from the supervisor log alone, or
+/// refuse by name. A missing journal is `supervisor_journal_unavailable`
+/// (never empty history presented as complete) and any non-empty
+/// unparseable line — e.g. a torn tail from a crash mid-append — is
+/// `supervisor_journal_corrupt` with its line number (never a
+/// silently dropped tail feeding island Alert recovery, A14).
+pub fn replay_chain_checked(
+    data_dir: &Path,
+    trace_id: &str,
+) -> Result<Vec<Value>, String> {
     let path = data_dir.join("hand.log.jsonl");
-    let text = fs::read_to_string(path).unwrap_or_default();
-    text.lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v.get("trace_id").and_then(|t| t.as_str()) == Some(trace_id))
-        .collect()
+    let text = fs::read_to_string(&path)
+        .map_err(|_| "supervisor_journal_unavailable".to_string())?;
+    let mut events = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let v: Value = serde_json::from_str(line).map_err(|_| {
+            format!("supervisor_journal_corrupt line {}", i + 1)
+        })?;
+        if v.get("trace_id").and_then(|t| t.as_str()) == Some(trace_id) {
+            events.push(v);
+        }
+    }
+    Ok(events)
+}
+
+/// Replay after restart: recorded events in order. On journal
+/// death/corruption a named marker event is appended instead of
+/// silently presenting partial history as complete; supervisor
+/// verification should use `replay_chain_checked`.
+pub fn replay_chain(data_dir: &Path, trace_id: &str) -> Vec<Value> {
+    match replay_chain_checked(data_dir, trace_id) {
+        Ok(events) => events,
+        Err(reason) => vec![json!({
+            "event": "chain.journal_unavailable",
+            "trace_id": trace_id,
+            "reason": reason,
+        })],
+    }
 }
 
 #[cfg(test)]

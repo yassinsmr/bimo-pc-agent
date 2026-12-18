@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -846,6 +846,73 @@ mod scenario {
         );
         assert_eq!(q18_after.decision, "refused");
         assert_eq!(q18_after.reason, "blocked_eicar");
+
+        // A19 (cycle 497): supervisor journal dies and returns
+        // torn/corrupt mid-scenario. Checked replay refuses by
+        // name; partial history never presented as complete;
+        // chain unchanged throughout.
+        let d19 = dir("e2e-journal-return");
+        let clean19 = d19.join("clean.txt");
+        fs::write(&clean19, b"hello").unwrap();
+        let bad19 = d19.join("bad.bin");
+        fs::write(&bad19, EICAR).unwrap();
+        let control19 = HandControl::new(&d19, 30);
+        control19.write_supervisor_heartbeat().unwrap();
+        let j19_bad = run_guardian_chain(
+            &d19, &bad19, &Guardian::default(), &control19,
+            "trace-scenario-journal-alert", now, now,
+        );
+        assert_eq!(j19_bad.decision, "refused");
+        assert_eq!(j19_bad.reason, "blocked_eicar");
+        let intact19 = bimo_hand::chain::replay_chain_checked(
+            &d19, "trace-scenario-journal-alert",
+        ).unwrap();
+        let kinds19: Vec<&str> = intact19.iter()
+            .filter_map(|e| e["event"].as_str()).collect();
+        assert_eq!(kinds19, [
+            "chain.guardian_verdict",
+            "chain.hand_decision",
+            "chain.island_surface",
+        ]);
+        assert_eq!(intact19[2]["island_state"], "alert");
+        assert_eq!(intact19, replay_chain(&d19, "trace-scenario-journal-alert"));
+        // Journal death: file removed -> named refusal, not
+        // empty-complete; chain unchanged.
+        let journal19 = fs::read(d19.join("hand.log.jsonl")).unwrap();
+        fs::remove_file(d19.join("hand.log.jsonl")).unwrap();
+        assert_eq!(
+            bimo_hand::chain::replay_chain_checked(
+                &d19, "trace-scenario-journal-alert"),
+            Err("supervisor_journal_unavailable".to_string())
+        );
+        let marker19 = replay_chain(&d19, "trace-scenario-journal-alert");
+        assert_eq!(marker19.len(), 1);
+        assert_eq!(marker19[0]["event"], "chain.journal_unavailable");
+        let j19_clean = run_guardian_chain(
+            &d19, &clean19, &Guardian::default(), &control19,
+            "trace-scenario-journal-dead-clean", now, now,
+        );
+        assert_eq!(j19_clean.decision, "shadow_accepted_execution_disabled");
+        // Return torn: restored journal + partial crash tail ->
+        // named corrupt refusal with line number.
+        fs::write(d19.join("hand.log.jsonl"), &journal19).unwrap();
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true)
+                .open(d19.join("hand.log.jsonl")).unwrap();
+            f.write_all(b"{\"event\":\"chain.hand_decis").unwrap();
+        }
+        let corrupt19 = bimo_hand::chain::replay_chain_checked(
+            &d19, "trace-scenario-journal-alert",
+        ).unwrap_err();
+        assert!(corrupt19.starts_with("supervisor_journal_corrupt line "),
+            "{}", corrupt19);
+        let j19_after = run_guardian_chain(
+            &d19, &bad19, &Guardian::default(), &control19,
+            "trace-scenario-journal-corrupt-block", now, now,
+        );
+        assert_eq!(j19_after.decision, "refused");
+        assert_eq!(j19_after.reason, "blocked_eicar");
 
     }
 }
