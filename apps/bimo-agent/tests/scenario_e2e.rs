@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -475,6 +475,88 @@ mod scenario {
             let ev = replay_chain(&d13, trace);
             assert_eq!(ev[1]["reason"], reason);
         }
+
+        // A14 (cycle 492): island dies and returns
+        // mid-scenario. Alert shown; gate dropped (death) and
+        // chain decisions unchanged; fresh gate is honestly
+        // volatile_restart, journal replay re-supplies the
+        // Alert surface, stale Done suppressed, newer Done
+        // accepted. Recovery never enables execution.
+        let d14 = dir("e2e-island-return");
+        let clean14 = d14.join("clean.txt");
+        fs::write(&clean14, b"hello").unwrap();
+        let bad14 = d14.join("bad.bin");
+        fs::write(&bad14, EICAR).unwrap();
+        let control14 = HandControl::new(&d14, 30);
+        control14.write_supervisor_heartbeat().unwrap();
+        let i_block = run_guardian_chain(
+            &d14, &bad14, &Guardian::default(), &control14,
+            "trace-scenario-island-alert", now, now,
+        );
+        assert_eq!(i_block.decision, "refused");
+        assert_eq!(i_block.island_state, "alert");
+        let alert_surface = NeighbourSurface {
+            trace_id: i_block.trace_id.clone(),
+            part: "guardian".into(),
+            seq: i_block.surface_seq,
+            state: IslandState::Alert,
+            title: i_block.eye_title.clone(),
+            cause: i_block.eye_cause.clone(),
+            fix_button: i_block.eye_fix_button.clone(),
+        };
+        let mut gate14 = bimo_island::SurfaceGate::new();
+        let geo14 = gate14.accept(&alert_surface).unwrap();
+        assert_eq!((geo14.width, geo14.height), (320.0, 72.0));
+        assert_eq!(gate14.current_state(), Some(IslandState::Alert));
+        drop(gate14); // island death
+        let i_clean_dead = run_guardian_chain(
+            &d14, &clean14, &Guardian::default(), &control14,
+            "trace-scenario-island-dead-clean", now, now,
+        );
+        assert_eq!(i_clean_dead.decision, "shadow_accepted_execution_disabled");
+        let i_block_dead = run_guardian_chain(
+            &d14, &bad14, &Guardian::default(), &control14,
+            "trace-scenario-island-dead-block", now, now,
+        );
+        assert_eq!(i_block_dead.decision, "refused");
+        assert_eq!(i_block_dead.reason, "blocked_eicar");
+        // Return: fresh gate, volatile honestly named, journal
+        // replay from disk alone re-supplies the Alert surface.
+        let mut gate14b = bimo_island::SurfaceGate::new();
+        assert!(gate14b.volatile_restart());
+        assert_eq!(gate14b.current_state(), None);
+        let ev14 = replay_chain(&d14, "trace-scenario-island-alert");
+        assert_eq!(ev14[2]["event"], "chain.island_surface");
+        assert_eq!(ev14[2]["island_state"], "alert");
+        let recovered = NeighbourSurface {
+            trace_id: "trace-scenario-island-alert".into(),
+            part: ev14[2]["part"].as_str().unwrap().into(),
+            seq: ev14[2]["seq"].as_u64().unwrap(),
+            state: IslandState::Alert,
+            title: ev14[2]["title"].as_str().unwrap().into(),
+            cause: ev14[2]["cause"].as_str().unwrap().into(),
+            fix_button: ev14[2]["fix_button"].as_str().unwrap_or_default().into(),
+        };
+        assert_eq!(recovered.seq, alert_surface.seq);
+        let geo14b = gate14b.accept(&recovered).unwrap();
+        assert_eq!((geo14b.width, geo14b.height), (320.0, 72.0));
+        assert_eq!(gate14b.current_state(), Some(IslandState::Alert));
+        assert!(!gate14b.volatile_restart());
+        // Stale Done at same seq cannot erase recovered Alert.
+        let stale_done = NeighbourSurface {
+            state: IslandState::Done,
+            ..recovered.clone()
+        };
+        assert!(gate14b.accept(&stale_done).is_none());
+        assert_eq!(gate14b.current_state(), Some(IslandState::Alert));
+        // Newer Done surface accepted, current flips.
+        let newer_done = NeighbourSurface {
+            seq: recovered.seq + 1,
+            state: IslandState::Done,
+            ..recovered.clone()
+        };
+        assert!(gate14b.accept(&newer_done).is_some());
+        assert_eq!(gate14b.current_state(), Some(IslandState::Done));
 
     }
 }
