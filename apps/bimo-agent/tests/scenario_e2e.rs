@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1293,6 +1293,57 @@ mod scenario {
         assert!(after26.surface_seq > blocked26.surface_seq);
         assert!(gate26.accept(&after26.surface).is_some());
         assert_eq!(gate26.current_state(), Some(bimo_core::IslandState::Done));
+
+
+        // A27 (cycle 505): supervisor journal unwritable
+        // mid-scenario must never shadow-accept a decision
+        // no replay can verify; Block reason unmasked.
+        let d27 = dir("e2e-journal-unwritable");
+        let clean27 = d27.join("clean.txt");
+        fs::write(&clean27, b"hello").unwrap();
+        let bad27 = d27.join("bad.bin");
+        fs::write(&bad27, EICAR).unwrap();
+        let control27 = HandControl::new(&d27, 30);
+        control27.write_supervisor_heartbeat().unwrap();
+        let mut gate27 = bimo_island::SurfaceGate::new();
+        let ok27 = run_guardian_chain(
+            &d27, &clean27, &Guardian::default(), &control27,
+            "trace-scenario-journal-ok", now, now,
+        );
+        assert_eq!(ok27.decision, "shadow_accepted_execution_disabled");
+        assert!(gate27.accept(&ok27.surface).is_some());
+        // Journal path becomes a directory: every append fails.
+        fs::remove_file(d27.join("hand.log.jsonl")).unwrap();
+        fs::create_dir(d27.join("hand.log.jsonl")).unwrap();
+        let unwritable27 = run_guardian_chain(
+            &d27, &clean27, &Guardian::default(), &control27,
+            "trace-scenario-journal-unwritable", now, now,
+        );
+        assert_eq!(unwritable27.decision, "refused",
+            "clean file shadow-accepted with unwritable journal");
+        assert_eq!(unwritable27.reason, "supervisor_journal_unwritable");
+        assert_eq!(unwritable27.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(unwritable27.island_state, "alert");
+        assert!(unwritable27.surface_seq > ok27.surface_seq);
+        assert!(gate27.accept(&unwritable27.surface).is_some());
+        assert_eq!(gate27.current_state(), Some(bimo_core::IslandState::Alert));
+        let blocked27 = run_guardian_chain(
+            &d27, &bad27, &Guardian::default(), &control27,
+            "trace-scenario-journal-unwritable-block", now, now,
+        );
+        assert_eq!(blocked27.decision, "refused");
+        assert_eq!(blocked27.reason, "blocked_eicar",
+            "journal failure must not mask the Block refusal");
+        // Journal writable again: chain recovers, seq monotonic.
+        fs::remove_dir(d27.join("hand.log.jsonl")).unwrap();
+        let restored27 = run_guardian_chain(
+            &d27, &clean27, &Guardian::default(), &control27,
+            "trace-scenario-journal-restored", now, now,
+        );
+        assert_eq!(restored27.decision, "shadow_accepted_execution_disabled");
+        assert!(restored27.surface_seq > blocked27.surface_seq);
+        assert!(gate27.accept(&restored27.surface).is_some());
+        assert_eq!(gate27.current_state(), Some(bimo_core::IslandState::Done));
 
     }
 }

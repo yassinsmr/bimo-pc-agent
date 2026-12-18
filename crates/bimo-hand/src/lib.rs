@@ -174,11 +174,14 @@ pub const JOURNAL_CAP_BYTES: u64 = 1024 * 1024;
 
 /// Append one JSON line to a `.jsonl` log file in `data_dir`,
 /// rotating to a single `.1` generation past JOURNAL_CAP_BYTES.
-pub fn append_log_line(data_dir: &Path, file_name: &str, value: &Value) {
-    append_log_line_capped(data_dir, file_name, value, JOURNAL_CAP_BYTES);
+/// Returns whether the line actually landed (A27, cycle 505):
+/// callers whose decision must be supervisor-verifiable check
+/// it; a silent write failure must never look like a record.
+pub fn append_log_line(data_dir: &Path, file_name: &str, value: &Value) -> bool {
+    append_log_line_capped(data_dir, file_name, value, JOURNAL_CAP_BYTES)
 }
 
-fn append_log_line_capped(data_dir: &Path, file_name: &str, value: &Value, cap: u64) {
+fn append_log_line_capped(data_dir: &Path, file_name: &str, value: &Value, cap: u64) -> bool {
     let path = data_dir.join(file_name);
     let mut line = canonical_json(value);
     line.push('\n');
@@ -189,8 +192,9 @@ fn append_log_line_capped(data_dir: &Path, file_name: &str, value: &Value, cap: 
         let _ = fs::rename(&path, &rotated);
     }
     use std::io::Write;
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = f.write_all(line.as_bytes());
+    match fs::OpenOptions::new().create(true).append(true).open(path) {
+        Ok(mut f) => f.write_all(line.as_bytes()).is_ok(),
+        Err(_) => false,
     }
 }
 

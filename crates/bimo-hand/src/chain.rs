@@ -85,6 +85,11 @@ fn explain(reason: &str) -> (String, String, String) {
             "توقيت حكم الحارس في المستقبل، فلا تصرف على معلومة لا يمكن أن تقدم.".into(),
             "فحص من جديد".into(),
         ),
+        "supervisor_journal_unwritable" => (
+            "سجل المشرف لا يكتب".into(),
+            "لا يمكن كتابة سجل المشرف، فلا قبول بلا سجل يمكن التحقق منه.".into(),
+            "إعادة المحاولة".into(),
+        ),
         "hand_stopped" => (
             "اليد متوقفة".into(),
             "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.".into(),
@@ -142,7 +147,7 @@ pub fn run_guardian_chain(
         Verdict::Unknown(r) => format!("unknown:{}", r),
     };
     // Supervisor records the verdict before any decision is taken.
-    append_log_line(
+    let verdict_recorded = append_log_line(
         data_dir,
         "hand.log.jsonl",
         &json!({"ts": now, "event": "chain.guardian_verdict",
@@ -150,7 +155,7 @@ pub fn run_guardian_chain(
                 "verdict_ts": verdict_ts}),
     );
 
-    let (decision, reason, named) = if control.stop_present() {
+    let (mut decision, mut reason, mut named) = if control.stop_present() {
         // A13 (cycle 491): a stopped hand never shadow-accepts;
         // stop outranks the guardian verdict (no cached clear).
         (
@@ -200,14 +205,26 @@ pub fn run_guardian_chain(
         }
     };
 
-    let (eye_title, eye_cause, eye_fix_button) = explain(&reason);
-    append_log_line(
+    let decision_recorded = append_log_line(
         data_dir,
         "hand.log.jsonl",
         &json!({"ts": now, "event": "chain.hand_decision",
                 "trace_id": trace_id, "decision": decision,
                 "reason": reason, "named_neighbour": named}),
     );
+    // A27 (cycle 505): a shadow-accept no supervisor replay can
+    // verify is not an accept. If either journal line failed to
+    // land, a would-be shadow-accept flips to a named refusal;
+    // refusals keep their reason (journal failure never masks a
+    // Block/stop/stale refusal, and never permits).
+    if (!verdict_recorded || !decision_recorded)
+        && decision == "shadow_accepted_execution_disabled"
+    {
+        decision = "refused";
+        reason = "supervisor_journal_unwritable".to_string();
+        named = Some("supervisor".to_string());
+    }
+    let (eye_title, eye_cause, eye_fix_button) = explain(&reason);
     // Vertical slice (cycle 419): guardian state -> island surface ->
     // hand journal, one trace id. Refusal pops the island to Alert;
     // a clear shadow-accept settles to Done. The surface only shows
