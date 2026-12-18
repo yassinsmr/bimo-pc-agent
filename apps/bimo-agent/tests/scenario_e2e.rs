@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1057,6 +1057,71 @@ mod scenario {
         );
         assert_eq!(both_back21.decision, "shadow_accepted_execution_disabled");
         assert_eq!(both_back21.island_state, "done");
+
+
+        // A22 (cycle 500): four faults stacked on a Block
+        // file, peeled one at a time. Precedence ladder
+        // hand_stopped > supervisor_silent > stale_verdict >
+        // blocked_eicar; journal verdict never hidden;
+        // peeling one layer never shadow-accepts early.
+        let d22 = dir("e2e-stacked-faults");
+        let clean22 = d22.join("clean.txt");
+        fs::write(&clean22, b"hello").unwrap();
+        let bad22 = d22.join("bad.bin");
+        fs::write(&bad22, EICAR).unwrap();
+        let control22 = HandControl::new(&d22, 30);
+        control22.write_stop("scenario-a22").unwrap();
+        control22.apply_stop("scenario-a22").unwrap();
+        fs::write(
+            d22.join("supervisor.heartbeat"),
+            format!("{{\"ts\":{}}}", now - 1_000),
+        ).unwrap();
+        let stacked22 = run_guardian_chain(
+            &d22, &bad22, &Guardian::default(), &control22,
+            "trace-scenario-stacked", now - 1_000, now,
+        );
+        assert_eq!(stacked22.decision, "refused");
+        assert_eq!(stacked22.reason, "hand_stopped");
+        assert_eq!(stacked22.named_neighbour.as_deref(), Some("hand"));
+        assert_eq!(stacked22.island_state, "alert");
+        let stacked_ev22 = replay_chain(&d22, "trace-scenario-stacked");
+        assert_eq!(stacked_ev22[0]["verdict"], "block:eicar");
+        assert_eq!(stacked_ev22[1]["reason"], "hand_stopped");
+        // Peel stop only: supervisor layer surfaces.
+        control22.clear_stop().unwrap();
+        let peel1_22 = run_guardian_chain(
+            &d22, &bad22, &Guardian::default(), &control22,
+            "trace-scenario-peel-stop", now - 1_000, now,
+        );
+        assert_eq!(peel1_22.decision, "refused");
+        assert_eq!(peel1_22.reason, "supervisor_silent");
+        assert_eq!(peel1_22.named_neighbour.as_deref(), Some("supervisor"));
+        // Peel heartbeat only: stale verdict surfaces.
+        control22.write_supervisor_heartbeat().unwrap();
+        let peel2_22 = run_guardian_chain(
+            &d22, &bad22, &Guardian::default(), &control22,
+            "trace-scenario-peel-heartbeat", now - 1_000, now,
+        );
+        assert_eq!(peel2_22.decision, "refused");
+        assert_eq!(peel2_22.reason, "stale_verdict");
+        assert_eq!(peel2_22.named_neighbour.as_deref(), Some("guardian"));
+        assert_eq!(peel2_22.island_state, "alert");
+        // Peel staleness only: the Block itself surfaces.
+        let peel3_22 = run_guardian_chain(
+            &d22, &bad22, &Guardian::default(), &control22,
+            "trace-scenario-peel-stale", now, now,
+        );
+        assert_eq!(peel3_22.decision, "refused");
+        assert_eq!(peel3_22.reason, "blocked_eicar");
+        assert_eq!(peel3_22.named_neighbour.as_deref(), Some("guardian"));
+        // Every fault cleared + clean file: shadow-accepted.
+        let clear22 = run_guardian_chain(
+            &d22, &clean22, &Guardian::default(), &control22,
+            "trace-scenario-stacked-cleared", now, now,
+        );
+        assert_eq!(clear22.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(clear22.island_state, "done");
+
 
     }
 }
