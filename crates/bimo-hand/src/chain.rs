@@ -90,6 +90,16 @@ fn explain(reason: &str) -> (String, String, String) {
             "لا يمكن كتابة سجل المشرف، فلا قبول بلا سجل يمكن التحقق منه.".into(),
             "إعادة المحاولة".into(),
         ),
+        "duplicate_trace_id" => (
+            "معرف تتبع مكرر".into(),
+            "معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.".into(),
+            "إعادة المحاولة".into(),
+        ),
+        "invalid_trace_id" => (
+            "معرف تتبع غير صالح".into(),
+            "معرف التتبع لا يمكن ربطه بالسجل، فلا قبول بلا هوية قابلة للتحقق.".into(),
+            "إعادة المحاولة".into(),
+        ),
         "hand_stopped" => (
             "اليد متوقفة".into(),
             "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.".into(),
@@ -124,6 +134,49 @@ fn explain(reason: &str) -> (String, String, String) {
             }
         }
     }
+}
+
+/// Trace identity must be joinable across journal, trace capsule
+/// and island surface (A28, cycle 506): the capsule field rule
+/// (non-empty, <=128, ascii alnum/`-`/`_`). An empty/pipe/space
+/// trace can never be joined by supervisor replay, so it must
+/// never shadow-accept.
+fn trace_id_joinable(trace_id: &str) -> bool {
+    !trace_id.is_empty()
+        && trace_id.len() <= 128
+        && trace_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A28 (cycle 506): a trace id that already carries a hand
+/// decision in the journal (current + rotated generation, both
+/// capped) is a reused identity — e.g. boot-epoch mint failed
+/// closed to 0 and the in-memory chain seq reset, repeating
+/// `chain-0-1` after restart. A second shadow-accept under it
+/// would be indistinguishable in supervisor replay from the
+/// first. Only a journalled decision counts, so a crash before
+/// the decision line still allows an honest retry.
+fn trace_already_decided(data_dir: &Path, trace_id: &str) -> bool {
+    for name in ["hand.log.jsonl", "hand.log.jsonl.1"] {
+        if let Ok(text) = fs::read_to_string(data_dir.join(name)) {
+            for line in text.lines() {
+                if !line.contains("chain.hand_decision") {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    if v.get("event").and_then(|e| e.as_str())
+                        == Some("chain.hand_decision")
+                        && v.get("trace_id").and_then(|x| x.as_str())
+                            == Some(trace_id)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Run the chain once. `verdict_ts` is when the guardian verdict was
@@ -168,6 +221,22 @@ pub fn run_guardian_chain(
         (
             "refused",
             "supervisor_silent".to_string(),
+            Some("supervisor".to_string()),
+        )
+    } else if !trace_id_joinable(trace_id) {
+        // A28: unjoinable trace identity refuses by name before
+        // verdict use; the journal verdict line still records.
+        (
+            "refused",
+            "invalid_trace_id".to_string(),
+            Some("supervisor".to_string()),
+        )
+    } else if trace_already_decided(data_dir, trace_id) {
+        // A28: reused trace identity refuses by name before
+        // verdict use; no second indistinguishable decision.
+        (
+            "refused",
+            "duplicate_trace_id".to_string(),
             Some("supervisor".to_string()),
         )
     } else if verdict_ts > now.saturating_add(VERDICT_FRESH_SECS) {

@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1344,6 +1344,72 @@ mod scenario {
         assert!(restored27.surface_seq > blocked27.surface_seq);
         assert!(gate27.accept(&restored27.surface).is_some());
         assert_eq!(gate27.current_state(), Some(bimo_core::IslandState::Done));
+
+
+        // A28 (cycle 506): duplicate/unjoinable trace identity
+        // must never shadow-accept a second decision under a
+        // trace supervisor replay cannot tell from the first.
+        let d28 = dir("e2e-duplicate-trace");
+        let clean28 = d28.join("clean.txt");
+        fs::write(&clean28, b"hello").unwrap();
+        let bad28 = d28.join("bad.bin");
+        fs::write(&bad28, EICAR).unwrap();
+        let control28 = HandControl::new(&d28, 30);
+        control28.write_supervisor_heartbeat().unwrap();
+        let mut gate28 = bimo_island::SurfaceGate::new();
+        let first28 = run_guardian_chain(
+            &d28, &clean28, &Guardian::default(), &control28,
+            "chain-0-1", now, now,
+        );
+        assert_eq!(first28.decision, "shadow_accepted_execution_disabled");
+        assert!(gate28.accept(&first28.surface).is_some());
+        let dup28 = run_guardian_chain(
+            &d28, &clean28, &Guardian::default(), &control28,
+            "chain-0-1", now, now,
+        );
+        assert_eq!(dup28.decision, "refused",
+            "second shadow-accept under a reused trace id");
+        assert_eq!(dup28.reason, "duplicate_trace_id");
+        assert_eq!(dup28.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(dup28.island_state, "alert");
+        assert!(dup28.surface_seq > first28.surface_seq);
+        assert!(gate28.accept(&dup28.surface).is_some());
+        assert_eq!(gate28.current_state(), Some(bimo_core::IslandState::Alert));
+        let replay28 = replay_chain(&d28, "chain-0-1");
+        let decisions28: Vec<&str> = replay28.iter()
+            .filter(|e| e["event"] == "chain.hand_decision")
+            .map(|e| e["reason"].as_str().unwrap()).collect();
+        assert_eq!(decisions28, vec!["clear_shadow_only", "duplicate_trace_id"]);
+        let verdicts28: Vec<&str> = replay28.iter()
+            .filter(|e| e["event"] == "chain.guardian_verdict")
+            .map(|e| e["verdict"].as_str().unwrap()).collect();
+        assert_eq!(verdicts28, vec!["clear", "clear"]);
+        let dup_block28 = run_guardian_chain(
+            &d28, &bad28, &Guardian::default(), &control28,
+            "chain-0-1", now, now,
+        );
+        assert_eq!(dup_block28.decision, "refused");
+        assert_eq!(dup_block28.reason, "duplicate_trace_id",
+            "duplicate trace must refuse before verdict content");
+        for bad_trace in ["", "trace|pipe", "trace space"] {
+            let invalid28 = run_guardian_chain(
+                &d28, &clean28, &Guardian::default(), &control28,
+                bad_trace, now, now,
+            );
+            assert_eq!(invalid28.decision, "refused",
+                "unjoinable trace id {bad_trace:?} shadow-accepted");
+            assert_eq!(invalid28.reason, "invalid_trace_id");
+            assert_eq!(invalid28.named_neighbour.as_deref(), Some("supervisor"));
+            assert_eq!(invalid28.island_state, "alert");
+        }
+        let fresh28 = run_guardian_chain(
+            &d28, &clean28, &Guardian::default(), &control28,
+            "chain-0-2", now, now,
+        );
+        assert_eq!(fresh28.decision, "shadow_accepted_execution_disabled");
+        assert!(fresh28.surface_seq > dup_block28.surface_seq);
+        assert!(gate28.accept(&fresh28.surface).is_some());
+        assert_eq!(gate28.current_state(), Some(bimo_core::IslandState::Done));
 
     }
 }
