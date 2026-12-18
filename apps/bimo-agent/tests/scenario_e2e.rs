@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -310,6 +310,68 @@ mod scenario {
         );
         assert_eq!(returned.decision, "shadow_accepted_execution_disabled");
         assert_eq!(returned.island_state, "done");
+
+        // A11 (cycle 489): guardian dies and returns
+        // mid-scenario, mirroring A10. Same clean file: alive ->
+        // shadow/done; cut -> refused guardian_unavailable
+        // (no cached clean verdict reused), alert, eye flips;
+        // returns with Block -> blocked_eicar, not unavailable;
+        // returns Clear -> shadow again. Recovery never enables
+        // execution. Replay + capsule keep all traces by id.
+        let d11 = dir("e2e-guardian-return");
+        let clean11 = d11.join("clean.txt");
+        fs::write(&clean11, b"hello").unwrap();
+        let bad11 = d11.join("bad.bin");
+        fs::write(&bad11, EICAR).unwrap();
+        let control11 = HandControl::new(&d11, 30);
+        control11.write_supervisor_heartbeat().unwrap();
+        let capsule11 = bimo_core::trace_capsule::TraceCapsule::open(&d11);
+        let g_alive = run_guardian_chain(
+            &d11, &clean11, &Guardian::default(), &control11,
+            "trace-scenario-guard-alive", now, now,
+        );
+        assert_eq!(g_alive.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(g_alive.island_state, "done");
+        capsule11.record("trace-scenario-guard-alive", &g_alive.decision, now as u64).unwrap();
+        let g_dead = run_guardian_chain(
+            &d11, &clean11,
+            &Guardian::with_base(&d11.join("no-such-guardian-base")),
+            &control11, "trace-scenario-guard-dead", now, now,
+        );
+        assert_eq!(g_dead.decision, "refused");
+        assert_eq!(g_dead.reason, "guardian_unavailable");
+        assert_eq!(g_dead.named_neighbour.as_deref(), Some("guardian"));
+        assert_eq!(g_dead.island_state, "alert");
+        assert_ne!(g_dead.eye_title, g_alive.eye_title);
+        assert_ne!(g_dead.eye_cause, g_alive.eye_cause);
+        capsule11.record("trace-scenario-guard-dead", &g_dead.decision, now as u64).unwrap();
+        let g_block = run_guardian_chain(
+            &d11, &bad11, &Guardian::default(), &control11,
+            "trace-scenario-guard-block", now, now,
+        );
+        assert_eq!(g_block.decision, "refused");
+        assert_eq!(g_block.reason, "blocked_eicar");
+        assert_ne!(g_block.reason, g_dead.reason);
+        assert_eq!(g_block.island_state, "alert");
+        capsule11.record("trace-scenario-guard-block", &g_block.decision, now as u64).unwrap();
+        let g_back = run_guardian_chain(
+            &d11, &clean11, &Guardian::default(), &control11,
+            "trace-scenario-guard-returned", now, now,
+        );
+        assert_eq!(g_back.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(g_back.island_state, "done");
+        // Supervisor replay from disk alone + capsule join.
+        for (trace, reason, kind) in [
+            ("trace-scenario-guard-alive", "clear_shadow_only", "shadow_accepted_execution_disabled"),
+            ("trace-scenario-guard-dead", "guardian_unavailable", "refused"),
+            ("trace-scenario-guard-block", "blocked_eicar", "refused"),
+        ] {
+            let ev = replay_chain(&d11, trace);
+            assert_eq!(ev[1]["reason"], reason);
+            let rec = capsule11.lookup(trace).unwrap().unwrap();
+            assert_eq!(rec.kind, kind);
+            assert_eq!(rec.kind, ev[1]["decision"].as_str().unwrap());
+        }
 
     }
 }
