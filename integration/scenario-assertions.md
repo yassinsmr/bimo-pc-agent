@@ -22,6 +22,7 @@ reason -> supervisor verifies after a part restart.
 | A6 | Supervisor verifies after restart: journal replay by trace id from disk alone returns verdict, decision, surface in order | silent supervisor heartbeat -> refusal naming the supervisor | simulated |
 | A7 | Relationship rule: flipping only the guardian verdict (Block vs Clear on the same flow) flips hand decision, island state, and eye title/cause together | — | simulated |
 | A8 | Same scenario proven on the real Legion (Windows hooks producer, glass surface, real restart) | fullscreen overlay gate is separate and arrival-only | declared — arrival |
+| A9 | Initiative is a second scenario trigger (trial law item 6, cycle 484): a due approved task mints exactly one shadow would_surface receipt and attention debt flips 0->1, yet the receipt grants no permission — the guardian chain on a clean file stays shadow-accepted with execution disabled | not-due tick mints nothing; malformed task record refused by name with no receipt, and the safety chain still refuses a Block file with initiative broken | simulated |
 
 Evidence: `apps/bimo-agent/tests/scenario_e2e.rs`
 (`scenario_eye_guardian_hand_island_supervisor_restart`), run in

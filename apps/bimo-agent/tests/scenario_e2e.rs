@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1/A3-A7 in integration/scenario-assertions.md.
+//! Assertions A1/A3-A7+A9 in integration/scenario-assertions.md.
 //! A2 (consciousness records) is a named declared-only obstacle:
 //! that part is planned/paper and is not simulated into existence
 //! here; the supervisor journal is the record until it is built.
@@ -136,5 +136,40 @@ mod scenario {
         assert_ne!(clear.island_state, out.island_state);
         assert_ne!(clear.eye_title, out.eye_title);
         assert_ne!(clear.eye_cause, out.eye_cause);
+
+        // A9 (cycle 484): initiative as second scenario trigger.
+        // A due approved task mints exactly one shadow receipt and
+        // attention debt flips 0->1 (relationship rule), yet the
+        // receipt grants no permission: the chain stays
+        // shadow-accepted with execution disabled.
+        use bimo_core::initiative::{decision_name, parse_task_records, ShadowCore};
+        let tasks =
+            parse_task_records("rent-check|1000|3600|skip|normal|0|50|0\n").unwrap();
+        let mut core = ShadowCore::new(30);
+        assert!(core.tick(&tasks, 999).is_empty()); // not due: nothing
+        assert_eq!(core.attention_debt(), 0);
+        let receipts = core.tick(&tasks, 1_000);
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(decision_name(receipts[0].decision), "would_surface");
+        assert_eq!(core.attention_debt(), 1);
+        assert!(core.tick(&tasks, 1_000).is_empty()); // dedup
+        let control = HandControl::new(&d, 30);
+        control.write_supervisor_heartbeat().unwrap();
+        let after_receipt = run_guardian_chain(
+            &d, &clean, &Guardian::default(), &control, "trace-scenario-initiative", now, now,
+        );
+        assert_eq!(after_receipt.decision, "shadow_accepted_execution_disabled");
+        // A9 break: malformed task record refused by name, no
+        // receipt minted, and the safety chain still refuses a
+        // Block file with initiative broken (cut neighbour).
+        assert_eq!(
+            parse_task_records("x|1|0|burst|normal|0|50|0\n"),
+            Err("initiative_task_bad_misfire")
+        );
+        let blocked = run_guardian_chain(
+            &d, &bad, &Guardian::default(), &control, "trace-scenario-initiative-cut", now, now,
+        );
+        assert_eq!(blocked.decision, "refused");
+        assert_eq!(blocked.island_state, "alert");
     }
 }
