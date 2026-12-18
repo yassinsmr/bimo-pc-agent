@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -692,6 +692,76 @@ mod scenario {
         );
         assert_eq!(c16_after.decision, "refused");
         assert_eq!(c16_after.reason, "blocked_eicar");
+
+
+        // A17 (cycle 495): secure link dies and returns
+        // mid-scenario. Fresh heartbeat queues unapproved;
+        // stale heartbeat refuses by name, chain unchanged;
+        // return replay is Duplicate, never double-queued.
+        let d17 = dir("e2e-link-return");
+        let clean17 = d17.join("clean.txt");
+        fs::write(&clean17, b"hello").unwrap();
+        let bad17 = d17.join("bad.bin");
+        fs::write(&bad17, EICAR).unwrap();
+        let control17 = HandControl::new(&d17, 30);
+        control17.write_supervisor_heartbeat().unwrap();
+        std::env::set_var("BIMO_HAND_PLAINTEXT_OK", "1");
+        use bimo_hand::link::{
+            intake_envelope_json, IntakeOutcome, ENVELOPE_SCHEMA_VERSION, LINK_FRESH_SECS,
+        };
+        use bimo_hand::queue::{dedup_key_for, new_nonce, Queue};
+        let envelope17 = |id: &str, moves: serde_json::Value| {
+            let args = serde_json::json!({"moves": moves});
+            serde_json::to_string(&serde_json::json!({
+                "schema_version": ENVELOPE_SCHEMA_VERSION,
+                "id": id, "kind": "organize", "args": args,
+                "ttl_secs": 3600, "issued_ts": now,
+                "nonce": new_nonce(),
+                "dedup_key": dedup_key_for("organize", &args),
+                "class": "approval_gated", "revert_plan": {},
+            })).unwrap()
+        };
+        let raw17a = envelope17("cmd-scenario-link-a", serde_json::json!([]));
+        let out17a = intake_envelope_json(&d17, raw17a.as_bytes(), now, now).unwrap();
+        assert!(matches!(out17a, IntakeOutcome::Enqueued { ref class, .. } if class == "approval_gated"));
+        let q17 = Queue::open(&d17).unwrap().read_all().unwrap();
+        assert_eq!(q17.len(), 1);
+        assert!(q17[0].needs_approval && !q17[0].approved);
+        let l17_clean = run_guardian_chain(
+            &d17, &clean17, &Guardian::default(), &control17,
+            "trace-scenario-link-alive-clean", now, now,
+        );
+        assert_eq!(l17_clean.decision, "shadow_accepted_execution_disabled");
+        // Link death: heartbeat past the freshness window.
+        let raw17b = envelope17("cmd-scenario-link-b", serde_json::json!([{"from": "a"}]));
+        let dead17 = intake_envelope_json(
+            &d17, raw17b.as_bytes(), now - LINK_FRESH_SECS - 1, now,
+        ).unwrap();
+        assert_eq!(dead17, IntakeOutcome::Refused {
+            reason: "secure_link_silent".into(),
+            named_neighbour: Some("secure-link".into()),
+        });
+        assert_eq!(Queue::open(&d17).unwrap().read_all().unwrap().len(), 1);
+        let l17_bad = run_guardian_chain(
+            &d17, &bad17, &Guardian::default(), &control17,
+            "trace-scenario-link-dead-block", now, now,
+        );
+        assert_eq!(l17_bad.decision, "refused");
+        assert_eq!(l17_bad.reason, "blocked_eicar");
+        // Return: exact replay duplicates, second admits.
+        let replay17 = intake_envelope_json(&d17, raw17a.as_bytes(), now, now).unwrap();
+        assert_eq!(replay17, IntakeOutcome::Duplicate { id: "cmd-scenario-link-a".into() });
+        assert_eq!(Queue::open(&d17).unwrap().read_all().unwrap().len(), 1);
+        let out17b = intake_envelope_json(&d17, raw17b.as_bytes(), now, now).unwrap();
+        assert!(matches!(out17b, IntakeOutcome::Enqueued { .. }));
+        let q17b = Queue::open(&d17).unwrap().read_all().unwrap();
+        assert_eq!(q17b.len(), 2);
+        assert!(q17b.iter().all(|c| c.needs_approval && !c.approved));
+        let l17_after = run_guardian_chain(
+            &d17, &clean17, &Guardian::default(), &control17,
+            "trace-scenario-link-returned-clean", now, now,
+        );
+        assert_eq!(l17_after.decision, "shadow_accepted_execution_disabled");
 
     }
 }
