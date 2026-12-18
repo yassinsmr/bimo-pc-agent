@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -619,6 +619,79 @@ mod scenario {
             "trace-scenario-initiative-returned-clean", now, now,
         );
         assert_eq!(i15_after.decision, "shadow_accepted_execution_disabled");
+
+        // A16 (cycle 494): consciousness trace capsule dies
+        // and returns mid-scenario. Seq continues across
+        // restart, journal join keeps pre-death decision,
+        // corrupt tail refused by name, chain unchanged.
+        let d16 = dir("e2e-capsule-return");
+        let clean16 = d16.join("clean.txt");
+        fs::write(&clean16, b"hello").unwrap();
+        let bad16 = d16.join("bad.bin");
+        fs::write(&bad16, EICAR).unwrap();
+        let control16 = HandControl::new(&d16, 30);
+        control16.write_supervisor_heartbeat().unwrap();
+        let capsule16 = bimo_core::trace_capsule::TraceCapsule::open(&d16);
+        assert_eq!(
+            capsule16.record("trace-scenario-capsule", "eye_file_changed", now as u64),
+            Ok(1)
+        );
+        let out16 = run_guardian_chain(
+            &d16, &bad16, &Guardian::default(), &control16,
+            "trace-scenario-capsule", now, now,
+        );
+        assert_eq!(out16.decision, "refused");
+        assert_eq!(
+            capsule16.record("trace-scenario-capsule", &out16.decision, now as u64),
+            Ok(2)
+        );
+        drop(capsule16); // capsule death
+        let c16_clean = run_guardian_chain(
+            &d16, &clean16, &Guardian::default(), &control16,
+            "trace-scenario-capsule-dead-clean", now, now,
+        );
+        assert_eq!(c16_clean.decision, "shadow_accepted_execution_disabled");
+        let c16_bad = run_guardian_chain(
+            &d16, &bad16, &Guardian::default(), &control16,
+            "trace-scenario-capsule-dead-block", now, now,
+        );
+        assert_eq!(c16_bad.decision, "refused");
+        assert_eq!(c16_bad.reason, "blocked_eicar");
+        // Return: fresh object, seq continues, join intact.
+        let capsule16b = bimo_core::trace_capsule::TraceCapsule::open(&d16);
+        let pre16 = capsule16b.lookup("trace-scenario-capsule").unwrap().unwrap();
+        assert_eq!((pre16.seq, pre16.kind.as_str()), (2, "refused"));
+        let events16 = replay_chain(&d16, "trace-scenario-capsule");
+        assert_eq!(pre16.kind, events16[1]["decision"].as_str().unwrap());
+        assert_eq!(
+            capsule16b.record("trace-scenario-capsule", "supervisor_verified", now as u64),
+            Ok(3)
+        );
+        let post16 = capsule16b.lookup("trace-scenario-capsule").unwrap().unwrap();
+        assert_eq!((post16.seq, post16.kind.as_str()), (3, "supervisor_verified"));
+        // Corrupt tail after return: refused by name, never
+        // silently extended; chain still refuses Block.
+        use std::io::Write as _;
+        let mut f16 = fs::OpenOptions::new()
+            .append(true)
+            .open(d16.join("trace-capsule.log"))
+            .unwrap();
+        f16.write_all(b"v1|4|trace-scenario-capsule|x|1|deadbeef\n").unwrap();
+        drop(f16);
+        assert_eq!(
+            capsule16b.lookup("trace-scenario-capsule"),
+            Err("trace_capsule_corrupt")
+        );
+        assert_eq!(
+            capsule16b.record("trace-scenario-capsule", "x", now as u64),
+            Err("trace_capsule_corrupt")
+        );
+        let c16_after = run_guardian_chain(
+            &d16, &bad16, &Guardian::default(), &control16,
+            "trace-scenario-capsule-corrupt-block", now, now,
+        );
+        assert_eq!(c16_after.decision, "refused");
+        assert_eq!(c16_after.reason, "blocked_eicar");
 
     }
 }
