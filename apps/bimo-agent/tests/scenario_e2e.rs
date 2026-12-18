@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A23 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1121,6 +1121,45 @@ mod scenario {
         );
         assert_eq!(clear22.decision, "shadow_accepted_execution_disabled");
         assert_eq!(clear22.island_state, "done");
+
+        // A23 (cycle 501): future-dated verdict refuses by
+        // name; small skew inside the window still passes;
+        // present-time verdict restores the chain.
+        let d23 = dir("e2e-future-verdict");
+        let clean23 = d23.join("clean.txt");
+        fs::write(&clean23, b"hello").unwrap();
+        let bad23 = d23.join("bad.bin");
+        fs::write(&bad23, EICAR).unwrap();
+        let control23 = HandControl::new(&d23, 30);
+        control23.write_supervisor_heartbeat().unwrap();
+        let future23 = run_guardian_chain(
+            &d23, &clean23, &Guardian::default(), &control23,
+            "trace-scenario-future-verdict", now + 10_000, now,
+        );
+        assert_eq!(future23.decision, "refused");
+        assert_eq!(future23.reason, "future_verdict");
+        assert_eq!(future23.named_neighbour.as_deref(), Some("guardian"));
+        assert_eq!(future23.island_state, "alert");
+        let future_ev23 = replay_chain(&d23, "trace-scenario-future-verdict");
+        assert_eq!(future_ev23[0]["verdict"], "clear");
+        assert_eq!(future_ev23[1]["reason"], "future_verdict");
+        let future_block23 = run_guardian_chain(
+            &d23, &bad23, &Guardian::default(), &control23,
+            "trace-scenario-future-block", now + 10_000, now,
+        );
+        assert_eq!(future_block23.decision, "refused");
+        assert_eq!(future_block23.reason, "future_verdict");
+        let skew23 = run_guardian_chain(
+            &d23, &clean23, &Guardian::default(), &control23,
+            "trace-scenario-skew-verdict", now + 30, now,
+        );
+        assert_eq!(skew23.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(skew23.island_state, "done");
+        let present23 = run_guardian_chain(
+            &d23, &clean23, &Guardian::default(), &control23,
+            "trace-scenario-present-verdict", now, now,
+        );
+        assert_eq!(present23.decision, "shadow_accepted_execution_disabled");
 
 
     }

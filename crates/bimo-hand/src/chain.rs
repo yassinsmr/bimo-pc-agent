@@ -72,6 +72,11 @@ fn explain(reason: &str) -> (String, String, String) {
             "حكم الحارس قديم، فلا تصرف على معلومة قديمة.".into(),
             "فحص من جديد".into(),
         ),
+        "future_verdict" => (
+            "حكم من المستقبل".into(),
+            "توقيت حكم الحارس في المستقبل، فلا تصرف على معلومة لا يمكن أن تقدم.".into(),
+            "فحص من جديد".into(),
+        ),
         "hand_stopped" => (
             "اليد متوقفة".into(),
             "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.".into(),
@@ -151,6 +156,15 @@ pub fn run_guardian_chain(
             "refused",
             "supervisor_silent".to_string(),
             Some("supervisor".to_string()),
+        )
+    } else if verdict_ts > now.saturating_add(VERDICT_FRESH_SECS) {
+        // A23 (cycle 501): a future-dated verdict can never go
+        // stale (saturating age stays 0), so forged/skewed
+        // freshness must refuse by name before verdict use.
+        (
+            "refused",
+            "future_verdict".to_string(),
+            Some("guardian".to_string()),
         )
     } else if now.saturating_sub(verdict_ts) > VERDICT_FRESH_SECS {
         (
