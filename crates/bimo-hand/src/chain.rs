@@ -23,6 +23,14 @@ use std::path::Path;
 
 /// A guardian verdict older than this must not drive any action.
 pub const VERDICT_FRESH_SECS: u64 = 60;
+/// Plausibility cap for the persisted island surface-seq counter
+/// (cycle 503, A25): one seq per chain run, so even 1,000 runs a
+/// second for 31 years stays under this. A counter at or past it
+/// is corrupt/forged — minting from it would overflow (MAX) or
+/// poison the island gate with a huge seq that silences every
+/// later surface after a counter reset — so it is refused and
+/// reseeded from the journal count, like an absent counter.
+pub const MAX_PLAUSIBLE_SURFACE_SEQ: u64 = 1_000_000_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainOutcome {
@@ -207,18 +215,20 @@ pub fn run_guardian_chain(
     // Monotonic across traces: one island_surface line per run, so
     // count+1 strictly increases (survives restart via the journal).
     // O(1) surface seq (council 282): persisted counter, seeded
-    // once from the journal count only when the counter is absent.
+    // once from the journal count only when the counter is absent
+    // or implausible (A25: poisoned counter never mints).
     let seq_path = data_dir.join("chain-surface-seq");
     let seq = match fs::read_to_string(&seq_path)
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|n| *n < MAX_PLAUSIBLE_SURFACE_SEQ)
     {
-        Some(n) => n + 1,
-        None => fs::read_to_string(data_dir.join("hand.log.jsonl"))
+        Some(n) => n.saturating_add(1),
+        None => (fs::read_to_string(data_dir.join("hand.log.jsonl"))
             .unwrap_or_default()
             .matches("chain.island_surface")
-            .count() as u64
-            + 1,
+            .count() as u64)
+            .saturating_add(1),
     };
     let _ = fs::write(&seq_path, seq.to_string());
     let surface = NeighbourSurface {

@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1209,6 +1209,44 @@ mod scenario {
             "trace-scenario-present-heartbeat", now, now,
         );
         assert_eq!(present24.decision, "shadow_accepted_execution_disabled");
+
+        // A25 (cycle 503): poisoned surface-seq counter
+        // (u64::MAX) must not panic/wrap or mint a huge seq
+        // that silences the island; reseeded from journal,
+        // Alert shows, next Done shows newer.
+        let d25 = dir("e2e-poisoned-surface-seq");
+        let clean25 = d25.join("clean.txt");
+        fs::write(&clean25, b"hello").unwrap();
+        let bad25 = d25.join("bad.bin");
+        fs::write(&bad25, EICAR).unwrap();
+        let control25 = HandControl::new(&d25, 30);
+        control25.write_supervisor_heartbeat().unwrap();
+        fs::write(d25.join("chain-surface-seq"), u64::MAX.to_string()).unwrap();
+        let poisoned25 = run_guardian_chain(
+            &d25, &bad25, &Guardian::default(), &control25,
+            "trace-scenario-poisoned-seq", now, now,
+        );
+        assert_eq!(poisoned25.decision, "refused");
+        assert_eq!(poisoned25.reason, "blocked_eicar");
+        assert_eq!(poisoned25.island_state, "alert");
+        assert!(poisoned25.surface_seq < 1_000_000,
+            "poisoned counter minted huge seq {}", poisoned25.surface_seq);
+        let mut gate25 = bimo_island::SurfaceGate::new();
+        assert!(gate25.accept(&poisoned25.surface).is_some(),
+            "Alert from reseeded seq must show");
+        assert_eq!(gate25.current_state(), Some(bimo_core::IslandState::Alert));
+        let after25 = run_guardian_chain(
+            &d25, &clean25, &Guardian::default(), &control25,
+            "trace-scenario-poisoned-seq-after", now, now,
+        );
+        assert_eq!(after25.decision, "shadow_accepted_execution_disabled");
+        assert!(after25.surface_seq > poisoned25.surface_seq);
+        assert!(gate25.accept(&after25.surface).is_some(),
+            "Done after Alert must show, not be suppressed stale");
+        assert_eq!(gate25.current_state(), Some(bimo_core::IslandState::Done));
+        let ev25 = replay_chain(&d25, "trace-scenario-poisoned-seq");
+        assert_eq!(ev25[2]["seq"].as_u64(), Some(poisoned25.surface_seq));
+
 
 
     }
