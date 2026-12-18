@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -557,6 +557,68 @@ mod scenario {
         };
         assert!(gate14b.accept(&newer_done).is_some());
         assert_eq!(gate14b.current_state(), Some(IslandState::Done));
+
+
+        // A15 (cycle 493): initiative dies and returns
+        // mid-scenario. Due receipt + settled watermark;
+        // death leaves chain unchanged; volatile return
+        // honestly re-mints; restored return mints nothing
+        // now and exactly one at the next interval.
+        let d15 = dir("e2e-initiative-return");
+        let clean15 = d15.join("clean.txt");
+        fs::write(&clean15, b"hello").unwrap();
+        let bad15 = d15.join("bad.bin");
+        fs::write(&bad15, EICAR).unwrap();
+        let control15 = HandControl::new(&d15, 30);
+        control15.write_supervisor_heartbeat().unwrap();
+        use bimo_core::initiative::parse_settled;
+        let tasks15 =
+            parse_task_records("rent-check|1000|3600|skip|normal|0|50|0\n").unwrap();
+        let mut core15 = ShadowCore::new(30);
+        let r15 = core15.tick(&tasks15, 1_000);
+        assert_eq!(r15.len(), 1);
+        assert_eq!(decision_name(r15[0].decision), "would_surface");
+        assert_eq!(core15.attention_debt(), 1);
+        let persisted15: String = core15
+            .scheduler
+            .settled_snapshot()
+            .iter()
+            .map(|(id, n)| format!("{id}={n}\n"))
+            .collect();
+        let restored15 = parse_settled(&persisted15).unwrap();
+        assert_eq!(restored15, vec![("rent-check".to_string(), 1)]);
+        drop(core15); // initiative death
+        let i15_clean = run_guardian_chain(
+            &d15, &clean15, &Guardian::default(), &control15,
+            "trace-scenario-initiative-dead-clean", now, now,
+        );
+        assert_eq!(i15_clean.decision, "shadow_accepted_execution_disabled");
+        let i15_bad = run_guardian_chain(
+            &d15, &bad15, &Guardian::default(), &control15,
+            "trace-scenario-initiative-dead-block", now, now,
+        );
+        assert_eq!(i15_bad.decision, "refused");
+        assert_eq!(i15_bad.reason, "blocked_eicar");
+        // Volatile return without restore: duplicate is shown.
+        let mut core15b = ShadowCore::new(30);
+        let dup15 = core15b.tick(&tasks15, 1_000);
+        assert_eq!(dup15.len(), 1);
+        assert_eq!(dup15[0].occurrence, r15[0].occurrence);
+        drop(core15b);
+        // Restored return: nothing re-minted, next interval one.
+        let mut core15c = ShadowCore::new(30);
+        core15c.scheduler.restore_settled(restored15);
+        assert!(core15c.tick(&tasks15, 1_000).is_empty());
+        assert_eq!(core15c.attention_debt(), 0);
+        let next15 = core15c.tick(&tasks15, 4_600);
+        assert_eq!(next15.len(), 1);
+        assert_eq!(next15[0].occurrence.scheduled_for_secs, 4_600);
+        assert_eq!(core15c.attention_debt(), 1);
+        let i15_after = run_guardian_chain(
+            &d15, &clean15, &Guardian::default(), &control15,
+            "trace-scenario-initiative-returned-clean", now, now,
+        );
+        assert_eq!(i15_after.decision, "shadow_accepted_execution_disabled");
 
     }
 }
