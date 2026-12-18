@@ -30,7 +30,8 @@ pub struct ChainOutcome {
     /// "refused" | "shadow_accepted_execution_disabled"
     pub decision: String,
     /// Machine reason, e.g. "blocked_eicar", "guardian_unavailable",
-    /// "supervisor_silent", "stale_verdict", "clear_shadow_only".
+    /// "supervisor_silent", "stale_verdict", "hand_stopped",
+    /// "clear_shadow_only".
     pub reason: String,
     /// The neighbour that is silent/blocking, named — never anonymous.
     pub named_neighbour: Option<String>,
@@ -70,6 +71,11 @@ fn explain(reason: &str) -> (String, String, String) {
             "حكم قديم".into(),
             "حكم الحارس قديم، فلا تصرف على معلومة قديمة.".into(),
             "فحص من جديد".into(),
+        ),
+        "hand_stopped" => (
+            "اليد متوقفة".into(),
+            "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.".into(),
+            "إعادة المحاولة".into(),
         ),
         "clear_shadow_only" => (
             "الفحص سليم".into(),
@@ -131,7 +137,15 @@ pub fn run_guardian_chain(
                 "verdict_ts": verdict_ts}),
     );
 
-    let (decision, reason, named) = if control.supervisor_heartbeat_stale() {
+    let (decision, reason, named) = if control.stop_present() {
+        // A13 (cycle 491): a stopped hand never shadow-accepts;
+        // stop outranks the guardian verdict (no cached clear).
+        (
+            "refused",
+            "hand_stopped".to_string(),
+            Some("hand".to_string()),
+        )
+    } else if control.supervisor_heartbeat_stale() {
         control.record_supervisor_stale();
         (
             "refused",

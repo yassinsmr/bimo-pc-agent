@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -414,6 +414,67 @@ mod scenario {
         );
         assert_eq!(chain12.decision, "shadow_accepted_execution_disabled");
         assert_eq!(chain12.island_state, "done");
+
+        // A13 (cycle 491): hand dies and returns mid-scenario.
+        // Alive -> shadow/done; stop filed+applied -> refused
+        // hand_stopped (named hand, alert, eye flips), Block
+        // under stop still hand_stopped; fresh control after
+        // restart still sees stop; cleared -> shadow again.
+        let d13 = dir("e2e-hand-return");
+        let clean13 = d13.join("clean.txt");
+        fs::write(&clean13, b"hello").unwrap();
+        let bad13 = d13.join("bad.bin");
+        fs::write(&bad13, EICAR).unwrap();
+        let control13 = HandControl::new(&d13, 30);
+        control13.write_supervisor_heartbeat().unwrap();
+        let h_alive = run_guardian_chain(
+            &d13, &clean13, &Guardian::default(), &control13,
+            "trace-scenario-hand-alive", now, now,
+        );
+        assert_eq!(h_alive.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(h_alive.island_state, "done");
+        control13.write_stop("scenario-a13").unwrap();
+        control13.apply_stop("scenario-a13").unwrap();
+        let h_dead = run_guardian_chain(
+            &d13, &clean13, &Guardian::default(), &control13,
+            "trace-scenario-hand-dead", now, now,
+        );
+        assert_eq!(h_dead.decision, "refused");
+        assert_eq!(h_dead.reason, "hand_stopped");
+        assert_eq!(h_dead.named_neighbour.as_deref(), Some("hand"));
+        assert_eq!(h_dead.island_state, "alert");
+        assert_ne!(h_dead.eye_title, h_alive.eye_title);
+        assert_ne!(h_dead.eye_cause, h_alive.eye_cause);
+        let h_block = run_guardian_chain(
+            &d13, &bad13, &Guardian::default(), &control13,
+            "trace-scenario-hand-block-stopped", now, now,
+        );
+        assert_eq!(h_block.decision, "refused");
+        assert_eq!(h_block.reason, "hand_stopped");
+        // Restart: fresh control on same dir still sees the stop.
+        let control13b = HandControl::new(&d13, 30);
+        control13b.write_supervisor_heartbeat().unwrap();
+        assert!(control13b.stop_present());
+        let h_restart = run_guardian_chain(
+            &d13, &clean13, &Guardian::default(), &control13b,
+            "trace-scenario-hand-restart-stopped", now, now,
+        );
+        assert_eq!(h_restart.reason, "hand_stopped");
+        control13b.clear_stop().unwrap();
+        let h_back = run_guardian_chain(
+            &d13, &clean13, &Guardian::default(), &control13b,
+            "trace-scenario-hand-returned", now, now,
+        );
+        assert_eq!(h_back.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(h_back.island_state, "done");
+        for (trace, reason) in [
+            ("trace-scenario-hand-alive", "clear_shadow_only"),
+            ("trace-scenario-hand-dead", "hand_stopped"),
+            ("trace-scenario-hand-returned", "clear_shadow_only"),
+        ] {
+            let ev = replay_chain(&d13, trace);
+            assert_eq!(ev[1]["reason"], reason);
+        }
 
     }
 }
