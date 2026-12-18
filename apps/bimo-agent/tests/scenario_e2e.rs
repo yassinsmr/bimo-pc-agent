@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A23 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1160,6 +1160,55 @@ mod scenario {
             "trace-scenario-present-verdict", now, now,
         );
         assert_eq!(present23.decision, "shadow_accepted_execution_disabled");
+
+
+
+        // A24 (cycle 502): future-dated supervisor heartbeat
+        // refuses by name; small skew inside two beats still
+        // passes; present-time heartbeat restores the chain.
+        let d24 = dir("e2e-future-heartbeat");
+        let clean24 = d24.join("clean.txt");
+        fs::write(&clean24, b"hello").unwrap();
+        let bad24 = d24.join("bad.bin");
+        fs::write(&bad24, EICAR).unwrap();
+        let control24 = HandControl::new(&d24, 30);
+        fs::write(
+            d24.join("supervisor.heartbeat"),
+            format!("{{\"ts\":{}}}", now + 10_000),
+        ).unwrap();
+        let future24 = run_guardian_chain(
+            &d24, &clean24, &Guardian::default(), &control24,
+            "trace-scenario-future-heartbeat", now, now,
+        );
+        assert_eq!(future24.decision, "refused");
+        assert_eq!(future24.reason, "supervisor_silent");
+        assert_eq!(future24.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(future24.island_state, "alert");
+        let future_ev24 = replay_chain(&d24, "trace-scenario-future-heartbeat");
+        assert_eq!(future_ev24[0]["verdict"], "clear");
+        assert_eq!(future_ev24[1]["reason"], "supervisor_silent");
+        let future_block24 = run_guardian_chain(
+            &d24, &bad24, &Guardian::default(), &control24,
+            "trace-scenario-future-heartbeat-block", now, now,
+        );
+        assert_eq!(future_block24.decision, "refused");
+        assert_eq!(future_block24.reason, "supervisor_silent");
+        fs::write(
+            d24.join("supervisor.heartbeat"),
+            format!("{{\"ts\":{}}}", now + 30),
+        ).unwrap();
+        let skew24 = run_guardian_chain(
+            &d24, &clean24, &Guardian::default(), &control24,
+            "trace-scenario-skew-heartbeat", now, now,
+        );
+        assert_eq!(skew24.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(skew24.island_state, "done");
+        control24.write_supervisor_heartbeat().unwrap();
+        let present24 = run_guardian_chain(
+            &d24, &clean24, &Guardian::default(), &control24,
+            "trace-scenario-present-heartbeat", now, now,
+        );
+        assert_eq!(present24.decision, "shadow_accepted_execution_disabled");
 
 
     }

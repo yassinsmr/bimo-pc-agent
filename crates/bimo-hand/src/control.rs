@@ -252,8 +252,20 @@ impl HandControl {
     }
 
     /// Whole beats missed since `last_ts`, at `interval_secs` per beat.
+    /// A heartbeat dated further ahead than the dead-man window
+    /// (2 beats) can never age, so forged/skewed future freshness
+    /// counts as the full dead-man threshold, never as fresh
+    /// (A24, cycle 502); small skew inside the window still passes.
     pub fn missed_beats(last_ts: u64, now_secs: u64, interval_secs: u64) -> u64 {
-        if now_secs <= last_ts || interval_secs == 0 {
+        if interval_secs == 0 {
+            return 0;
+        }
+        if last_ts > now_secs.saturating_add(
+            interval_secs.saturating_mul(DEADMAN_MISSED_BEATS),
+        ) {
+            return DEADMAN_MISSED_BEATS;
+        }
+        if now_secs <= last_ts {
             return 0;
         }
         (now_secs - last_ts) / interval_secs
@@ -432,6 +444,13 @@ mod tests {
         assert_eq!(HandControl::missed_beats(100, 100, 2), 0);
         assert_eq!(HandControl::missed_beats(100, 103, 2), 1);
         assert_eq!(HandControl::missed_beats(100, 104, 2), 2);
+        // Small future skew inside two beats is still fresh;
+        // far-future freshness counts as dead-man threshold.
+        assert_eq!(HandControl::missed_beats(102, 100, 2), 0);
+        assert_eq!(
+            HandControl::missed_beats(10_100, 100, 2),
+            DEADMAN_MISSED_BEATS
+        );
     }
 
     #[test]
