@@ -94,6 +94,7 @@ jobs:
             cargo test --manifest-path "$d/Cargo.toml" refusal:: 2>&1 | tee -a executed.log
           done
           cargo test -p bimo-agent --test vertical_slice guardian_island_journal_slice 2>&1 | tee -a executed.log
+          cargo test -p bimo-agent --test scenario_e2e scenario_eye_guardian_hand_island_supervisor_restart 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test chain_caller chain_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test link_caller link_caller 2>&1 | tee -a executed.log
           cargo test -p bimo-agent --test supervisor_contract_caller supervisor_contract_caller 2>&1 | tee -a executed.log
