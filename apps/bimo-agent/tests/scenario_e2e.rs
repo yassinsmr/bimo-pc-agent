@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -372,6 +372,48 @@ mod scenario {
             assert_eq!(rec.kind, kind);
             assert_eq!(rec.kind, ev[1]["decision"].as_str().unwrap());
         }
+
+        // A12 (cycle 490): eye dies and returns mid-scenario.
+        // Fresh accepted/resting; dead eye's last summary stale
+        // by name (Alert, never frozen calm), replay refused;
+        // same-epoch restart refused as replayed, older epoch
+        // refused stale_epoch; greater-epoch return accepted.
+        // Chain stays shadow throughout: eye death/return
+        // never enables execution.
+        let mut eye12 = EyeProducer::new(7);
+        let mut gate12 = bimo_island::SummaryGate::new();
+        let ev12 = Event::FileChanged { path: "clean.txt".into() };
+        let s12a = eye12.observe(&ev12, now as u64);
+        let geo12 = gate12.accept(&s12a, now as u64).unwrap();
+        assert_eq!((geo12.width, geo12.height), (120.0, 36.0)); // resting
+        let s12b = eye12.observe(&ev12, now as u64);
+        assert!(gate12.accept(&s12b, now as u64).is_ok());
+        // Death: immediate replay and aged re-present refused.
+        assert_eq!(gate12.accept(&s12b, now as u64).err(), Some("eye_summary_replayed"));
+        let stale_err = gate12.accept(&s12b, (now + 1_000) as u64).err().unwrap();
+        assert_eq!(stale_err, "eye_summary_stale");
+        let (geo_dead, name_dead) = gate12.refusal_surface(stale_err);
+        assert_eq!((geo_dead.width, name_dead), (320.0, "eye_summary_stale")); // Alert
+        // Wrong returns: same epoch seq reset, then older epoch.
+        let mut eye_same = EyeProducer::new(7);
+        let s_same = eye_same.observe(&ev12, now as u64);
+        assert_eq!(gate12.accept(&s_same, now as u64).err(), Some("eye_summary_replayed"));
+        let mut eye_old = EyeProducer::new(6);
+        let s_old = eye_old.observe(&ev12, now as u64);
+        assert_eq!(gate12.accept(&s_old, now as u64).err(), Some("eye_summary_stale_epoch"));
+        // Right return: greater epoch, fresh, accepted resting.
+        let mut eye_back = EyeProducer::new(8);
+        let s_back = eye_back.observe(&ev12, now as u64);
+        let geo_back = gate12.accept(&s_back, now as u64).unwrap();
+        assert_eq!((geo_back.width, geo_back.height), (120.0, 36.0));
+        let counters12 = gate12.refusal_counters();
+        assert_eq!((counters12.stale, counters12.replayed, counters12.stale_epoch), (1, 2, 1));
+        let chain12 = run_guardian_chain(
+            &d11, &clean11, &Guardian::default(), &control11,
+            "trace-scenario-eye-returned", now, now,
+        );
+        assert_eq!(chain12.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(chain12.island_state, "done");
 
     }
 }
