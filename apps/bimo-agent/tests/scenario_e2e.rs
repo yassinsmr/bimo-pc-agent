@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -762,6 +762,90 @@ mod scenario {
             "trace-scenario-link-returned-clean", now, now,
         );
         assert_eq!(l17_after.decision, "shadow_accepted_execution_disabled");
+
+
+        // A18 (cycle 496): hand queue dies and returns
+        // mid-scenario. Queued unapproved survives reopen,
+        // never executes/approves; expired refused by name;
+        // tampered queue refuses by name, chain unchanged.
+        let d18 = dir("e2e-queue-return");
+        let clean18 = d18.join("clean.txt");
+        fs::write(&clean18, b"hello").unwrap();
+        let bad18 = d18.join("bad.bin");
+        fs::write(&bad18, EICAR).unwrap();
+        let control18 = HandControl::new(&d18, 30);
+        control18.write_supervisor_heartbeat().unwrap();
+        let envelope18 = |id: &str, ttl: u64, issued: u64| {
+            let args = serde_json::json!({"moves": []});
+            serde_json::to_string(&serde_json::json!({
+                "schema_version": ENVELOPE_SCHEMA_VERSION,
+                "id": id, "kind": "organize", "args": args,
+                "ttl_secs": ttl, "issued_ts": issued,
+                "nonce": new_nonce(),
+                "dedup_key": dedup_key_for("organize", &args),
+                "class": "approval_gated", "revert_plan": {},
+            })).unwrap()
+        };
+        let raw18 = envelope18("cmd-scenario-queue-a", 60, now);
+        let out18 = intake_envelope_json(&d18, raw18.as_bytes(), now, now).unwrap();
+        assert!(matches!(out18, IntakeOutcome::Enqueued { .. }));
+        {
+            let q18 = Queue::open(&d18).unwrap();
+            assert_eq!(q18.len(), 1);
+        } // queue handle dropped: death
+        let q18_clean = run_guardian_chain(
+            &d18, &clean18, &Guardian::default(), &control18,
+            "trace-scenario-queue-dead-clean", now, now,
+        );
+        assert_eq!(q18_clean.decision, "shadow_accepted_execution_disabled");
+        let q18_bad = run_guardian_chain(
+            &d18, &bad18, &Guardian::default(), &control18,
+            "trace-scenario-queue-dead-block", now, now,
+        );
+        assert_eq!(q18_bad.decision, "refused");
+        assert_eq!(q18_bad.reason, "blocked_eicar");
+        // Return: fresh open verifies hash chain, same command
+        // still queued unapproved, executor gate refuses by name.
+        let returned18 = Queue::open(&d18).unwrap().read_all().unwrap();
+        assert_eq!(returned18.len(), 1);
+        assert_eq!(returned18[0].id, "cmd-scenario-queue-a");
+        assert_eq!(returned18[0].state, "queued");
+        assert!(returned18[0].needs_approval && !returned18[0].approved);
+        let mut config18 = bimo_hand::executor::HandConfig::default();
+        config18.data_dir = d18.clone();
+        assert!(!config18.exec_enabled());
+        assert_eq!(
+            bimo_hand::executor::prepare_execution(
+                &returned18[0], &config18, &Guardian::default(),
+            ).unwrap_err(),
+            "exec_disabled"
+        );
+        // Expired while dead: acceptance predicate + intake name.
+        assert!(bimo_hand::queue::is_expired(&returned18[0], now + 61));
+        let raw18_expired = envelope18("cmd-scenario-queue-expired", 60, now - 61);
+        let expired18 = intake_envelope_json(
+            &d18, raw18_expired.as_bytes(), now, now,
+        ).unwrap();
+        assert_eq!(expired18, IntakeOutcome::Refused {
+            reason: "expired_before_acceptance".into(),
+            named_neighbour: Some("secure-link".into()),
+        });
+        assert_eq!(Queue::open(&d18).unwrap().read_all().unwrap().len(), 1);
+        // Tamper: garbage line -> return refuses by name.
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true)
+                .open(Queue::queue_path(&d18)).unwrap();
+            f.write_all(b"garbage-line\n").unwrap();
+        }
+        let tamper18 = Queue::open(&d18).err().unwrap();
+        assert!(tamper18.contains("queue line"), "{}", tamper18);
+        let q18_after = run_guardian_chain(
+            &d18, &bad18, &Guardian::default(), &control18,
+            "trace-scenario-queue-tampered-block", now, now,
+        );
+        assert_eq!(q18_after.decision, "refused");
+        assert_eq!(q18_after.reason, "blocked_eicar");
 
     }
 }
