@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -983,6 +983,80 @@ mod scenario {
         );
         assert_eq!(w20_after.decision, "refused");
         assert_eq!(w20_after.reason, "blocked_eicar");
+
+        // A21 (cycle 499): guardian and supervisor die
+        // together mid-scenario. Supervisor precedence names
+        // the refusal, journal still records the guardian
+        // death, partial recovery flips the named neighbour
+        // and never shadow-accepts.
+        let d21 = dir("e2e-double-death");
+        let clean21 = d21.join("clean.txt");
+        fs::write(&clean21, b"hello").unwrap();
+        let bad21 = d21.join("bad.bin");
+        fs::write(&bad21, EICAR).unwrap();
+        let control21 = HandControl::new(&d21, 30);
+        control21.write_supervisor_heartbeat().unwrap();
+        let cut21 = Guardian::with_base(&d21.join("no-such-guardian-base"));
+        let both_alive21 = run_guardian_chain(
+            &d21, &clean21, &Guardian::default(), &control21,
+            "trace-scenario-double-alive", now, now,
+        );
+        assert_eq!(both_alive21.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(both_alive21.island_state, "done");
+        // Double death: guardian cut + heartbeat aged.
+        fs::write(
+            d21.join("supervisor.heartbeat"),
+            format!("{{\"ts\":{}}}", now - 1_000),
+        ).unwrap();
+        let both_dead21 = run_guardian_chain(
+            &d21, &clean21, &cut21, &control21,
+            "trace-scenario-double-dead", now, now,
+        );
+        assert_eq!(both_dead21.decision, "refused");
+        assert_eq!(both_dead21.reason, "supervisor_silent");
+        assert_eq!(both_dead21.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(both_dead21.island_state, "alert");
+        // Second death not hidden: journal verdict line names it.
+        let dead_ev21 = replay_chain(&d21, "trace-scenario-double-dead");
+        assert_eq!(dead_ev21[0]["verdict"], "unknown:guardian_unavailable");
+        assert_eq!(dead_ev21[1]["reason"], "supervisor_silent");
+        // Block under double death: precedence, not blocked_eicar.
+        let block_dead21 = run_guardian_chain(
+            &d21, &bad21, &Guardian::default(), &control21,
+            "trace-scenario-double-dead-block", now, now,
+        );
+        assert_eq!(block_dead21.decision, "refused");
+        assert_eq!(block_dead21.reason, "supervisor_silent");
+        // Supervisor returns alone: refusal flips to guardian.
+        control21.write_supervisor_heartbeat().unwrap();
+        let sup_only21 = run_guardian_chain(
+            &d21, &clean21, &cut21, &control21,
+            "trace-scenario-sup-only-back", now, now,
+        );
+        assert_eq!(sup_only21.decision, "refused");
+        assert_eq!(sup_only21.reason, "guardian_unavailable");
+        assert_eq!(sup_only21.named_neighbour.as_deref(), Some("guardian"));
+        assert_eq!(sup_only21.island_state, "alert");
+        // Guardian returns alone, supervisor dead again: flips back.
+        fs::write(
+            d21.join("supervisor.heartbeat"),
+            format!("{{\"ts\":{}}}", now - 1_000),
+        ).unwrap();
+        let guard_only21 = run_guardian_chain(
+            &d21, &clean21, &Guardian::default(), &control21,
+            "trace-scenario-guard-only-back", now, now,
+        );
+        assert_eq!(guard_only21.decision, "refused");
+        assert_eq!(guard_only21.reason, "supervisor_silent");
+        assert_eq!(guard_only21.named_neighbour.as_deref(), Some("supervisor"));
+        // Both return: shadow-accepted again, execution disabled.
+        control21.write_supervisor_heartbeat().unwrap();
+        let both_back21 = run_guardian_chain(
+            &d21, &clean21, &Guardian::default(), &control21,
+            "trace-scenario-double-returned", now, now,
+        );
+        assert_eq!(both_back21.decision, "shadow_accepted_execution_disabled");
+        assert_eq!(both_back21.island_state, "done");
 
     }
 }
