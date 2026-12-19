@@ -688,6 +688,57 @@ pub fn replay_chain_checked(
                 _ => {}
             }
         }
+        // A39 (cycle 517): the chain records exactly two
+        // island states for a decision (`alert` on refused,
+        // `done` on shadow-accept); any other value (or the
+        // field missing) is forged history, never echoed.
+        // Surfaces pair in order with decisions (an honest
+        // duplicate refusal journals done then alert, A28):
+        // a surface showing the opposite of its decision, or
+        // an unpaired extra surface, presents the island as
+        // having shown what it never showed.
+        let decisions: Vec<&str> = events
+            .iter()
+            .filter(|e| {
+                e.get("event").and_then(|x| x.as_str())
+                    == Some("chain.hand_decision")
+            })
+            .filter_map(|e| e.get("decision").and_then(|x| x.as_str()))
+            .collect();
+        let surfaces: Vec<Option<&str>> = events
+            .iter()
+            .filter(|e| {
+                e.get("event").and_then(|x| x.as_str())
+                    == Some("chain.island_surface")
+            })
+            .map(|e| e.get("island_state").and_then(|x| x.as_str()))
+            .collect();
+        for state in &surfaces {
+            if !matches!(state, Some("alert") | Some("done")) {
+                return Err(
+                    "supervisor_journal_invalid_surface".to_string()
+                );
+            }
+        }
+        if surfaces.len() > decisions.len() {
+            return Err(
+                "supervisor_journal_inconsistent_decision_surface"
+                    .to_string(),
+            );
+        }
+        for (decision, state) in decisions.iter().zip(surfaces.iter()) {
+            let expected = if *decision == "refused" {
+                "alert"
+            } else {
+                "done"
+            };
+            if *state != Some(expected) {
+                return Err(
+                    "supervisor_journal_inconsistent_decision_surface"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }

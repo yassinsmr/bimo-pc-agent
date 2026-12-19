@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35+A36+A37+A38 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35+A36+A37+A38+A39 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1873,7 +1873,7 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"state\":\"alert\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"island_state\":\"alert\"}}").unwrap();
         }
         let err38 = replay_chain_checked(&d34, "trace-block-accepted").err().unwrap();
         assert!(err38.starts_with("supervisor_journal_inconsistent_verdict_decision"),
@@ -1885,6 +1885,39 @@ mod scenario {
         assert_eq!(replay_chain(&d34, "trace-block-accepted")[0]["event"],
             "chain.journal_unavailable");
         // Honest block+refused, verdict-retry and unknown unaffected.
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A39 (cycle 517): an island surface showing the
+        // opposite of the hand decision, or a state the chain
+        // never records, is not honest history.
+        {
+            use std::io::Write;
+            let mut f39 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-refused-done\",\"verdict\":\"block:blocked_eicar\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-refused-done\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-refused-done\",\"island_state\":\"done\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-accept-alert\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-accept-alert\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-accept-alert\",\"island_state\":\"alert\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-forged-surface\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-surface\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
+            writeln!(f39, "{{\"ts\":7,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-surface\",\"island_state\":\"resting\"}}").unwrap();
+        }
+        for contra39 in ["trace-refused-done", "trace-accept-alert"] {
+            let err39 = replay_chain_checked(&d34, contra39).err().unwrap();
+            assert!(err39.starts_with("supervisor_journal_inconsistent_decision_surface"),
+                "contradictory surface replayed as complete: {err39}");
+            assert_eq!(replay_chain(&d34, contra39)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        let err39b = replay_chain_checked(&d34, "trace-forged-surface").err().unwrap();
+        assert!(err39b.starts_with("supervisor_journal_invalid_surface")
+            && !err39b.contains("resting"),
+            "forged surface replayed/echoed: {err39b}");
+        // Honest block-refused/alert, verdict-retry, unknown ok.
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
