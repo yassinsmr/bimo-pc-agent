@@ -636,6 +636,58 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A38 (cycle 516): the guardian records exactly two
+        // verdict shapes (`clear`, `block:<reason>`,
+        // `unknown:<reason>`); any
+        // other value (or the field missing) is forged
+        // history, never echoed. And the governing verdict
+        // (last verdict before the first decision — an
+        // honest verdict-only retry may supersede an
+        // earlier verdict, A34) can never be a block or an
+        // unknown (fail-closed) under a shadow-accepted
+        // decision: a blocked/unchecked target presented
+        // as accepted is contradictory history.
+        let mut governing: Option<&str> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => {
+                    let v = e.get("verdict").and_then(|x| x.as_str());
+                    if !matches!(v, Some("clear"))
+                        && !v.map(|x| {
+                            x.starts_with("block:")
+                                || x.starts_with("unknown:")
+                        })
+                            .unwrap_or(false)
+                    {
+                        return Err(
+                            "supervisor_journal_invalid_verdict"
+                                .to_string(),
+                        );
+                    }
+                    governing = v;
+                }
+                Some("chain.hand_decision") => {
+                    if governing
+                        .map(|v| {
+                            v.starts_with("block:")
+                                || v.starts_with("unknown:")
+                        })
+                        .unwrap_or(false)
+                        && e.get("decision").and_then(|x| x.as_str())
+                            == Some(
+                                "shadow_accepted_execution_disabled",
+                            )
+                    {
+                        return Err(
+                            "supervisor_journal_inconsistent_verdict_decision"
+                                .to_string(),
+                        );
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
     }
     Ok(events)
 }
