@@ -1669,5 +1669,58 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d32, "trace-scenario-journal-schema-quarantined")
             .unwrap().len(), 3);
 
+        // A33 (cycle 511): known guardian Unknown reasons must
+        // reach the eye/island as distinct simple Arabic, never
+        // as the raw machine code; journal keeps the code.
+        let d33 = dir("e2e-guardian-unknown-explain");
+        let clean33 = d33.join("clean.txt");
+        fs::write(&clean33, b"hello").unwrap();
+        let big33 = d33.join("big.bin");
+        fs::File::create(&big33).unwrap()
+            .set_len(32 * 1024 * 1024 + 1).unwrap();
+        let sub33 = d33.join("subdir");
+        fs::create_dir(&sub33).unwrap();
+        let control33 = HandControl::new(&d33, 30);
+        control33.write_supervisor_heartbeat().unwrap();
+        let mut gate33 = bimo_island::SurfaceGate::new();
+        let mut titles33 = Vec::new();
+        for (target33, reason33, trace33) in [
+            (d33.join("absent.bin"), "file_not_found", "trace-unknown-missing"),
+            (sub33.clone(), "not_regular_file", "trace-unknown-directory"),
+            (big33.clone(), "file_too_large", "trace-unknown-oversize"),
+        ] {
+            let out33 = run_guardian_chain(
+                &d33, &target33, &Guardian::default(), &control33,
+                trace33, now, now,
+            );
+            assert_eq!(out33.decision, "refused");
+            assert_eq!(out33.reason, reason33);
+            assert_eq!(out33.named_neighbour.as_deref(), Some("guardian"));
+            assert_eq!(out33.island_state, "alert");
+            assert!(!out33.eye_cause.contains(reason33),
+                "raw machine code shown to user: {}", out33.eye_cause);
+            assert!(!out33.eye_title.contains(reason33));
+            assert_eq!(out33.surface.title, out33.eye_title);
+            assert_eq!(out33.surface.cause, out33.eye_cause);
+            titles33.push(out33.eye_title.clone());
+            assert!(gate33.accept(&out33.surface).is_some());
+            let replay33 = replay_chain_checked(&d33, trace33).unwrap();
+            let decision33 = replay33.iter()
+                .find(|e| e["event"] == "chain.hand_decision").unwrap();
+            assert_eq!(decision33["reason"], reason33,
+                "journal lost the machine reason");
+        }
+        titles33.sort();
+        titles33.dedup();
+        assert_eq!(titles33.len(), 3,
+            "distinct guardian refusals share one generic wording");
+        let ok33 = run_guardian_chain(
+            &d33, &clean33, &Guardian::default(), &control33,
+            "trace-unknown-recovered", now, now,
+        );
+        assert_eq!(ok33.decision, "shadow_accepted_execution_disabled");
+        assert!(gate33.accept(&ok33.surface).is_some());
+        assert_eq!(gate33.current_state(), Some(bimo_core::IslandState::Done));
+
     }
 }

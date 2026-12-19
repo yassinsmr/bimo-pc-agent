@@ -105,6 +105,39 @@ fn explain(reason: &str) -> (String, String, String) {
             "معرف التتبع لا يمكن ربطه بالسجل، فلا قبول بلا هوية قابلة للتحقق.".into(),
             "إعادة المحاولة".into(),
         ),
+        // A33 (cycle 511): known guardian Unknown reasons get
+        // distinct simple Arabic; the raw machine code stays in
+        // the journal for replay, never on the eye/island.
+        "file_not_found" => (
+            "الملف غير موجود".into(),
+            "الحارس لم يجد الملف المطلوب، فلا تنفيذ على شيء غير موجود.".into(),
+            "اختيار ملف آخر".into(),
+        ),
+        "not_regular_file" => (
+            "ليس ملفا عاديا".into(),
+            "المطلوب ليس ملفا عاديا يمكن فحصه، فتوقف التنفيذ.".into(),
+            "اختيار ملف آخر".into(),
+        ),
+        "file_too_large" => (
+            "الملف كبير جدا".into(),
+            "الملف أكبر من حد الفحص الآمن، فلم يفحصه الحارس وتوقف التنفيذ.".into(),
+            "عرض التفاصيل".into(),
+        ),
+        "permission_denied" => (
+            "لا إذن للقراءة".into(),
+            "الحارس لا يملك إذن قراءة الملف، فلا حكم بلا فحص.".into(),
+            "إعادة المحاولة".into(),
+        ),
+        "read_failed" => (
+            "تعذرت قراءة الملف".into(),
+            "الحارس لم يقدر على قراءة الملف كاملا، فلا حكم ناقص.".into(),
+            "إعادة المحاولة".into(),
+        ),
+        "changed_during_scan" => (
+            "الملف تغير أثناء الفحص".into(),
+            "الملف تبدل أثناء فحص الحارس، فالحكم لا يغطيه وتوقف التنفيذ.".into(),
+            "فحص من جديد".into(),
+        ),
         "hand_stopped" => (
             "اليد متوقفة".into(),
             "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.".into(),
@@ -129,6 +162,12 @@ fn explain(reason: &str) -> (String, String, String) {
                     title.into(),
                     format!("سبب التوقف: {}", other),
                     "عرض التفاصيل".into(),
+                )
+            } else if other.starts_with("metadata_failed:") {
+                (
+                    "تعذر فحص الملف".into(),
+                    "الحارس لم يقدر على معرفة حالة الملف، فلا حكم بلا فحص.".into(),
+                    "إعادة المحاولة".into(),
                 )
             } else {
                 (
