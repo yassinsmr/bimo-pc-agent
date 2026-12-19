@@ -2452,5 +2452,56 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A50 (cycle 528): core event timestamp agreement.
+        // The chain stamps governing verdict, hand decision
+        // and island surface of one run with the same `now`;
+        // spliced lines disagreeing on ts (or missing it)
+        // are not complete history.
+        {
+            use std::io::Write;
+            let mut f50 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, vts_line, dts, sts) in [
+                ("trace-accept-surface-ts-mismatch",
+                 Some(20000), Some(20000), Some(20001)),
+                ("trace-accept-decision-ts-mismatch",
+                 Some(20000), Some(20001), Some(20001)),
+                ("trace-accept-verdict-ts-mismatch",
+                 Some(19999), Some(20000), Some(20000)),
+                ("trace-accept-no-surface-ts",
+                 Some(20000), Some(20000), None),
+                ("trace-accept-no-decision-ts",
+                 Some(20000), None, Some(20000)),
+                ("trace-accept-ts-agree",
+                 Some(20000), Some(20000), Some(20000)),
+            ] {
+                let vt = vts_line.map(|n| format!(",\"ts\":{n}"))
+                    .unwrap_or_default();
+                let dt = dts.map(|n| format!(",\"ts\":{n}"))
+                    .unwrap_or_default();
+                let st = sts.map(|n| format!(",\"ts\":{n}"))
+                    .unwrap_or_default();
+                writeln!(f50, "{{\"event\":\"chain.guardian_verdict\"{vt},\"verdict_ts\":20000,\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f50, "{{\"event\":\"chain.hand_decision\"{dt},\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f50, "{{\"event\":\"chain.island_surface\"{st},\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":99,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+            }
+        }
+        for contra50 in ["trace-accept-surface-ts-mismatch",
+                         "trace-accept-decision-ts-mismatch",
+                         "trace-accept-verdict-ts-mismatch",
+                         "trace-accept-no-surface-ts",
+                         "trace-accept-no-decision-ts"] {
+            let err50 = replay_chain_checked(&d34, contra50).err().unwrap();
+            assert!(err50.starts_with(
+                "supervisor_journal_inconsistent_event_ts"),
+                "core ts mismatch replayed as complete: {err50}");
+            assert_eq!(replay_chain(&d34, contra50)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-ts-agree").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

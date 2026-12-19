@@ -1086,6 +1086,48 @@ pub fn replay_chain_checked(
                 _ => {}
             }
         }
+        // A50 (cycle 528): core event timestamp agreement.
+        // The chain stamps the governing verdict, the hand
+        // decision and the island surface of one run with
+        // the same `now` (writer shape). Spliced lines
+        // disagreeing on `ts` — or missing/non-numeric —
+        // are not complete history. A superseded verdict
+        // (honest retry, A34) may carry an earlier ts; only
+        // the governing verdict binds, and each repeated
+        // cycle (honest duplicate refusal, A28) binds
+        // internally.
+        let mut gov_ts: Option<Option<u64>> = None;
+        let mut dec_ts: Option<Option<u64>> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => {
+                    gov_ts =
+                        Some(e.get("ts").and_then(|x| x.as_u64()));
+                }
+                Some("chain.hand_decision") => {
+                    dec_ts =
+                        Some(e.get("ts").and_then(|x| x.as_u64()));
+                }
+                Some("chain.island_surface") => {
+                    let surf_ts =
+                        e.get("ts").and_then(|x| x.as_u64());
+                    let agree = matches!(
+                        (gov_ts, dec_ts, surf_ts),
+                        (Some(Some(g)), Some(Some(d)), Some(s))
+                            if g == d && d == s
+                    );
+                    if !agree {
+                        return Err(
+                            "supervisor_journal_inconsistent_event_ts"
+                                .to_string(),
+                        );
+                    }
+                    gov_ts = None;
+                    dec_ts = None;
+                }
+                _ => {}
+            }
+        }
         // A49 (cycle 527): verdict freshness agreement.
         // The live chain refuses a stale/future verdict by
         // name before verdict use (A23), so a shadow-accept
