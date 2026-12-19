@@ -1950,5 +1950,46 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A41 (cycle 519): core events must replay in the
+        // order the chain writes them (verdict -> decision
+        // -> surface). Decision-before-verdict, surface-
+        // before-decision and a trailing verdict after a
+        // completed surface are not honest complete history.
+        {
+            use std::io::Write;
+            let mut f41 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            // decision + surface before the (block) verdict
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-decision-first\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-decision-first\",\"island_state\":\"done\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-decision-first\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
+            // surface before its decision
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-surface-first\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-surface-first\",\"island_state\":\"done\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-surface-first\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            // trailing verdict after a completed surface
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-trailing-verdict\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-trailing-verdict\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-trailing-verdict\",\"island_state\":\"done\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-trailing-verdict\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            // honest complete trace with an auxiliary chain line
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"island_state\":\"done\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
+        }
+        for contra41 in ["trace-decision-first", "trace-surface-first",
+                         "trace-trailing-verdict"] {
+            let err41 = replay_chain_checked(&d34, contra41).err().unwrap();
+            assert!(err41.starts_with("supervisor_journal_inconsistent_event_order"),
+                "out-of-order trace replayed as complete: {err41}");
+            assert_eq!(replay_chain(&d34, contra41)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

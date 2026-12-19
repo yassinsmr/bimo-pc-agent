@@ -778,6 +778,44 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A41 (cycle 519): the three core events replay in
+        // the order the chain writes them — verdict(s),
+        // then decision, then island surface — repeating
+        // only as a whole new cycle (honest duplicate
+        // refusal A28; verdict-retry A34 keeps extra
+        // verdicts before its decision). A decision before
+        // any verdict, a surface before its decision, or a
+        // trailing verdict after a completed surface (an
+        // interrupted second run) is not complete history.
+        // Auxiliary chain.* lines sharing the trace are
+        // not core events and do not break the order.
+        // 0 = need verdict, 1 = verdict seen (another
+        // verdict may supersede, or the decision),
+        // 2 = need surface; a completed surface returns
+        // to 0 and replay must end there.
+        let mut stage = 0u8;
+        for e in &events {
+            stage = match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") if stage <= 1 => 1,
+                Some("chain.hand_decision") if stage == 1 => 2,
+                Some("chain.island_surface") if stage == 2 => 0,
+                Some("chain.guardian_verdict")
+                | Some("chain.hand_decision")
+                | Some("chain.island_surface") => {
+                    return Err(
+                        "supervisor_journal_inconsistent_event_order"
+                            .to_string(),
+                    );
+                }
+                _ => continue,
+            };
+        }
+        if stage != 0 {
+            return Err(
+                "supervisor_journal_inconsistent_event_order"
+                    .to_string(),
+            );
+        }
     }
     Ok(events)
 }
