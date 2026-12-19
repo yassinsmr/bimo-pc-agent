@@ -1873,7 +1873,7 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"named_neighbour\":\"guardian\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"part\":\"guardian\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"title\":\"توقف التنفيذ\",\"cause\":\"الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.\",\"fix_button\":\"عرض التفاصيل\"}}").unwrap();
         }
         let err38 = replay_chain_checked(&d34, "trace-block-accepted").err().unwrap();
         assert!(err38.starts_with("supervisor_journal_inconsistent_verdict_decision"),
@@ -1936,7 +1936,7 @@ mod scenario {
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-missing\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-target-null\",\"verdict\":\"unknown:file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-target-null\",\"decision\":\"refused\",\"reason\":\"file_not_found\",\"named_neighbour\":\"guardian\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
-            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"seq\":42,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"file_not_found\"}}").unwrap();
+            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"part\":\"guardian\",\"seq\":42,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"file_not_found\",\"title\":\"الملف غير موجود\",\"cause\":\"الحارس لم يجد الملف المطلوب، فلا تنفيذ على شيء غير موجود.\",\"fix_button\":\"اختيار ملف آخر\"}}").unwrap();
         }
         for contra40 in ["trace-target-swap", "trace-target-missing"] {
             let err40 = replay_chain_checked(&d34, contra40).err().unwrap();
@@ -1975,7 +1975,7 @@ mod scenario {
             // honest complete trace with an auxiliary chain line
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"seq\":43,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"part\":\"guardian\",\"seq\":43,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
         }
         for contra41 in ["trace-decision-first", "trace-surface-first",
@@ -2176,6 +2176,68 @@ mod scenario {
                 && !err45.contains("nobody"),
                 "named-neighbour mismatch replayed/echoed: {err45}");
             assert_eq!(replay_chain(&d34, contra45)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A46 (cycle 524): the island surface line carries
+        // the simple explanation it showed — part guardian
+        // plus title/cause/fix_button exactly as explain()
+        // derives from the paired reason. A surface with a
+        // forged calm title over a refusal, a wrong part,
+        // or any explanation field missing is forged
+        // history island recovery must not present.
+        {
+            use std::io::Write;
+            let mut f46 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, decision, reason, state, named,
+                 part, title, cause, fix) in [
+                ("trace-surface-calm-title", "block:eicar",
+                 "refused", "blocked_eicar", "alert",
+                 "\"guardian\"", Some("guardian"),
+                 Some("الفحص سليم"),
+                 Some("الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ."),
+                 Some("عرض التفاصيل")),
+                ("trace-surface-wrong-part", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "done", "null",
+                 Some("eye"), Some("الفحص سليم"),
+                 Some("الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان."),
+                 Some("فهمت")),
+                ("trace-surface-no-title", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "done", "null",
+                 Some("guardian"), None,
+                 Some("الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان."),
+                 Some("فهمت")),
+                ("trace-surface-no-fix", "block:eicar",
+                 "refused", "blocked_eicar", "alert",
+                 "\"guardian\"", Some("guardian"),
+                 Some("توقف التنفيذ"),
+                 Some("الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ."),
+                 None),
+            ] {
+                writeln!(f46, "{{\"ts\":14,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                writeln!(f46, "{{\"ts\":14,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\",\"named_neighbour\":{named},\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                let p = part.map(|v| format!(",\"part\":\"{v}\"")).unwrap_or_default();
+                let t = title.map(|v| format!(",\"title\":\"{v}\"")).unwrap_or_default();
+                let c = cause.map(|v| format!(",\"cause\":\"{v}\"")).unwrap_or_default();
+                let x = fix.map(|v| format!(",\"fix_button\":\"{v}\"")).unwrap_or_default();
+                writeln!(f46, "{{\"ts\":14,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\"{p},\"seq\":95,\"island_state\":\"{state}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\"{t}{c}{x}}}").unwrap();
+            }
+        }
+        for contra46 in ["trace-surface-calm-title",
+                         "trace-surface-wrong-part",
+                         "trace-surface-no-title",
+                         "trace-surface-no-fix"] {
+            let err46 = replay_chain_checked(&d34, contra46).err().unwrap();
+            assert!(err46.starts_with(
+                "supervisor_journal_inconsistent_surface_explanation"),
+                "surface explanation mismatch replayed as complete: {err46}");
+            assert_eq!(replay_chain(&d34, contra46)[0]["event"],
                 "chain.journal_unavailable");
         }
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);

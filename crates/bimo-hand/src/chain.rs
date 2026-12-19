@@ -937,6 +937,34 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A46 (cycle 524): the island surface line carries
+        // the simple explanation it showed — part guardian
+        // plus title/cause/fix_button exactly as explain()
+        // derives from the paired reason (writer shape).
+        // A forged calm title over a refusal, a wrong part,
+        // or any explanation field missing would let island
+        // recovery present words the chain never showed.
+        for (d, surf) in
+            decision_events.iter().zip(surface_events.iter())
+        {
+            let reason =
+                d.get("reason").and_then(|x| x.as_str()).unwrap_or("");
+            let (title, cause, fix) = explain(reason);
+            let agree = surf.get("part").and_then(|x| x.as_str())
+                == Some("guardian")
+                && surf.get("title").and_then(|x| x.as_str())
+                    == Some(title.as_str())
+                && surf.get("cause").and_then(|x| x.as_str())
+                    == Some(cause.as_str())
+                && surf.get("fix_button").and_then(|x| x.as_str())
+                    == Some(fix.as_str());
+            if !agree {
+                return Err(
+                    "supervisor_journal_inconsistent_surface_explanation"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
