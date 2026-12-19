@@ -568,6 +568,15 @@ pub fn replay_chain_checked(
                 e.get("event").and_then(|x| x.as_str()) == Some(name)
             })
         };
+        // A35 (cycle 513): a decision + surface with no verdict
+        // line is a decision with no recorded basis; it must
+        // not replay as complete history either.
+        if !has("chain.guardian_verdict") {
+            return Err(
+                "supervisor_journal_incomplete missing chain.guardian_verdict"
+                    .to_string(),
+            );
+        }
         if !has("chain.hand_decision") {
             return Err(
                 "supervisor_journal_incomplete missing chain.hand_decision"

@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1771,6 +1771,30 @@ mod scenario {
         assert!(no_surface34.contains("chain.island_surface"),
             "incomplete refusal does not name the missing surface: {no_surface34}");
         // Unknown trace in an existing journal still replays empty.
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A35 (cycle 513): a decision + island surface with no
+        // guardian verdict line is a decision with no recorded
+        // basis; checked replay must refuse it by name instead
+        // of presenting it as complete history.
+        {
+            use std::io::Write;
+            let mut f35 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            writeln!(f35, "{{\"ts\":3,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-no-verdict\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
+            writeln!(f35, "{{\"ts\":3,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-no-verdict\",\"state\":\"done\"}}").unwrap();
+        }
+        let no_verdict35 = replay_chain_checked(&d34, "trace-no-verdict")
+            .err().unwrap();
+        assert!(no_verdict35.starts_with("supervisor_journal_incomplete"),
+            "verdict-less trace replayed as complete: {no_verdict35}");
+        assert!(no_verdict35.contains("chain.guardian_verdict"),
+            "incomplete refusal does not name the missing verdict: {no_verdict35}");
+        let marker35 = replay_chain(&d34, "trace-no-verdict");
+        assert_eq!(marker35.len(), 1);
+        assert_eq!(marker35[0]["event"], "chain.journal_unavailable");
+        // Complete and unknown traces are unaffected.
+        assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
     }
