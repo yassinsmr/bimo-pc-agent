@@ -1,17 +1,15 @@
 {
-  "compare_key": "1673e694468bce60+run-self-test",
+  "compare_key": "3f437ab95c0a4697+",
   "event": "push",
-  "failed_steps": [
-    "run-self-test"
-  ],
-  "first_failed_step": "run-self-test",
-  "head_sha": "0df044c7a0e3f5c36eb4c47a60a08bdb407fb2a5",
+  "failed_steps": [],
+  "first_failed_step": null,
+  "head_sha": "d38717e4894aefaa5fcbe8b6a9ccaff630e9ec3e",
   "job": "hand",
-  "job_status": "failure",
+  "job_status": "success",
   "ref": "refs/heads/main",
   "run_attempt": "1",
-  "run_id": "50524831222",
+  "run_id": "50536104914",
   "schema": "ci-failure-signature-v1",
-  "signature_id": "1673e694468bce60",
+  "signature_id": "3f437ab95c0a4697",
   "workflow": "Windows Hand"
 }
