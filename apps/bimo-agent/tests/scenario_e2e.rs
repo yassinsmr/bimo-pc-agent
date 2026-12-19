@@ -1974,7 +1974,7 @@ mod scenario {
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-trailing-verdict\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             // honest complete trace with an auxiliary chain line
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"seq\":43,\"island_state\":\"done\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
         }
@@ -2035,6 +2035,52 @@ mod scenario {
                 "chain.journal_unavailable");
         }
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A43 (cycle 521): decision and reason must agree.
+        // The chain records a shadow-accept only with reason
+        // `clear_shadow_only`, and a refusal only with a
+        // present, non-empty refusal reason. A shadow-accept
+        // carrying a refusal reason (or none), or a refusal
+        // carrying the clear reason (or none), is forged
+        // history the supervisor must not present as complete.
+        {
+            use std::io::Write;
+            let mut f43 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, decision, reason, state) in [
+                ("trace-accept-refusal-reason", "clear",
+                 "shadow_accepted_execution_disabled",
+                 Some("blocked_eicar"), "done"),
+                ("trace-accept-no-reason", "clear",
+                 "shadow_accepted_execution_disabled",
+                 None, "done"),
+                ("trace-refused-clear-reason", "block:blocked_eicar",
+                 "refused", Some("clear_shadow_only"), "alert"),
+                ("trace-refused-no-reason", "block:blocked_eicar",
+                 "refused", None, "alert"),
+            ] {
+                writeln!(f43, "{{\"ts\":11,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                let reason_field = reason
+                    .map(|r| format!(",\"reason\":\"{r}\""))
+                    .unwrap_or_default();
+                writeln!(f43, "{{\"ts\":11,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{decision}\"{reason_field},\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                writeln!(f43, "{{\"ts\":11,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"seq\":70,\"island_state\":\"{state}\"}}").unwrap();
+            }
+        }
+        for contra43 in ["trace-accept-refusal-reason",
+                         "trace-accept-no-reason",
+                         "trace-refused-clear-reason",
+                         "trace-refused-no-reason"] {
+            let err43 = replay_chain_checked(&d34, contra43).err().unwrap();
+            assert!(err43.starts_with(
+                "supervisor_journal_inconsistent_decision_reason"),
+                "decision/reason mismatch replayed as complete: {err43}");
+            assert_eq!(replay_chain(&d34, contra43)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
     }

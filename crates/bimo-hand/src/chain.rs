@@ -842,6 +842,36 @@ pub fn replay_chain_checked(
             }
             last_seq = seq.unwrap();
         }
+        // A43 (cycle 521): decision and reason agree. The
+        // chain records a shadow-accept only with reason
+        // `clear_shadow_only`, and a refusal only with a
+        // present, non-empty refusal reason. A shadow-accept
+        // carrying a refusal reason (or none) or a refusal
+        // carrying the clear reason (or none) is forged
+        // history, never presented as complete.
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                != Some("chain.hand_decision")
+            {
+                continue;
+            }
+            let reason = e.get("reason").and_then(|x| x.as_str());
+            let ok = match e.get("decision").and_then(|x| x.as_str()) {
+                Some("shadow_accepted_execution_disabled") => {
+                    reason == Some("clear_shadow_only")
+                }
+                Some("refused") => matches!(reason,
+                    Some(r) if !r.is_empty()
+                        && r != "clear_shadow_only"),
+                _ => false,
+            };
+            if !ok {
+                return Err(
+                    "supervisor_journal_inconsistent_decision_reason"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
