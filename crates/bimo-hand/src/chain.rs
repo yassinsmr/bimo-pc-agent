@@ -739,6 +739,45 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A40 (cycle 518): the decision is bound to the exact
+        // target the guardian read (A29); replay must enforce
+        // it. The governing verdict (last before the first
+        // decision) and the first decision must carry the
+        // same target identity — name present on both, size
+        // and sha256 equal (both null for a missing target).
+        // A swapped target under another file's clear verdict
+        // is not complete history.
+        let mut gov_event: Option<&Value> = None;
+        let mut first_decision: Option<&Value> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => gov_event = Some(e),
+                Some("chain.hand_decision") => {
+                    first_decision = Some(e);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let (Some(v), Some(d)) = (gov_event, first_decision) {
+            let name_ok = matches!(
+                v.get("target_name").and_then(|x| x.as_str()),
+                Some(n) if !n.is_empty()
+            ) && v.get("target_name") == d.get("target_name");
+            let field_eq = |k: &str| {
+                v.get(k).cloned().unwrap_or(Value::Null)
+                    == d.get(k).cloned().unwrap_or(Value::Null)
+            };
+            if !name_ok
+                || !field_eq("target_size")
+                || !field_eq("target_sha256")
+            {
+                return Err(
+                    "supervisor_journal_inconsistent_target"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
