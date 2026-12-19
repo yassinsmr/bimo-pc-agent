@@ -1086,6 +1086,78 @@ pub fn replay_chain_checked(
                 _ => {}
             }
         }
+        // A49 (cycle 527): verdict freshness agreement.
+        // The live chain refuses a stale/future verdict by
+        // name before verdict use (A23), so a shadow-accept
+        // or a block/unknown/journal-corrupt refusal over a
+        // governing verdict whose verdict_ts is stale,
+        // future, or missing relative to the decision ts
+        // is history the chain never produced; likewise
+        // stale_verdict/future_verdict reasons over a fresh
+        // verdict. Precedence refusals (hand_stopped,
+        // supervisor_silent, invalid/duplicate trace)
+        // outrank freshness in the live chain and carry no
+        // freshness bind here.
+        let mut gov_vts: Option<Option<u64>> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => {
+                    gov_vts = Some(
+                        e.get("verdict_ts").and_then(|x| x.as_u64()),
+                    );
+                }
+                Some("chain.hand_decision") => {
+                    let reason =
+                        e.get("reason").and_then(|x| x.as_str());
+                    let precedence = matches!(
+                        reason,
+                        Some("hand_stopped")
+                            | Some("supervisor_silent")
+                            | Some("invalid_trace_id")
+                            | Some("duplicate_trace_id")
+                    );
+                    if precedence {
+                        continue;
+                    }
+                    let ts = e.get("ts").and_then(|x| x.as_u64());
+                    let fresh = match (gov_vts, ts) {
+                        (Some(Some(vts)), Some(ts)) => {
+                            vts <= ts.saturating_add(VERDICT_FRESH_SECS)
+                                && ts.saturating_sub(vts)
+                                    <= VERDICT_FRESH_SECS
+                        }
+                        _ => false,
+                    };
+                    let ok = match reason {
+                        Some("stale_verdict") => match (gov_vts, ts) {
+                            (Some(Some(vts)), Some(ts)) => {
+                                ts.saturating_sub(vts)
+                                    > VERDICT_FRESH_SECS
+                                    && vts <= ts
+                            }
+                            _ => false,
+                        },
+                        Some("future_verdict") => {
+                            match (gov_vts, ts) {
+                                (Some(Some(vts)), Some(ts)) => {
+                                    vts > ts
+                                        .saturating_add(VERDICT_FRESH_SECS)
+                                }
+                                _ => false,
+                            }
+                        }
+                        _ => fresh,
+                    };
+                    if !ok {
+                        return Err(
+                            "supervisor_journal_inconsistent_verdict_freshness"
+                                .to_string(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     Ok(events)
 }
