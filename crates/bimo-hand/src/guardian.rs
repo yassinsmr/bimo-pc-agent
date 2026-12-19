@@ -150,9 +150,24 @@ impl Guardian {
     /// is swapped after a metadata check cannot force an unbounded
     /// read. Oversize is Unknown("file_too_large"), fail-closed.
     pub fn verdict_bounded(&self, path: &Path, max_bytes: u64) -> Verdict {
+        self.verdict_bounded_identified(path, max_bytes).0
+    }
+
+    /// Bounded verdict plus the identity of the exact bytes read
+    /// (cycle 507, A29): `Some((size, sha256))` only when the whole
+    /// file was read inside the bound (Clear/Block); every Unknown
+    /// carries `None` — identity is never invented for a file the
+    /// guardian did not actually read. The chain journals this so
+    /// supervisor replay can name which target a decision covered
+    /// and swapped content can never share a clear decision's hash.
+    pub fn verdict_bounded_identified(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+    ) -> (Verdict, Option<(u64, String)>) {
         use std::io::Read;
         if !self.is_available() {
-            return Verdict::Unknown("guardian_unavailable".to_string());
+            return (Verdict::Unknown("guardian_unavailable".to_string()), None);
         }
         // Metadata BEFORE open: File::open on a directory succeeds
         // on Linux but fails on Windows, which misnamed a directory
@@ -161,31 +176,32 @@ impl Guardian {
         // below so a swap between the two cannot widen the claim.
         match fs::metadata(path) {
             Ok(m) if m.is_file() => {}
-            Ok(_) => return Verdict::Unknown("not_regular_file".to_string()),
+            Ok(_) => return (Verdict::Unknown("not_regular_file".to_string()), None),
             // Council 314: only genuine absence is file_not_found;
             // permission/other errors keep their own name so the
             // explanation never claims a locked file is missing.
-            Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
+            Err(e) => return (Verdict::Unknown(metadata_error_name(&e)), None),
         }
         let mut f = match fs::File::open(path) {
             Ok(f) => f,
-            Err(e) => return Verdict::Unknown(metadata_error_name(&e)),
+            Err(e) => return (Verdict::Unknown(metadata_error_name(&e)), None),
         };
         match f.metadata() {
             Ok(m) if m.is_file() => {}
-            _ => return Verdict::Unknown("not_regular_file".to_string()),
+            _ => return (Verdict::Unknown("not_regular_file".to_string()), None),
         }
         let mut bytes = Vec::new();
         if f.by_ref().take(max_bytes + 1).read_to_end(&mut bytes).is_err() {
-            return Verdict::Unknown("read_failed".to_string());
+            return (Verdict::Unknown("read_failed".to_string()), None);
         }
         if bytes.len() as u64 > max_bytes {
-            return Verdict::Unknown("file_too_large".to_string());
+            return (Verdict::Unknown("file_too_large".to_string()), None);
         }
+        let identity = Some((bytes.len() as u64, sha256_hex(&bytes)));
         if contains_eicar(&bytes) || sha256_hex(&bytes) == EICAR_SHA256 {
-            return Verdict::Block("eicar".to_string());
+            return (Verdict::Block("eicar".to_string()), identity);
         }
-        Verdict::Clear
+        (Verdict::Clear, identity)
     }
 
     /// The gate the executor must pass before any execution. Returns

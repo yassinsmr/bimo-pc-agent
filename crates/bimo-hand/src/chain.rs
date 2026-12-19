@@ -193,7 +193,19 @@ pub fn run_guardian_chain(
     now: u64,
 ) -> ChainOutcome {
     let _ = fs::create_dir_all(data_dir);
-    let verdict = guardian.verdict_bounded(target, crate::guardian::CHAIN_MAX_BYTES);
+    let (verdict, target_identity) =
+        guardian.verdict_bounded_identified(target, crate::guardian::CHAIN_MAX_BYTES);
+    // A29 (cycle 507): bind the decision to the exact target the
+    // guardian read. Name always; size/sha256 only when bytes were
+    // actually read inside the bound, else null — never invented.
+    let target_name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| target.to_string_lossy().into_owned());
+    let (target_size, target_sha256) = match &target_identity {
+        Some((size, sha)) => (json!(size), json!(sha)),
+        None => (Value::Null, Value::Null),
+    };
     let verdict_name = match &verdict {
         Verdict::Clear => "clear".to_string(),
         Verdict::Block(r) => format!("block:{}", r),
@@ -205,7 +217,9 @@ pub fn run_guardian_chain(
         "hand.log.jsonl",
         &json!({"ts": now, "event": "chain.guardian_verdict",
                 "trace_id": trace_id, "verdict": verdict_name,
-                "verdict_ts": verdict_ts}),
+                "verdict_ts": verdict_ts, "target_name": target_name,
+                "target_size": target_size,
+                "target_sha256": target_sha256}),
     );
 
     let (mut decision, mut reason, mut named) = if control.stop_present() {
@@ -279,7 +293,10 @@ pub fn run_guardian_chain(
         "hand.log.jsonl",
         &json!({"ts": now, "event": "chain.hand_decision",
                 "trace_id": trace_id, "decision": decision,
-                "reason": reason, "named_neighbour": named}),
+                "reason": reason, "named_neighbour": named,
+                "target_name": target_name,
+                "target_size": target_size,
+                "target_sha256": target_sha256}),
     );
     // A27 (cycle 505): a shadow-accept no supervisor replay can
     // verify is not an accept. If either journal line failed to

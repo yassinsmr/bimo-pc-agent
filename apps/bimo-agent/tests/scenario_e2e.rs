@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1410,6 +1410,70 @@ mod scenario {
         assert!(fresh28.surface_seq > dup_block28.surface_seq);
         assert!(gate28.accept(&fresh28.surface).is_some());
         assert_eq!(gate28.current_state(), Some(bimo_core::IslandState::Done));
+
+        // A29 (cycle 507): the journal must bind each decision to
+        // the exact target identity the guardian read, or replay
+        // cannot tell which file a shadow-accept covered.
+        let d29 = dir("e2e-target-identity");
+        let clean29 = d29.join("clean.txt");
+        fs::write(&clean29, b"hello").unwrap();
+        let twin29 = d29.join("twin.txt");
+        fs::write(&twin29, b"hello").unwrap();
+        let control29 = HandControl::new(&d29, 30);
+        control29.write_supervisor_heartbeat().unwrap();
+        let hello_sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let first29 = run_guardian_chain(
+            &d29, &clean29, &Guardian::default(), &control29,
+            "trace-identity-1", now, now,
+        );
+        assert_eq!(first29.decision, "shadow_accepted_execution_disabled");
+        let replay29 = replay_chain(&d29, "trace-identity-1");
+        for e in &replay29 {
+            if e["event"] == "chain.guardian_verdict" || e["event"] == "chain.hand_decision" {
+                assert_eq!(e["target_name"], "clean.txt",
+                    "replay cannot name the covered file: {e}");
+                assert_eq!(e["target_size"], 5);
+                assert_eq!(e["target_sha256"], hello_sha);
+            }
+        }
+        // Same path, content swapped: refusal carries a different hash.
+        fs::write(&clean29, EICAR).unwrap();
+        let swapped29 = run_guardian_chain(
+            &d29, &clean29, &Guardian::default(), &control29,
+            "trace-identity-2", now, now,
+        );
+        assert_eq!(swapped29.decision, "refused");
+        assert_eq!(swapped29.reason, "blocked_eicar");
+        let replay29b = replay_chain(&d29, "trace-identity-2");
+        let verdict29b = replay29b.iter()
+            .find(|e| e["event"] == "chain.guardian_verdict").unwrap();
+        assert_eq!(verdict29b["target_name"], "clean.txt");
+        assert_ne!(verdict29b["target_sha256"], hello_sha,
+            "swapped content shares the clear decision hash");
+        // Identical content, different name: told apart by name.
+        let twin_out29 = run_guardian_chain(
+            &d29, &twin29, &Guardian::default(), &control29,
+            "trace-identity-3", now, now,
+        );
+        assert_eq!(twin_out29.decision, "shadow_accepted_execution_disabled");
+        let replay29c = replay_chain(&d29, "trace-identity-3");
+        let verdict29c = replay29c.iter()
+            .find(|e| e["event"] == "chain.guardian_verdict").unwrap();
+        assert_eq!(verdict29c["target_name"], "twin.txt");
+        assert_eq!(verdict29c["target_sha256"], hello_sha);
+        // Missing target: identity never invented.
+        let missing29 = run_guardian_chain(
+            &d29, &d29.join("absent.bin"), &Guardian::default(), &control29,
+            "trace-identity-4", now, now,
+        );
+        assert_eq!(missing29.decision, "refused");
+        assert_eq!(missing29.reason, "file_not_found");
+        let replay29d = replay_chain(&d29, "trace-identity-4");
+        let verdict29d = replay29d.iter()
+            .find(|e| e["event"] == "chain.guardian_verdict").unwrap();
+        assert_eq!(verdict29d["target_name"], "absent.bin");
+        assert!(verdict29d["target_size"].is_null());
+        assert!(verdict29d["target_sha256"].is_null());
 
     }
 }
