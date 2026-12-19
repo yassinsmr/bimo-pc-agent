@@ -589,6 +589,47 @@ pub fn replay_chain_checked(
                     .to_string(),
             );
         }
+        // A51 (cycle 530): closed core event field schema.
+        // The chain writes a fixed field set per core line;
+        // a forged extra field (e.g. executed/approved true)
+        // is not history this chain produced and must not
+        // replay as complete. Auxiliary lines stay open;
+        // the forged key is never echoed.
+        for e in &events {
+            let allowed: &[&str] = match e
+                .get("event")
+                .and_then(|x| x.as_str())
+            {
+                Some("chain.guardian_verdict") => &[
+                    "ts", "event", "trace_id", "verdict",
+                    "verdict_ts", "target_name", "target_size",
+                    "target_sha256",
+                ],
+                Some("chain.hand_decision") => &[
+                    "ts", "event", "trace_id", "decision",
+                    "reason", "named_neighbour", "target_name",
+                    "target_size", "target_sha256",
+                ],
+                Some("chain.island_surface") => &[
+                    "ts", "event", "trace_id", "part",
+                    "island_state", "seq", "decision", "reason",
+                    "title", "cause", "fix_button",
+                ],
+                _ => continue,
+            };
+            if e.as_object()
+                .map(|o| {
+                    o.keys()
+                        .any(|k| !allowed.contains(&k.as_str()))
+                })
+                .unwrap_or(true)
+            {
+                return Err(
+                    "supervisor_journal_invalid_event_fields"
+                        .to_string(),
+                );
+            }
+        }
         // A37 (cycle 515): a trace may carry later decisions
         // only as honest duplicate refusals (A28: a reused
         // trace id is refused `duplicate_trace_id` and that

@@ -1782,7 +1782,7 @@ mod scenario {
             let mut f35 = fs::OpenOptions::new()
                 .append(true).open(d34.join("hand.log.jsonl")).unwrap();
             writeln!(f35, "{{\"ts\":3,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-no-verdict\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
-            writeln!(f35, "{{\"ts\":3,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-no-verdict\",\"state\":\"done\"}}").unwrap();
+            writeln!(f35, "{{\"ts\":3,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-no-verdict\",\"island_state\":\"done\"}}").unwrap();
         }
         let no_verdict35 = replay_chain_checked(&d34, "trace-no-verdict")
             .err().unwrap();
@@ -1806,10 +1806,10 @@ mod scenario {
                 .append(true).open(d34.join("hand.log.jsonl")).unwrap();
             writeln!(f36, "{{\"ts\":4,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":4,\"trace_id\":\"trace-forged-decision\",\"verdict\":\"clear\"}}").unwrap();
             writeln!(f36, "{{\"ts\":4,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-decision\",\"decision\":\"executed\"}}").unwrap();
-            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-decision\",\"state\":\"done\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-decision\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f36, "{{\"ts\":4,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":4,\"trace_id\":\"trace-missing-decision\",\"verdict\":\"clear\"}}").unwrap();
             writeln!(f36, "{{\"ts\":4,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-missing-decision\"}}").unwrap();
-            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-missing-decision\",\"state\":\"done\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-missing-decision\",\"island_state\":\"done\"}}").unwrap();
         }
         for forged36 in ["trace-forged-decision", "trace-missing-decision"] {
             let err36 = replay_chain_checked(&d34, forged36).err().unwrap();
@@ -1839,11 +1839,11 @@ mod scenario {
             writeln!(f37, "{{\"ts\":5,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":5,\"trace_id\":\"trace-two-decisions\",\"verdict\":\"clear\"}}").unwrap();
             writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-decisions\",\"decision\":\"refused\"}}").unwrap();
             writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-decisions\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
-            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-two-decisions\",\"state\":\"done\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-two-decisions\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f37, "{{\"ts\":5,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":5,\"trace_id\":\"trace-two-accepts\",\"verdict\":\"clear\"}}").unwrap();
             writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-accepts\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
             writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-accepts\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
-            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-two-accepts\",\"state\":\"done\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-two-accepts\",\"island_state\":\"done\"}}").unwrap();
         }
         for dup37 in ["trace-two-decisions", "trace-two-accepts"] {
             let err37 = replay_chain_checked(&d34, dup37).err().unwrap();
@@ -1867,10 +1867,10 @@ mod scenario {
                 .append(true).open(d34.join("hand.log.jsonl")).unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":6,\"trace_id\":\"trace-block-accepted\",\"verdict\":\"block:blocked_eicar\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-accepted\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-accepted\",\"state\":\"done\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-accepted\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":6,\"trace_id\":\"trace-forged-verdict\",\"verdict\":\"approved\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-verdict\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":6,\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"named_neighbour\":\"guardian\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"part\":\"guardian\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"title\":\"توقف التنفيذ\",\"cause\":\"الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.\",\"fix_button\":\"عرض التفاصيل\"}}").unwrap();
@@ -2499,6 +2499,47 @@ mod scenario {
                 "chain.journal_unavailable");
         }
         assert_eq!(replay_chain_checked(&d34, "trace-accept-ts-agree").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A51 (cycle 530): closed core event field schema.
+        // The chain writes a fixed field set per core line;
+        // a forged extra field (e.g. executed/approved true)
+        // on verdict, decision or surface is not history
+        // this chain produced.
+        {
+            use std::io::Write;
+            let mut f51 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, vextra, dextra, sextra) in [
+                ("trace-accept-verdict-extra-field",
+                 ",\"approved\":true", "", ""),
+                ("trace-accept-decision-extra-field",
+                 "", ",\"executed\":true", ""),
+                ("trace-accept-surface-extra-field",
+                 "", "", ",\"executed\":true"),
+                ("trace-accept-fields-agree", "", "", ""),
+            ] {
+                writeln!(f51, "{{\"ts\":30000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":30000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"{vextra}}}").unwrap();
+                writeln!(f51, "{{\"ts\":30000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"{dextra}}}").unwrap();
+                writeln!(f51, "{{\"ts\":30000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":100,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"{sextra}}}").unwrap();
+            }
+        }
+        for contra51 in ["trace-accept-verdict-extra-field",
+                         "trace-accept-decision-extra-field",
+                         "trace-accept-surface-extra-field"] {
+            let err51 = replay_chain_checked(&d34, contra51).err().unwrap();
+            assert!(err51.starts_with(
+                "supervisor_journal_invalid_event_fields"),
+                "forged extra core field replayed as complete: {err51}");
+            assert!(!err51.contains("executed")
+                && !err51.contains("approved"),
+                "forged field echoed: {err51}");
+            assert_eq!(replay_chain(&d34, contra51)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-fields-agree").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
