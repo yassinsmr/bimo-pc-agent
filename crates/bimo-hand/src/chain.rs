@@ -965,6 +965,35 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A47 (cycle 525): target identity shape. A40 binds
+        // the governing verdict and first decision to the
+        // same identity; the identity itself must be one
+        // the guardian can record — size and sha256 both
+        // null (nothing read inside the bound), or a size
+        // within the read bound with a 64-hex sha256.
+        // Matching nonsense on both lines is forged
+        // identity, not complete history.
+        if let Some(v) = gov_event {
+            let size = v.get("target_size").cloned().unwrap_or(Value::Null);
+            let sha = v.get("target_sha256").cloned().unwrap_or(Value::Null);
+            let shape_ok = match (&size, &sha) {
+                (Value::Null, Value::Null) => true,
+                (Value::Number(n), Value::String(h)) => {
+                    matches!(n.as_u64(), Some(sz)
+                        if sz <= crate::guardian::CHAIN_MAX_BYTES)
+                        && h.len() == 64
+                        && h.bytes().all(|b| b.is_ascii_hexdigit()
+                            && !b.is_ascii_uppercase())
+                }
+                _ => false,
+            };
+            if !shape_ok {
+                return Err(
+                    "supervisor_journal_invalid_target_identity"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }

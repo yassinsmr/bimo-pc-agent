@@ -1871,8 +1871,8 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-forged-verdict\",\"verdict\":\"approved\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-verdict\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"named_neighbour\":\"guardian\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"named_neighbour\":\"guardian\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"part\":\"guardian\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"title\":\"توقف التنفيذ\",\"cause\":\"الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.\",\"fix_button\":\"عرض التفاصيل\"}}").unwrap();
         }
         let err38 = replay_chain_checked(&d34, "trace-block-accepted").err().unwrap();
@@ -1960,9 +1960,9 @@ mod scenario {
             let mut f41 = fs::OpenOptions::new()
                 .append(true).open(d34.join("hand.log.jsonl")).unwrap();
             // decision + surface before the (block) verdict
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-decision-first\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-decision-first\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-decision-first\",\"island_state\":\"done\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-decision-first\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-decision-first\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             // surface before its decision
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-surface-first\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-surface-first\",\"island_state\":\"done\"}}").unwrap();
@@ -1973,8 +1973,8 @@ mod scenario {
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-trailing-verdict\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-trailing-verdict\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             // honest complete trace with an auxiliary chain line
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"part\":\"guardian\",\"seq\":43,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
         }
@@ -2238,6 +2238,48 @@ mod scenario {
                 "supervisor_journal_inconsistent_surface_explanation"),
                 "surface explanation mismatch replayed as complete: {err46}");
             assert_eq!(replay_chain(&d34, contra46)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A47 (cycle 525): target identity shape. A40 binds
+        // verdict and decision to the same identity, but the
+        // identity itself must be one the guardian can
+        // record: size and sha256 both null (nothing read),
+        // or a size within the read bound with a 64-hex
+        // sha256. Matching nonsense on both lines is forged
+        // identity, not complete history.
+        {
+            use std::io::Write;
+            let mut f47 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, size, sha) in [
+                ("trace-identity-short-sha", "5", "\"aaa\""),
+                ("trace-identity-size-no-sha", "5", "null"),
+                ("trace-identity-sha-no-size", "null",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+                ("trace-identity-oversize", "33554433",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+                ("trace-identity-negative-size", "-1",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+            ] {
+                writeln!(f47, "{{\"ts\":15,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f47, "{{\"ts\":15,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f47, "{{\"ts\":15,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":96,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+            }
+        }
+        for contra47 in ["trace-identity-short-sha",
+                         "trace-identity-size-no-sha",
+                         "trace-identity-sha-no-size",
+                         "trace-identity-oversize",
+                         "trace-identity-negative-size"] {
+            let err47 = replay_chain_checked(&d34, contra47).err().unwrap();
+            assert!(err47.starts_with(
+                "supervisor_journal_invalid_target_identity"),
+                "invalid target identity replayed as complete: {err47}");
+            assert_eq!(replay_chain(&d34, contra47)[0]["event"],
                 "chain.journal_unavailable");
         }
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
