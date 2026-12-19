@@ -589,6 +589,25 @@ pub fn replay_chain_checked(
                     .to_string(),
             );
         }
+        // A36 (cycle 514): the locked hand records exactly two
+        // decisions; any other value (forged "executed", or the
+        // field missing) is not history this chain produced and
+        // must not replay as complete. The forged value is
+        // never echoed into the refusal.
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                == Some("chain.hand_decision")
+                && !matches!(
+                    e.get("decision").and_then(|x| x.as_str()),
+                    Some("refused")
+                        | Some("shadow_accepted_execution_disabled")
+                )
+            {
+                return Err(
+                    "supervisor_journal_invalid_decision".to_string()
+                );
+            }
+        }
     }
     Ok(events)
 }

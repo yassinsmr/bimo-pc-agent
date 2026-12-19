@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35+A36 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1794,6 +1794,34 @@ mod scenario {
         assert_eq!(marker35.len(), 1);
         assert_eq!(marker35[0]["event"], "chain.journal_unavailable");
         // Complete and unknown traces are unaffected.
+        assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A36 (cycle 514): a decision value outside the locked
+        // hand's two real decisions (forged "executed") must
+        // never replay as complete history.
+        {
+            use std::io::Write;
+            let mut f36 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-forged-decision\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-decision\",\"decision\":\"executed\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-decision\",\"state\":\"done\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-missing-decision\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-missing-decision\"}}").unwrap();
+            writeln!(f36, "{{\"ts\":4,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-missing-decision\",\"state\":\"done\"}}").unwrap();
+        }
+        for forged36 in ["trace-forged-decision", "trace-missing-decision"] {
+            let err36 = replay_chain_checked(&d34, forged36).err().unwrap();
+            assert!(err36.starts_with("supervisor_journal_invalid_decision"),
+                "forged/missing decision replayed as complete: {err36}");
+            assert!(!err36.contains("executed"),
+                "forged decision value echoed: {err36}");
+            let marker36 = replay_chain(&d34, forged36);
+            assert_eq!(marker36.len(), 1);
+            assert_eq!(marker36[0]["event"], "chain.journal_unavailable");
+        }
+        // Real-decision and unknown traces are unaffected.
         assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
