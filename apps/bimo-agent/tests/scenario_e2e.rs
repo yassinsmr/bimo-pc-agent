@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1521,6 +1521,74 @@ mod scenario {
         fs::remove_file(d30.join("hand.log.jsonl.1")).unwrap();
         assert_eq!(replay_chain_checked(&d30, "trace-rotation-1").err().unwrap(),
             "supervisor_journal_unavailable");
+
+        // A31 (cycle 509): a torn journal tail (crash mid-append)
+        // must never shadow-accept into a journal checked replay
+        // can never verify; Block reason unmasked.
+        let d31 = dir("e2e-journal-torn-tail");
+        let clean31 = d31.join("clean.txt");
+        fs::write(&clean31, b"hello").unwrap();
+        let bad31 = d31.join("bad.bin");
+        fs::write(&bad31, EICAR).unwrap();
+        let control31 = HandControl::new(&d31, 30);
+        control31.write_supervisor_heartbeat().unwrap();
+        let mut gate31 = bimo_island::SurfaceGate::new();
+        let ok31 = run_guardian_chain(
+            &d31, &clean31, &Guardian::default(), &control31,
+            "trace-scenario-journal-intact", now, now,
+        );
+        assert_eq!(ok31.decision, "shadow_accepted_execution_disabled");
+        assert!(gate31.accept(&ok31.surface).is_some());
+        // Crash mid-append: torn partial line, no newline.
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true)
+                .open(d31.join("hand.log.jsonl")).unwrap();
+            f.write_all(b"{\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-tor")
+                .unwrap();
+        }
+        let torn31 = run_guardian_chain(
+            &d31, &clean31, &Guardian::default(), &control31,
+            "trace-scenario-journal-torn", now, now,
+        );
+        assert_eq!(torn31.decision, "refused",
+            "clean file shadow-accepted over a torn journal");
+        assert_eq!(torn31.reason, "supervisor_journal_corrupt");
+        assert_eq!(torn31.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(torn31.island_state, "alert");
+        assert!(torn31.surface_seq > ok31.surface_seq);
+        assert!(gate31.accept(&torn31.surface).is_some());
+        assert_eq!(gate31.current_state(), Some(bimo_core::IslandState::Alert));
+        // The torn fragment stays isolated: the new verdict line
+        // is its own parseable line, never glued to the fragment.
+        let journal31 = fs::read_to_string(d31.join("hand.log.jsonl")).unwrap();
+        let verdict31 = journal31.lines()
+            .find(|l| l.contains("trace-scenario-journal-torn")
+                && l.contains("chain.guardian_verdict"))
+            .expect("verdict line for torn-journal trace missing");
+        assert!(serde_json::from_str::<serde_json::Value>(verdict31).is_ok(),
+            "verdict line glued to torn fragment: {verdict31}");
+        let blocked31 = run_guardian_chain(
+            &d31, &bad31, &Guardian::default(), &control31,
+            "trace-scenario-journal-torn-block", now, now,
+        );
+        assert_eq!(blocked31.decision, "refused");
+        assert_eq!(blocked31.reason, "blocked_eicar",
+            "journal corruption must not mask the Block refusal");
+        // Corrupt journal quarantined: chain recovers, seq monotonic,
+        // checked replay verifies the new trace end to end.
+        fs::remove_file(d31.join("hand.log.jsonl")).unwrap();
+        let restored31 = run_guardian_chain(
+            &d31, &clean31, &Guardian::default(), &control31,
+            "trace-scenario-journal-quarantined", now, now,
+        );
+        assert_eq!(restored31.decision, "shadow_accepted_execution_disabled");
+        assert!(restored31.surface_seq > blocked31.surface_seq);
+        assert!(gate31.accept(&restored31.surface).is_some());
+        assert_eq!(gate31.current_state(), Some(bimo_core::IslandState::Done));
+        let replay31 = replay_chain_checked(&d31, "trace-scenario-journal-quarantined")
+            .unwrap();
+        assert_eq!(replay31.len(), 3);
 
     }
 }

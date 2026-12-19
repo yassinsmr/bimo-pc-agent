@@ -90,6 +90,11 @@ fn explain(reason: &str) -> (String, String, String) {
             "لا يمكن كتابة سجل المشرف، فلا قبول بلا سجل يمكن التحقق منه.".into(),
             "إعادة المحاولة".into(),
         ),
+        "supervisor_journal_corrupt" => (
+            "سجل المشرف تالف".into(),
+            "سجل المشرف فيه سطر تالف، فلا قبول بلا سجل يمكن التحقق منه.".into(),
+            "إعادة المحاولة".into(),
+        ),
         "duplicate_trace_id" => (
             "معرف تتبع مكرر".into(),
             "معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.".into(),
@@ -179,6 +184,27 @@ fn trace_already_decided(data_dir: &Path, trace_id: &str) -> bool {
     false
 }
 
+/// A31 (cycle 509): any non-empty unparseable line in either
+/// journal generation (e.g. a torn tail from a crash mid-append)
+/// means checked replay can never verify a decision recorded
+/// here. Appends still land (A27 checked that), so without this
+/// pre-check a clean file shadow-accepts into an unverifiable
+/// journal. Bounded: journal is capped at 1MiB + one generation.
+fn journal_corrupt(data_dir: &Path) -> bool {
+    for name in ["hand.log.jsonl", "hand.log.jsonl.1"] {
+        if let Ok(text) = fs::read_to_string(data_dir.join(name)) {
+            for line in text.lines() {
+                if !line.trim().is_empty()
+                    && serde_json::from_str::<Value>(line).is_err()
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Run the chain once. `verdict_ts` is when the guardian verdict was
 /// issued; `now` is injected so freshness is testable. Every step is
 /// recorded under one trace id in `hand.log.jsonl` (supervisor log),
@@ -193,6 +219,9 @@ pub fn run_guardian_chain(
     now: u64,
 ) -> ChainOutcome {
     let _ = fs::create_dir_all(data_dir);
+    // A31: corruption is judged on the journal as found, before
+    // this run appends anything to it.
+    let journal_was_corrupt = journal_corrupt(data_dir);
     let (verdict, target_identity) =
         guardian.verdict_bounded_identified(target, crate::guardian::CHAIN_MAX_BYTES);
     // A29 (cycle 507): bind the decision to the exact target the
@@ -270,6 +299,15 @@ pub fn run_guardian_chain(
         )
     } else {
         match &verdict {
+            // A31: a shadow-accept recorded in a corrupt journal
+            // is unverifiable by checked replay, so it refuses by
+            // name. Only the would-be accept flips — Block and
+            // Unknown keep their verdict reasons (A27 principle).
+            Verdict::Clear if journal_was_corrupt => (
+                "refused",
+                "supervisor_journal_corrupt".to_string(),
+                Some("supervisor".to_string()),
+            ),
             Verdict::Clear => (
                 "shadow_accepted_execution_disabled",
                 "clear_shadow_only".to_string(),

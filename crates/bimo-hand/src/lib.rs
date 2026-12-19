@@ -191,6 +191,17 @@ fn append_log_line_capped(data_dir: &Path, file_name: &str, value: &Value, cap: 
         let _ = fs::remove_file(&rotated);
         let _ = fs::rename(&path, &rotated);
     }
+    // A31 (cycle 509): a crash mid-append leaves a torn tail with
+    // no newline. Isolate it on its own line before appending, or
+    // the new line glues onto the fragment and both are lost to
+    // replay. The fragment stays corrupt and named; it is never
+    // silently healed or hidden.
+    let torn_tail = fs::read(&path)
+        .map(|b| !b.is_empty() && b[b.len() - 1] != b'\n')
+        .unwrap_or(false);
+    if torn_tail {
+        line.insert(0, '\n');
+    }
     use std::io::Write;
     match fs::OpenOptions::new().create(true).append(true).open(path) {
         Ok(mut f) => f.write_all(line.as_bytes()).is_ok(),
