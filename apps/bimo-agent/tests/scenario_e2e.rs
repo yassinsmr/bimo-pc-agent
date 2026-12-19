@@ -1873,7 +1873,7 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"island_state\":\"alert\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"seq\":41,\"island_state\":\"alert\"}}").unwrap();
         }
         let err38 = replay_chain_checked(&d34, "trace-block-accepted").err().unwrap();
         assert!(err38.starts_with("supervisor_journal_inconsistent_verdict_decision"),
@@ -1936,7 +1936,7 @@ mod scenario {
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-missing\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-target-null\",\"verdict\":\"unknown:file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-target-null\",\"decision\":\"refused\",\"reason\":\"file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
-            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"island_state\":\"alert\"}}").unwrap();
+            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"seq\":42,\"island_state\":\"alert\"}}").unwrap();
         }
         for contra40 in ["trace-target-swap", "trace-target-missing"] {
             let err40 = replay_chain_checked(&d34, contra40).err().unwrap();
@@ -1975,7 +1975,7 @@ mod scenario {
             // honest complete trace with an auxiliary chain line
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"island_state\":\"done\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"seq\":43,\"island_state\":\"done\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
         }
         for contra41 in ["trace-decision-first", "trace-surface-first",
@@ -1989,6 +1989,52 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A42 (cycle 520): every island surface the chain
+        // journals carries a plausible seq (1..1e12), strictly
+        // increasing within the trace (duplicate refusal
+        // journals done then a newer alert). A missing, zero,
+        // implausible, duplicate or backwards seq would let
+        // island recovery present a stale/forged surface as
+        // the latest word; it is not complete history.
+        {
+            use std::io::Write;
+            let mut f42 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, seq) in [("trace-seq-missing", None),
+                               ("trace-seq-zero", Some(0u64)),
+                               ("trace-seq-huge", Some(1_000_000_000_000u64))] {
+                writeln!(f42, "{{\"ts\":10,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                writeln!(f42, "{{\"ts\":10,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                let seq_field = seq.map(|n| format!(",\"seq\":{n}")).unwrap_or_default();
+                writeln!(f42, "{{\"ts\":10,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\"{seq_field},\"island_state\":\"done\"}}").unwrap();
+            }
+            // duplicate seq across the duplicate-refusal cycle
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-seq-dup\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-seq-dup\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-seq-dup\",\"seq\":50,\"island_state\":\"done\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-seq-dup\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-seq-dup\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-seq-dup\",\"seq\":50,\"island_state\":\"alert\"}}").unwrap();
+            // backwards seq likewise
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-seq-back\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-seq-back\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-seq-back\",\"seq\":60,\"island_state\":\"done\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-seq-back\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-seq-back\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f42, "{{\"ts\":10,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-seq-back\",\"seq\":59,\"island_state\":\"alert\"}}").unwrap();
+        }
+        for contra42 in ["trace-seq-missing", "trace-seq-zero",
+                         "trace-seq-huge", "trace-seq-dup",
+                         "trace-seq-back"] {
+            let err42 = replay_chain_checked(&d34, contra42).err().unwrap();
+            assert!(err42.starts_with("supervisor_journal_invalid_surface_seq"),
+                "bad surface seq replayed as complete: {err42}");
+            assert_eq!(replay_chain(&d34, contra42)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
     }

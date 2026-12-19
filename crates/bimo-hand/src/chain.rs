@@ -816,6 +816,32 @@ pub fn replay_chain_checked(
                     .to_string(),
             );
         }
+        // A42 (cycle 520): every island surface the chain
+        // journals carries a plausible seq (minted >= 1 and
+        // under the A25 cap), strictly increasing within
+        // the trace (honest duplicate refusal journals done
+        // then a newer alert, A28). A missing, zero,
+        // implausible, duplicate or backwards seq would let
+        // island recovery present a stale or forged surface
+        // as the latest word; it is not complete history.
+        let mut last_seq = 0u64;
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                != Some("chain.island_surface")
+            {
+                continue;
+            }
+            let seq = e.get("seq").and_then(|x| x.as_u64());
+            if !matches!(seq, Some(n)
+                if n > last_seq && n < MAX_PLAUSIBLE_SURFACE_SEQ)
+            {
+                return Err(
+                    "supervisor_journal_invalid_surface_seq"
+                        .to_string(),
+                );
+            }
+            last_seq = seq.unwrap();
+        }
     }
     Ok(events)
 }
