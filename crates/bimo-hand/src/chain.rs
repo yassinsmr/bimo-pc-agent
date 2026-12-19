@@ -589,6 +589,34 @@ pub fn replay_chain_checked(
                     .to_string(),
             );
         }
+        // A37 (cycle 515): a trace may carry later decisions
+        // only as honest duplicate refusals (A28: a reused
+        // trace id is refused `duplicate_trace_id` and that
+        // refusal is journalled under the same trace). Any
+        // other second decision — refused then
+        // shadow-accepted, or two shadow-accepts — is
+        // contradictory history the supervisor must not
+        // pick from.
+        let mut seen_decision = false;
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                != Some("chain.hand_decision")
+            {
+                continue;
+            }
+            if seen_decision
+                && !(e.get("decision").and_then(|x| x.as_str())
+                    == Some("refused")
+                    && e.get("reason").and_then(|x| x.as_str())
+                        == Some("duplicate_trace_id"))
+            {
+                return Err(
+                    "supervisor_journal_duplicate_event chain.hand_decision"
+                        .to_string(),
+                );
+            }
+            seen_decision = true;
+        }
         // A36 (cycle 514): the locked hand records exactly two
         // decisions; any other value (forged "executed", or the
         // field missing) is not history this chain produced and

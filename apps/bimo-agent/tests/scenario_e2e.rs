@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35+A36 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34+A35+A36+A37 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1822,6 +1822,39 @@ mod scenario {
             assert_eq!(marker36[0]["event"], "chain.journal_unavailable");
         }
         // Real-decision and unknown traces are unaffected.
+        assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A37 (cycle 515): two contradictory hand decisions
+        // under one trace (refused + shadow-accepted, or two
+        // shadow-accepts) can never be honest history — A28
+        // journals a reused trace only as a refused
+        // duplicate_trace_id — so checked replay must
+        // refuse by name instead of letting the supervisor
+        // pick whichever decision suits it.
+        {
+            use std::io::Write;
+            let mut f37 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-two-decisions\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-decisions\",\"decision\":\"refused\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-decisions\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-two-decisions\",\"state\":\"done\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-two-accepts\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-accepts\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-two-accepts\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
+            writeln!(f37, "{{\"ts\":5,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-two-accepts\",\"state\":\"done\"}}").unwrap();
+        }
+        for dup37 in ["trace-two-decisions", "trace-two-accepts"] {
+            let err37 = replay_chain_checked(&d34, dup37).err().unwrap();
+            assert!(err37.starts_with("supervisor_journal_duplicate_event"),
+                "contradictory decisions replayed as complete: {err37}");
+            let marker37 = replay_chain(&d34, dup37);
+            assert_eq!(marker37.len(), 1);
+            assert_eq!(marker37[0]["event"], "chain.journal_unavailable");
+        }
+        // Honest traces (incl. verdict-retry trace-interrupted
+        // with its two verdict lines) and unknown unaffected.
         assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
