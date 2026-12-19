@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1589,6 +1589,85 @@ mod scenario {
         let replay31 = replay_chain_checked(&d31, "trace-scenario-journal-quarantined")
             .unwrap();
         assert_eq!(replay31.len(), 3);
+
+        // A32 (cycle 510): non-UTF8 / schema-invalid journal
+        // must never shadow-accept; checked replay names it
+        // corrupt instead of skipping the unreadable generation.
+        let d32 = dir("e2e-journal-nonutf8");
+        let clean32 = d32.join("clean.txt");
+        fs::write(&clean32, b"hello").unwrap();
+        let bad32 = d32.join("bad.bin");
+        fs::write(&bad32, EICAR).unwrap();
+        let control32 = HandControl::new(&d32, 30);
+        control32.write_supervisor_heartbeat().unwrap();
+        let mut gate32 = bimo_island::SurfaceGate::new();
+        let ok32 = run_guardian_chain(
+            &d32, &clean32, &Guardian::default(), &control32,
+            "trace-scenario-journal-utf8-intact", now, now,
+        );
+        assert_eq!(ok32.decision, "shadow_accepted_execution_disabled");
+        assert!(gate32.accept(&ok32.surface).is_some());
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true)
+                .open(d32.join("hand.log.jsonl")).unwrap();
+            f.write_all(b"\xff\xfe torn\n").unwrap();
+        }
+        let torn32 = run_guardian_chain(
+            &d32, &clean32, &Guardian::default(), &control32,
+            "trace-scenario-journal-nonutf8", now, now,
+        );
+        assert_eq!(torn32.decision, "refused",
+            "clean file shadow-accepted over a non-UTF8 journal");
+        assert_eq!(torn32.reason, "supervisor_journal_corrupt");
+        assert_eq!(torn32.named_neighbour.as_deref(), Some("supervisor"));
+        assert_eq!(torn32.island_state, "alert");
+        assert!(gate32.accept(&torn32.surface).is_some());
+        let replay32 = replay_chain_checked(&d32, "trace-scenario-journal-nonutf8")
+            .err().unwrap();
+        assert!(replay32.contains("supervisor_journal_corrupt"),
+            "unreadable generation not named corrupt: {replay32}");
+        let blocked32 = run_guardian_chain(
+            &d32, &bad32, &Guardian::default(), &control32,
+            "trace-scenario-journal-nonutf8-block", now, now,
+        );
+        assert_eq!(blocked32.reason, "blocked_eicar",
+            "journal corruption must not mask the Block refusal");
+        // Quarantine, fresh accept, then a schema-invalid line:
+        // valid JSON that is not an event object.
+        fs::remove_file(d32.join("hand.log.jsonl")).unwrap();
+        let ok32b = run_guardian_chain(
+            &d32, &clean32, &Guardian::default(), &control32,
+            "trace-scenario-journal-schema-intact", now, now,
+        );
+        assert_eq!(ok32b.decision, "shadow_accepted_execution_disabled");
+        assert!(ok32b.surface_seq > blocked32.surface_seq);
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true)
+                .open(d32.join("hand.log.jsonl")).unwrap();
+            f.write_all(b"[\"not\",\"an\",\"event\"]\n").unwrap();
+        }
+        let schema32 = run_guardian_chain(
+            &d32, &clean32, &Guardian::default(), &control32,
+            "trace-scenario-journal-schema-invalid", now, now,
+        );
+        assert_eq!(schema32.decision, "refused",
+            "clean file shadow-accepted over a schema-invalid journal line");
+        assert_eq!(schema32.reason, "supervisor_journal_corrupt");
+        assert!(replay_chain_checked(&d32, "trace-scenario-journal-schema-invalid")
+            .err().unwrap().contains("supervisor_journal_corrupt"));
+        fs::remove_file(d32.join("hand.log.jsonl")).unwrap();
+        let restored32 = run_guardian_chain(
+            &d32, &clean32, &Guardian::default(), &control32,
+            "trace-scenario-journal-schema-quarantined", now, now,
+        );
+        assert_eq!(restored32.decision, "shadow_accepted_execution_disabled");
+        assert!(restored32.surface_seq > schema32.surface_seq);
+        assert!(gate32.accept(&restored32.surface).is_some());
+        assert_eq!(gate32.current_state(), Some(bimo_core::IslandState::Done));
+        assert_eq!(replay_chain_checked(&d32, "trace-scenario-journal-schema-quarantined")
+            .unwrap().len(), 3);
 
     }
 }

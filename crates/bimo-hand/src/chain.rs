@@ -192,13 +192,29 @@ fn trace_already_decided(data_dir: &Path, trace_id: &str) -> bool {
 /// journal. Bounded: journal is capped at 1MiB + one generation.
 fn journal_corrupt(data_dir: &Path) -> bool {
     for name in ["hand.log.jsonl", "hand.log.jsonl.1"] {
-        if let Ok(text) = fs::read_to_string(data_dir.join(name)) {
-            for line in text.lines() {
-                if !line.trim().is_empty()
-                    && serde_json::from_str::<Value>(line).is_err()
-                {
-                    return true;
-                }
+        // A32 (cycle 510): a generation that exists as a file but
+        // is not valid UTF-8 (torn multi-byte crash tail) is
+        // corrupt, not absent — read_to_string failing must never
+        // read as "no corruption". A non-file (directory) stays
+        // the A27 unwritable case, judged by the append result.
+        let path = data_dir.join(name);
+        if !path.is_file() {
+            continue;
+        }
+        let text = match fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(_) => return true,
+        };
+        for line in text.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            // Every journal writer appends a JSON object; a
+            // scalar/array/null line is schema corruption even
+            // though it parses.
+            match serde_json::from_str::<Value>(line) {
+                Ok(v) if v.is_object() => {}
+                _ => return true,
             }
         }
     }
@@ -456,16 +472,31 @@ pub fn replay_chain_checked(
     let mut events = Vec::new();
     let mut any_generation = false;
     for name in ["hand.log.jsonl.1", "hand.log.jsonl"] {
-        let text = match fs::read_to_string(data_dir.join(name)) {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
+        // A32 (cycle 510): an existing generation that cannot
+        // be read as UTF-8 is corrupt by name, never skipped
+        // into partial history presented as complete.
+        let path = data_dir.join(name);
+        if !path.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&path).map_err(|_| {
+            if name == "hand.log.jsonl" {
+                "supervisor_journal_corrupt unreadable".to_string()
+            } else {
+                format!("supervisor_journal_corrupt {name} unreadable")
+            }
+        })?;
         any_generation = true;
         for (i, line) in text.lines().enumerate() {
             if line.trim().is_empty() {
                 continue;
             }
-            let v: Value = serde_json::from_str(line).map_err(|_| {
+            // A32: schema-invalid (non-object) lines are corrupt
+            // too, not silently filtered journal entries.
+            let v: Value = serde_json::from_str(line)
+                .ok()
+                .filter(|v: &Value| v.is_object())
+                .ok_or_else(|| {
                 if name == "hand.log.jsonl" {
                     format!("supervisor_journal_corrupt line {}", i + 1)
                 } else {
