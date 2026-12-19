@@ -408,20 +408,43 @@ pub fn replay_chain_checked(
     data_dir: &Path,
     trace_id: &str,
 ) -> Result<Vec<Value>, String> {
-    let path = data_dir.join("hand.log.jsonl");
-    let text = fs::read_to_string(&path)
-        .map_err(|_| "supervisor_journal_unavailable".to_string())?;
+    // A30 (cycle 508): rotation renames the journal to
+    // `hand.log.jsonl.1` and starts a fresh current generation.
+    // Replay must read the rotated generation first, then the
+    // current one — a decided trace rotated away must never
+    // replay as Ok(empty) complete history. Both generations
+    // absent is still `supervisor_journal_unavailable` (A19),
+    // and a torn line in either generation refuses by name.
     let mut events = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
+    let mut any_generation = false;
+    for name in ["hand.log.jsonl.1", "hand.log.jsonl"] {
+        let text = match fs::read_to_string(data_dir.join(name)) {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        any_generation = true;
+        for (i, line) in text.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let v: Value = serde_json::from_str(line).map_err(|_| {
+                if name == "hand.log.jsonl" {
+                    format!("supervisor_journal_corrupt line {}", i + 1)
+                } else {
+                    format!(
+                        "supervisor_journal_corrupt {} line {}",
+                        name,
+                        i + 1
+                    )
+                }
+            })?;
+            if v.get("trace_id").and_then(|t| t.as_str()) == Some(trace_id) {
+                events.push(v);
+            }
         }
-        let v: Value = serde_json::from_str(line).map_err(|_| {
-            format!("supervisor_journal_corrupt line {}", i + 1)
-        })?;
-        if v.get("trace_id").and_then(|t| t.as_str()) == Some(trace_id) {
-            events.push(v);
-        }
+    }
+    if !any_generation {
+        return Err("supervisor_journal_unavailable".to_string());
     }
     Ok(events)
 }

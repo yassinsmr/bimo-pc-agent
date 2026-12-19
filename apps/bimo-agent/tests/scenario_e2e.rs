@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -9,7 +9,7 @@
 
 mod scenario {
     use bimo_core::{Event, EyeProducer, IslandState, NeighbourSurface};
-    use bimo_hand::chain::{replay_chain, run_guardian_chain};
+    use bimo_hand::chain::{replay_chain, replay_chain_checked, run_guardian_chain};
     use bimo_hand::control::HandControl;
     use bimo_hand::guardian::{Guardian, EICAR};
     use std::fs;
@@ -1474,6 +1474,53 @@ mod scenario {
         assert_eq!(verdict29d["target_name"], "absent.bin");
         assert!(verdict29d["target_size"].is_null());
         assert!(verdict29d["target_sha256"].is_null());
+
+        // A30 (cycle 508): journal rotation must not erase a
+        // decided trace from supervisor replay.
+        let d30 = dir("e2e-journal-rotation");
+        let bad30 = d30.join("bad.bin");
+        fs::write(&bad30, EICAR).unwrap();
+        let clean30 = d30.join("clean.txt");
+        fs::write(&clean30, b"hello").unwrap();
+        let control30 = HandControl::new(&d30, 30);
+        control30.write_supervisor_heartbeat().unwrap();
+        let blocked30 = run_guardian_chain(
+            &d30, &bad30, &Guardian::default(), &control30,
+            "trace-rotation-1", now, now,
+        );
+        assert_eq!(blocked30.decision, "refused");
+        assert_eq!(blocked30.reason, "blocked_eicar");
+        let before30 = replay_chain_checked(&d30, "trace-rotation-1").unwrap();
+        assert_eq!(before30.len(), 3);
+        // Rotate exactly as append_log_line_capped does at the cap.
+        fs::rename(d30.join("hand.log.jsonl"), d30.join("hand.log.jsonl.1")).unwrap();
+        let after_rotate30 = run_guardian_chain(
+            &d30, &clean30, &Guardian::default(), &control30,
+            "trace-rotation-2", now, now,
+        );
+        assert_eq!(after_rotate30.decision, "shadow_accepted_execution_disabled");
+        let replay30 = replay_chain_checked(&d30, "trace-rotation-1").unwrap();
+        assert_eq!(replay30.len(), 3,
+            "rotated-away decision replayed as empty-complete history");
+        assert_eq!(replay30[0]["event"], "chain.guardian_verdict");
+        assert_eq!(replay30[1]["event"], "chain.hand_decision");
+        assert_eq!(replay30[1]["decision"], "refused");
+        assert_eq!(replay30[1]["reason"], "blocked_eicar");
+        assert_eq!(replay30[2]["event"], "chain.island_surface");
+        assert_eq!(replay30[2]["island_state"], "alert");
+        // Torn line in the rotated generation refuses by name.
+        let mut rotated30 = fs::read_to_string(d30.join("hand.log.jsonl.1")).unwrap();
+        rotated30.push_str("{\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-rot");
+        fs::write(d30.join("hand.log.jsonl.1"), rotated30).unwrap();
+        let corrupt30 = replay_chain_checked(&d30, "trace-rotation-1").err().unwrap();
+        assert!(corrupt30.contains("supervisor_journal_corrupt")
+            && corrupt30.contains("hand.log.jsonl.1"),
+            "rotated corruption not named: {corrupt30}");
+        // Both generations absent: still unavailable, never empty.
+        fs::remove_file(d30.join("hand.log.jsonl")).unwrap();
+        fs::remove_file(d30.join("hand.log.jsonl.1")).unwrap();
+        assert_eq!(replay_chain_checked(&d30, "trace-rotation-1").err().unwrap(),
+            "supervisor_journal_unavailable");
 
     }
 }
