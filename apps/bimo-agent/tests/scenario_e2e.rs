@@ -1871,7 +1871,7 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-forged-verdict\",\"verdict\":\"approved\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-verdict\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"named_neighbour\":\"guardian\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"part\":\"guardian\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"title\":\"توقف التنفيذ\",\"cause\":\"الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.\",\"fix_button\":\"عرض التفاصيل\"}}").unwrap();
         }
@@ -2282,6 +2282,81 @@ mod scenario {
             assert_eq!(replay_chain(&d34, contra47)[0]["event"],
                 "chain.journal_unavailable");
         }
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A48 (cycle 526): refusal reason agreement. A43
+        // only required a refusal reason to be present and
+        // not the clear reason; the chain records a closed
+        // set of reasons, each bound to the governing
+        // verdict and the named neighbour (blocked_<r>
+        // only over block:<r>, an unknown reason only over
+        // unknown:<same>, hand_stopped only naming hand,
+        // supervisor reasons only naming supervisor). A
+        // forged or mismatched reason is not complete
+        // history, and the forged value is never echoed.
+        {
+            use std::io::Write;
+            let mut f48 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, reason, named, title, cause, fix) in [
+                ("trace-reason-forged", "clear",
+                 "executed_ok", "guardian",
+                 "توقف التنفيذ", "سبب التوقف: executed_ok",
+                 "عرض التفاصيل"),
+                ("trace-reason-block-over-clear", "clear",
+                 "blocked_eicar", "guardian",
+                 "توقف التنفيذ",
+                 "الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.",
+                 "عرض التفاصيل"),
+                ("trace-reason-unknown-mismatch",
+                 "unknown:file_not_found",
+                 "read_failed", "guardian",
+                 "تعذرت قراءة الملف",
+                 "الحارس لم يقدر على قراءة الملف كاملا، فلا حكم ناقص.",
+                 "إعادة المحاولة"),
+                ("trace-reason-neighbour-mismatch", "clear",
+                 "hand_stopped", "guardian",
+                 "اليد متوقفة",
+                 "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.",
+                 "إعادة المحاولة"),
+                ("trace-reason-block-mismatch", "block:eicar",
+                 "blocked_other", "guardian",
+                 "توقف التنفيذ", "سبب التوقف: blocked_other",
+                 "عرض التفاصيل"),
+                ("trace-unknown-refused",
+                 "unknown:file_not_found",
+                 "file_not_found", "guardian",
+                 "الملف غير موجود",
+                 "الحارس لم يجد الملف المطلوب، فلا تنفيذ على شيء غير موجود.",
+                 "اختيار ملف آخر"),
+                ("trace-hand-stopped", "clear",
+                 "hand_stopped", "hand",
+                 "اليد متوقفة",
+                 "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.",
+                 "إعادة المحاولة"),
+            ] {
+                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"named_neighbour\":\"{named}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":97,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"title\":\"{title}\",\"cause\":\"{cause}\",\"fix_button\":\"{fix}\"}}").unwrap();
+            }
+        }
+        for contra48 in ["trace-reason-forged",
+                         "trace-reason-block-over-clear",
+                         "trace-reason-unknown-mismatch",
+                         "trace-reason-neighbour-mismatch",
+                         "trace-reason-block-mismatch"] {
+            let err48 = replay_chain_checked(&d34, contra48).err().unwrap();
+            assert!(err48.starts_with(
+                "supervisor_journal_inconsistent_reason_verdict")
+                && !err48.contains("executed_ok"),
+                "reason/verdict mismatch replayed/echoed: {err48}");
+            assert_eq!(replay_chain(&d34, contra48)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-unknown-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-hand-stopped").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);

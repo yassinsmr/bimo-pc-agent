@@ -994,6 +994,98 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A48 (cycle 526): refusal reason agreement. A43
+        // only required a refusal reason to be present and
+        // not the clear reason; the chain records a closed
+        // set of reasons, each bound to the governing
+        // verdict (last verdict before that decision) and
+        // the named neighbour: blocked_<r> only over
+        // block:<r>, a guardian unknown reason only over
+        // unknown:<same>, hand_stopped only naming hand,
+        // supervisor reasons only naming supervisor,
+        // stale/future verdict only naming guardian. A
+        // forged or mismatched reason is not complete
+        // history; the forged value is never echoed.
+        // (supervisor_journal_unwritable never lands in a
+        // complete journal: the flip happens after the
+        // decision line failed to record, A27.)
+        let mut gov_verdict: Option<&str> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => {
+                    gov_verdict =
+                        e.get("verdict").and_then(|x| x.as_str());
+                }
+                Some("chain.hand_decision")
+                    if e.get("decision").and_then(|x| x.as_str())
+                        == Some("refused") =>
+                {
+                    let reason =
+                        e.get("reason").and_then(|x| x.as_str());
+                    let named = e
+                        .get("named_neighbour")
+                        .and_then(|x| x.as_str());
+                    let ok = match reason {
+                        Some("hand_stopped") => named == Some("hand"),
+                        Some("supervisor_silent")
+                        | Some("invalid_trace_id")
+                        | Some("duplicate_trace_id")
+                        | Some("supervisor_journal_corrupt") => {
+                            named == Some("supervisor")
+                        }
+                        Some("future_verdict")
+                        | Some("stale_verdict") => {
+                            named == Some("guardian")
+                        }
+                        Some(r) if r.starts_with("blocked_") => {
+                            named == Some("guardian")
+                                && gov_verdict
+                                    == Some(
+                                        format!(
+                                            "block:{}",
+                                            &r["blocked_".len()..]
+                                        )
+                                        .as_str(),
+                                    )
+                        }
+                        Some(r) => {
+                            named == Some("guardian")
+                                && gov_verdict
+                                    == Some(
+                                        format!("unknown:{r}")
+                                            .as_str(),
+                                    )
+                                && (matches!(
+                                    r,
+                                    "guardian_unavailable"
+                                        | "not_regular_file"
+                                        | "file_not_found"
+                                        | "permission_denied"
+                                        | "read_failed"
+                                        | "file_too_large"
+                                        | "changed_during_scan"
+                                ) || r
+                                    .strip_prefix("metadata_failed:")
+                                    .map(|k| {
+                                        !k.is_empty()
+                                            && k.bytes().all(|b| {
+                                                b.is_ascii_alphabetic()
+                                            })
+                                    })
+                                    .unwrap_or(false))
+                        }
+                        None => false,
+                    };
+                    if !ok {
+                        return Err(
+                            "supervisor_journal_inconsistent_reason_verdict"
+                                .to_string(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     Ok(events)
 }
