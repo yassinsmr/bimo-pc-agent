@@ -1,7 +1,7 @@
 //! Trial-law end-to-end scenario (cycle 483): eye observes ->
 //! guardian evaluates/stops -> island displays -> locked hand
 //! records the reason -> supervisor verifies after restart.
-//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32 in integration/scenario-assertions.md.
+//! Assertions A1-A7+A9+A10+A11+A12+A13+A14+A15+A16+A17+A18+A19+A20+A21+A22+A23+A24+A25+A26+A27+A28+A29+A30+A31+A32+A33+A34 in integration/scenario-assertions.md.
 //! A2 is the minimal trace-record capsule slice only (cycle
 //! 485); the consciousness part itself stays planned/paper.
 //! Simulator proof only — unverified until the laptop arrives.
@@ -1721,6 +1721,57 @@ mod scenario {
         assert_eq!(ok33.decision, "shadow_accepted_execution_disabled");
         assert!(gate33.accept(&ok33.surface).is_some());
         assert_eq!(gate33.current_state(), Some(bimo_core::IslandState::Done));
+
+        // A34 (cycle 512): a crash between the journal verdict
+        // line and the hand decision must not replay as complete
+        // history; checked replay names the incomplete trace,
+        // and an honest retry under the same trace completes it.
+        let d34 = dir("e2e-interrupted-trace");
+        let clean34 = d34.join("clean.txt");
+        fs::write(&clean34, b"hello").unwrap();
+        let control34 = HandControl::new(&d34, 30);
+        control34.write_supervisor_heartbeat().unwrap();
+        // Seed the journal with a verdict-only trace, as a crash
+        // mid-chain would leave it.
+        fs::write(
+            d34.join("hand.log.jsonl"),
+            "{\"ts\":1,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-interrupted\",\"verdict\":\"clear\"}\n",
+        ).unwrap();
+        let incomplete34 = replay_chain_checked(&d34, "trace-interrupted")
+            .err().unwrap();
+        assert!(incomplete34.starts_with("supervisor_journal_incomplete"),
+            "verdict-only trace replayed as complete: {incomplete34}");
+        assert!(incomplete34.contains("chain.hand_decision"),
+            "incomplete refusal does not name the missing decision: {incomplete34}");
+        let marker34 = replay_chain(&d34, "trace-interrupted");
+        assert_eq!(marker34.len(), 1);
+        assert_eq!(marker34[0]["event"], "chain.journal_unavailable");
+        // Honest retry: no decision recorded yet, so the same
+        // trace id is not a duplicate and completes the trace.
+        let retry34 = run_guardian_chain(
+            &d34, &clean34, &Guardian::default(), &control34,
+            "trace-interrupted", now, now,
+        );
+        assert_eq!(retry34.decision, "shadow_accepted_execution_disabled");
+        let completed34 = replay_chain_checked(&d34, "trace-interrupted").unwrap();
+        assert!(completed34.iter().any(|e| e["event"] == "chain.hand_decision"));
+        assert!(completed34.iter().any(|e| e["event"] == "chain.island_surface"));
+        // Decision without its island surface is incomplete too.
+        {
+            use std::io::Write;
+            let mut f34 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            writeln!(f34, "{{\"ts\":2,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-no-surface\",\"verdict\":\"clear\"}}").unwrap();
+            writeln!(f34, "{{\"ts\":2,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-no-surface\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\"}}").unwrap();
+        }
+        let no_surface34 = replay_chain_checked(&d34, "trace-no-surface")
+            .err().unwrap();
+        assert!(no_surface34.starts_with("supervisor_journal_incomplete"),
+            "decision-only trace replayed as complete: {no_surface34}");
+        assert!(no_surface34.contains("chain.island_surface"),
+            "incomplete refusal does not name the missing surface: {no_surface34}");
+        // Unknown trace in an existing journal still replays empty.
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
     }
 }

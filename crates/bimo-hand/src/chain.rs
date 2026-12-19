@@ -554,6 +554,33 @@ pub fn replay_chain_checked(
     if !any_generation {
         return Err("supervisor_journal_unavailable".to_string());
     }
+    // A34 (cycle 512): a trace that started but never finished
+    // (crash between the verdict line and the hand decision, or
+    // between the decision and its island surface) must not
+    // replay as complete history. An unknown trace stays
+    // Ok(empty); a started trace must carry its decision and
+    // its surface, or refuse by name naming what is missing.
+    // A verdict-only trace can still be honestly retried under
+    // the same id (no decision recorded, A28 unaffected).
+    if !events.is_empty() {
+        let has = |name: &str| {
+            events.iter().any(|e| {
+                e.get("event").and_then(|x| x.as_str()) == Some(name)
+            })
+        };
+        if !has("chain.hand_decision") {
+            return Err(
+                "supervisor_journal_incomplete missing chain.hand_decision"
+                    .to_string(),
+            );
+        }
+        if !has("chain.island_surface") {
+            return Err(
+                "supervisor_journal_incomplete missing chain.island_surface"
+                    .to_string(),
+            );
+        }
+    }
     Ok(events)
 }
 
