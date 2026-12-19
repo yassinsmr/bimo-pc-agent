@@ -909,6 +909,34 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A45 (cycle 523): the decision line names the
+        // blocking neighbour — never anonymous. The chain
+        // records a refusal only with named_neighbour one
+        // of hand/supervisor/guardian, and a shadow-accept
+        // only with named_neighbour null (nobody blocked
+        // it). An anonymous or forged-neighbour refusal,
+        // or an accept naming a blocker, is forged
+        // history; the forged value is never echoed.
+        for e in &decision_events {
+            let named = e.get("named_neighbour");
+            let ok = match e.get("decision").and_then(|x| x.as_str()) {
+                Some("shadow_accepted_execution_disabled") => {
+                    matches!(named, Some(v) if v.is_null())
+                }
+                Some("refused") => matches!(
+                    named.and_then(|x| x.as_str()),
+                    Some("hand") | Some("supervisor")
+                        | Some("guardian")
+                ),
+                _ => false,
+            };
+            if !ok {
+                return Err(
+                    "supervisor_journal_inconsistent_named_neighbour"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }

@@ -1872,7 +1872,7 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-forged-verdict\",\"decision\":\"shadow_accepted_execution_disabled\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"named_neighbour\":\"guardian\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\"}}").unwrap();
         }
         let err38 = replay_chain_checked(&d34, "trace-block-accepted").err().unwrap();
@@ -1935,7 +1935,7 @@ mod scenario {
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-target-missing\",\"decision\":\"shadow_accepted_execution_disabled\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-missing\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-target-null\",\"verdict\":\"unknown:file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
-            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-target-null\",\"decision\":\"refused\",\"reason\":\"file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
+            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-target-null\",\"decision\":\"refused\",\"reason\":\"file_not_found\",\"named_neighbour\":\"guardian\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"seq\":42,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"file_not_found\"}}").unwrap();
         }
         for contra40 in ["trace-target-swap", "trace-target-missing"] {
@@ -1974,7 +1974,7 @@ mod scenario {
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-trailing-verdict\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             // honest complete trace with an auxiliary chain line
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"seq\":43,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
         }
@@ -2127,6 +2127,55 @@ mod scenario {
                 && !err44.contains("executed"),
                 "surface/decision mismatch replayed/echoed: {err44}");
             assert_eq!(replay_chain(&d34, contra44)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A45 (cycle 523): the decision line names the
+        // blocking neighbour — never anonymous. The chain
+        // records a refusal only with named_neighbour one of
+        // hand/supervisor/guardian, and a shadow-accept only
+        // with named_neighbour null (nobody blocked it). An
+        // anonymous/forged-neighbour refusal, or an accept
+        // naming a blocker, is forged history.
+        {
+            use std::io::Write;
+            let mut f45 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, decision, reason, state, named) in [
+                ("trace-refused-anonymous", "block:eicar",
+                 "refused", "blocked_eicar", "alert",
+                 Some("null")),
+                ("trace-refused-no-neighbour", "block:eicar",
+                 "refused", "blocked_eicar", "alert", None),
+                ("trace-refused-forged-neighbour", "block:eicar",
+                 "refused", "blocked_eicar", "alert",
+                 Some("\"nobody\"")),
+                ("trace-accept-names-blocker", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "done",
+                 Some("\"guardian\"")),
+            ] {
+                writeln!(f45, "{{\"ts\":13,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                let named_field = named
+                    .map(|n| format!(",\"named_neighbour\":{n}"))
+                    .unwrap_or_default();
+                writeln!(f45, "{{\"ts\":13,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\"{named_field},\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                writeln!(f45, "{{\"ts\":13,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"seq\":90,\"island_state\":\"{state}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\"}}").unwrap();
+            }
+        }
+        for contra45 in ["trace-refused-anonymous",
+                         "trace-refused-no-neighbour",
+                         "trace-refused-forged-neighbour",
+                         "trace-accept-names-blocker"] {
+            let err45 = replay_chain_checked(&d34, contra45).err().unwrap();
+            assert!(err45.starts_with(
+                "supervisor_journal_inconsistent_named_neighbour")
+                && !err45.contains("nobody"),
+                "named-neighbour mismatch replayed/echoed: {err45}");
+            assert_eq!(replay_chain(&d34, contra45)[0]["event"],
                 "chain.journal_unavailable");
         }
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
