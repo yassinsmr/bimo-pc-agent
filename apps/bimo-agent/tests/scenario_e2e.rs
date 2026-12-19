@@ -1873,7 +1873,7 @@ mod scenario {
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-forged-verdict\",\"state\":\"done\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-block-refused\",\"verdict\":\"block:blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
             writeln!(f38, "{{\"ts\":6,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-block-refused\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\",\"target_name\":\"bad.bin\",\"target_size\":68,\"target_sha256\":\"abc\"}}").unwrap();
-            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"seq\":41,\"island_state\":\"alert\"}}").unwrap();
+            writeln!(f38, "{{\"ts\":6,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-block-refused\",\"seq\":41,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"blocked_eicar\"}}").unwrap();
         }
         let err38 = replay_chain_checked(&d34, "trace-block-accepted").err().unwrap();
         assert!(err38.starts_with("supervisor_journal_inconsistent_verdict_decision"),
@@ -1936,7 +1936,7 @@ mod scenario {
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-missing\",\"island_state\":\"done\"}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-target-null\",\"verdict\":\"unknown:file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
             writeln!(f40, "{{\"ts\":8,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-target-null\",\"decision\":\"refused\",\"reason\":\"file_not_found\",\"target_name\":\"absent.bin\",\"target_size\":null,\"target_sha256\":null}}").unwrap();
-            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"seq\":42,\"island_state\":\"alert\"}}").unwrap();
+            writeln!(f40, "{{\"ts\":8,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-target-null\",\"seq\":42,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"file_not_found\"}}").unwrap();
         }
         for contra40 in ["trace-target-swap", "trace-target-missing"] {
             let err40 = replay_chain_checked(&d34, contra40).err().unwrap();
@@ -1975,7 +1975,7 @@ mod scenario {
             // honest complete trace with an auxiliary chain line
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-ordered-aux\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-ordered-aux\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
-            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"seq\":43,\"island_state\":\"done\"}}").unwrap();
+            writeln!(f41, "{{\"ts\":9,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-ordered-aux\",\"seq\":43,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\"}}").unwrap();
             writeln!(f41, "{{\"ts\":9,\"event\":\"chain.dispatch_counters\",\"trace_id\":\"trace-ordered-aux\"}}").unwrap();
         }
         for contra41 in ["trace-decision-first", "trace-surface-first",
@@ -2081,6 +2081,56 @@ mod scenario {
         }
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-interrupted").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A44 (cycle 522): the island surface line carries
+        // the hand decision and reason it shows; a surface
+        // recording a different decision/reason than its
+        // paired hand decision (or missing either) is forged
+        // history island recovery must not present.
+        {
+            use std::io::Write;
+            let mut f44 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, decision, reason, state,
+                 surf_decision, surf_reason) in [
+                ("trace-surface-executed", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "done",
+                 Some("executed"), Some("clear_shadow_only")),
+                ("trace-surface-calm-reason", "block:eicar",
+                 "refused", "blocked_eicar", "alert",
+                 Some("refused"), Some("clear_shadow_only")),
+                ("trace-surface-no-decision", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "done",
+                 None, Some("clear_shadow_only")),
+                ("trace-surface-no-reason", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "done",
+                 Some("shadow_accepted_execution_disabled"), None),
+            ] {
+                writeln!(f44, "{{\"ts\":12,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                writeln!(f44, "{{\"ts\":12,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaa\"}}").unwrap();
+                let sd = surf_decision.map(|v| format!(",\"decision\":\"{v}\"")).unwrap_or_default();
+                let sr = surf_reason.map(|v| format!(",\"reason\":\"{v}\"")).unwrap_or_default();
+                writeln!(f44, "{{\"ts\":12,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"seq\":80,\"island_state\":\"{state}\"{sd}{sr}}}").unwrap();
+            }
+        }
+        for contra44 in ["trace-surface-executed",
+                         "trace-surface-calm-reason",
+                         "trace-surface-no-decision",
+                         "trace-surface-no-reason"] {
+            let err44 = replay_chain_checked(&d34, contra44).err().unwrap();
+            assert!(err44.starts_with(
+                "supervisor_journal_inconsistent_surface_decision")
+                && !err44.contains("executed"),
+                "surface/decision mismatch replayed/echoed: {err44}");
+            assert_eq!(replay_chain(&d34, contra44)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
     }

@@ -872,6 +872,43 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A44 (cycle 522): the island surface line carries
+        // the hand decision and reason it is showing
+        // (writer shape); surfaces pair in order with
+        // decisions. A surface recording a different
+        // decision/reason than its paired hand decision —
+        // or missing either field — would let island
+        // recovery present a decision the hand never made.
+        // The forged value is never echoed.
+        let decision_events: Vec<&Value> = events
+            .iter()
+            .filter(|e| {
+                e.get("event").and_then(|x| x.as_str())
+                    == Some("chain.hand_decision")
+            })
+            .collect();
+        let surface_events: Vec<&Value> = events
+            .iter()
+            .filter(|e| {
+                e.get("event").and_then(|x| x.as_str())
+                    == Some("chain.island_surface")
+            })
+            .collect();
+        for (d, surf) in
+            decision_events.iter().zip(surface_events.iter())
+        {
+            let agree = ["decision", "reason"].iter().all(|k| {
+                matches!(surf.get(k).and_then(|x| x.as_str()),
+                    Some(v) if !v.is_empty())
+                    && surf.get(k) == d.get(k)
+            });
+            if !agree {
+                return Err(
+                    "supervisor_journal_inconsistent_surface_decision"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
