@@ -28,17 +28,22 @@ if ($currentRaw -match "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 }
 Write-Host "snapshot power scheme: $($snap.power_scheme_guid)"
 Write-Host "current  power scheme: $currentGuid"
+# Refusal FIRST (cycle 546 fix): unattended apply is refused even
+# when already at snapshot state. The rehearsal on 5af011a failed
+# because the already-at check returned before this refusal, so
+# -Apply without the gate looked accepted. Also return, never
+# exit: exit kills a host that called this script with &.
+if ($Apply -and -not $IConfirmGate) {
+  throw "refused: -Apply without -IConfirmGate. Rollback is gate-by-gate in front of Yassin, never unattended."
+}
 if ($currentGuid -eq $snap.power_scheme_guid) {
   Write-Host "already at snapshot state; nothing to roll back"
-  exit 0
+  return
 }
 if (-not $Apply) {
   Write-Host "DRY-RUN: would run: powercfg /setactive $($snap.power_scheme_guid)"
   Write-Host "DRY-RUN: no setting was changed. Apply needs -Apply -IConfirmGate in front of Yassin."
-  exit 0
-}
-if (-not $IConfirmGate) {
-  throw "refused: -Apply without -IConfirmGate. Rollback is gate-by-gate in front of Yassin, never unattended."
+  return
 }
 powercfg /setactive $snap.power_scheme_guid
 if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive failed with exit $LASTEXITCODE" }
