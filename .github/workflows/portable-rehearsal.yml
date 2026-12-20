@@ -58,7 +58,9 @@ jobs:
         run: |
           & "$env:PKG\settings-audit.ps1"
           if (-not (Test-Path "$env:PKG\data\settings-audit.json")) { throw "audit json missing" }
-          Write-Host "settings audit proven (read-only)"
+          $second = & "$env:PKG\settings-audit.ps1" 6>&1 | Out-String
+          if ($second -notmatch "diff vs previous audit: none") { throw "second audit diff not none: $second" }
+          Write-Host "settings audit proven (read-only, field diff none on re-run)"
       - name: Rehearse settings snapshot + rollback dry-run
         shell: pwsh
         run: |

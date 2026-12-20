@@ -42,6 +42,17 @@ Set-Content -Path $out -Value $json -Encoding UTF8
 Write-Host "settings audit (read-only) written: $out"
 Write-Host $json
 if ($prev) {
-  if ($prev.Trim() -eq $json.Trim()) { Write-Host "diff vs previous audit: none" }
-  else { Write-Host "diff vs previous audit: CHANGED (compare data\settings-audit.json history in ledger)" }
+  # Field-level settings diff: ts_unix and battery charge move on
+  # their own and are not settings, so they never count as change.
+  try {
+    $prevObj = $prev | ConvertFrom-Json
+    $changed = @()
+    foreach ($field in @("power_scheme","display","defender","charge_limit","execution")) {
+      $a = $prevObj.$field | ConvertTo-Json -Depth 4 -Compress
+      $b = $audit[$field] | ConvertTo-Json -Depth 4 -Compress
+      if ($a -ne $b) { $changed += $field }
+    }
+    if ($changed.Count -eq 0) { Write-Host "diff vs previous audit: none" }
+    else { Write-Host "diff vs previous audit: CHANGED fields: $($changed -join ', ')" }
+  } catch { Write-Host "diff vs previous audit: previous audit unreadable, treated as no baseline" }
 }
