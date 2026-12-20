@@ -1389,6 +1389,24 @@ pub fn replay_chain_checked(
                 _ => {}
             }
         }
+        // A56 (cycle 535): invalid-trace verdict agreement.
+        // The live chain records invalid_trace_id only
+        // under an unjoinable trace id (A28, converse of
+        // A54); under a joinable id that refusal masks the
+        // governing verdict — clear would shadow-accept,
+        // block/unknown would keep their verdict reasons.
+        if trace_id_joinable(trace_id) {
+            for e in &decision_events {
+                if e.get("reason").and_then(|x| x.as_str())
+                    == Some("invalid_trace_id")
+                {
+                    return Err(
+                        "supervisor_journal_inconsistent_invalid_trace"
+                            .to_string(),
+                    );
+                }
+            }
+        }
     }
     Ok(events)
 }

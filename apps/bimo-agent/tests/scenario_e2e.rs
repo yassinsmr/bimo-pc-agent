@@ -2763,5 +2763,41 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+
+        // A56 (cycle 535): invalid-trace verdict agreement.
+        // The live chain records invalid_trace_id only under
+        // an unjoinable trace id (A28); under a joinable id
+        // that refusal masks the governing verdict (clear
+        // would shadow-accept, block would refuse blocked).
+        {
+            use std::io::Write;
+            let mut f56 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, size, sha) in [
+                ("trace-invalid-over-clear", "clear", "5",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+                ("trace-invalid-over-block", "block:eicar", "5",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+                ("trace bad id", "clear", "5",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+            ] {
+                writeln!(f56, "{{\"ts\":71000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"verdict_ts\":71000,\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f56, "{{\"ts\":71000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"invalid_trace_id\",\"named_neighbour\":\"supervisor\",\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f56, "{{\"ts\":71000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":105,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"invalid_trace_id\",\"title\":\"معرف تتبع غير صالح\",\"cause\":\"معرف التتبع لا يمكن ربطه بالسجل، فلا قبول بلا هوية قابلة للتحقق.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+            }
+        }
+        for contra56 in ["trace-invalid-over-clear",
+                         "trace-invalid-over-block"] {
+            let err56 = replay_chain_checked(&d34, contra56).err().unwrap();
+            assert!(err56.starts_with(
+                "supervisor_journal_inconsistent_invalid_trace"),
+                "invalid-trace refusal under joinable trace replayed as complete: {err56}");
+            assert_eq!(replay_chain(&d34, contra56)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace bad id").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }
