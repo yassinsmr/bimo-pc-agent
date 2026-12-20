@@ -40,6 +40,14 @@ jobs:
           Write-Host "exe sha256: $hash"
           Write-Host "signature status: $($sig.Status)"
           "PKG=$pkg" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Upload pristine portable package for Monday download
+        uses: actions/upload-artifact@v4
+        with:
+          name: bimo-portable-monday
+          path: ${{ env.PKG }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
       - name: Rehearse start -> alive -> stop -> gone
         shell: pwsh
         run: |

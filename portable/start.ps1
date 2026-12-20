@@ -8,7 +8,8 @@ New-Item -ItemType Directory -Force -Path $data | Out-Null
 $pidFile = Join-Path $data "agent.pid"
 if (Test-Path $pidFile) {
   $old = Get-Content $pidFile -ErrorAction SilentlyContinue
-  if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) {
+  $oldProc = if ($old) { Get-Process -Id $old -ErrorAction SilentlyContinue }
+  if ($oldProc -and $oldProc.ProcessName -eq "bimo-agent") {
     Write-Host "already running (pid $old)"; exit 0
   }
 }
