@@ -1023,7 +1023,15 @@ pub fn replay_chain_checked(
         // within the read bound with a 64-hex sha256.
         // Matching nonsense on both lines is forged
         // identity, not complete history.
-        if let Some(v) = gov_event {
+        // A60 (cycle 539): every verdict line binds the
+        // identity shape, superseded and later-cycle
+        // verdicts included — A47 alone checked only the
+        // first governing verdict, so matching nonsense
+        // identity in a later cycle replayed as complete.
+        for v in events.iter().filter(|e| {
+            e.get("event").and_then(|x| x.as_str())
+                == Some("chain.guardian_verdict")
+        }) {
             let size = v.get("target_size").cloned().unwrap_or(Value::Null);
             let sha = v.get("target_sha256").cloned().unwrap_or(Value::Null);
             let shape_ok = match (&size, &sha) {

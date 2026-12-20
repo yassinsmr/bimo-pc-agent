@@ -2916,5 +2916,41 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A60 (cycle 539): every verdict identity shape.
+        // A47 checks only the first governing verdict; a
+        // later cycle (or superseded verdict) carrying
+        // matching nonsense identity on verdict+decision
+        // is history the guardian never produced.
+        {
+            use std::io::Write;
+            let mut f60 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (trace, first_sha, later_sha) in [
+                ("trace-later-identity-shape", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "abc"),
+                ("trace-superseded-identity-shape", "abc", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ] {
+                writeln!(f60, "{{\"ts\":75000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{trace}\",\"verdict\":\"clear\",\"verdict_ts\":75000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"{first_sha}\"}}").unwrap();
+                if trace == "trace-superseded-identity-shape" {
+                    writeln!(f60, "{{\"ts\":75000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{trace}\",\"verdict\":\"clear\",\"verdict_ts\":75000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"{later_sha}\"}}").unwrap();
+                }
+                let dec_sha = if trace == "trace-superseded-identity-shape" { later_sha } else { first_sha };
+                writeln!(f60, "{{\"ts\":75000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{trace}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"{dec_sha}\"}}").unwrap();
+                writeln!(f60, "{{\"ts\":75000,\"event\":\"chain.island_surface\",\"trace_id\":\"{trace}\",\"part\":\"guardian\",\"seq\":120,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+                if trace == "trace-later-identity-shape" {
+                    writeln!(f60, "{{\"ts\":75001,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{trace}\",\"verdict\":\"clear\",\"verdict_ts\":75001,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"{later_sha}\"}}").unwrap();
+                    writeln!(f60, "{{\"ts\":75001,\"event\":\"chain.hand_decision\",\"trace_id\":\"{trace}\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"named_neighbour\":\"supervisor\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"{later_sha}\"}}").unwrap();
+                    writeln!(f60, "{{\"ts\":75001,\"event\":\"chain.island_surface\",\"trace_id\":\"{trace}\",\"part\":\"guardian\",\"seq\":121,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"title\":\"معرف تتبع مكرر\",\"cause\":\"معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+                }
+            }
+        }
+        for forged60 in ["trace-later-identity-shape",
+                         "trace-superseded-identity-shape"] {
+            let err60 = replay_chain_checked(&d34, forged60).err().unwrap();
+            assert!(err60.starts_with("supervisor_journal_invalid_target_identity"),
+                "nonsense verdict identity shape replayed as complete: {forged60} {err60}");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }
