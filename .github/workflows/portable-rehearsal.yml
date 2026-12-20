@@ -1,0 +1,61 @@
+# Portable package rehearsal (Monday entry, cycle 543): on a clean
+# Windows runner, build bimo-agent, assemble the portable folder,
+# then prove start -> alive -> stop -> gone -> remove -> folder gone.
+# Records exe size, SHA256 and signature status honestly (unsigned
+# is expected; SmartScreen will warn on the real machine).
+name: portable-rehearsal
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "portable/**"
+      - ".github/workflows/portable-rehearsal.yml"
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust (stable + MSVC target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build release for Windows
+        run: cargo build --release --target x86_64-pc-windows-msvc --locked -p bimo-agent
+      - name: Assemble portable package + hash + signature audit
+        shell: pwsh
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP "bimo-portable"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item target\x86_64-pc-windows-msvc\release\bimo-agent.exe $pkg
+          Copy-Item portable\* $pkg -Recurse -Force
+          Copy-Item portable\.bimo-portable $pkg -Force
+          $exe = Join-Path $pkg "bimo-agent.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  bimo-agent.exe" | Set-Content (Join-Path $pkg "SHA256SUMS.txt")
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host "exe size: $((Get-Item $exe).Length) bytes"
+          Write-Host "exe sha256: $hash"
+          Write-Host "signature status: $($sig.Status)"
+          "PKG=$pkg" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Rehearse start -> alive -> stop -> gone
+        shell: pwsh
+        run: |
+          & "$env:PKG\start.ps1"
+          Start-Sleep -Seconds 3
+          $agentPid = Get-Content "$env:PKG\data\agent.pid"
+          $proc = Get-Process -Id $agentPid -ErrorAction Stop
+          if ($proc.ProcessName -ne "bimo-agent") { throw "wrong process $($proc.ProcessName)" }
+          Write-Host "alive pid $agentPid, working set MB: $([math]::Round($proc.WorkingSet64/1MB,1))"
+          & "$env:PKG\stop.ps1"
+          Start-Sleep -Seconds 1
+          if (Get-Process -Id $agentPid -ErrorAction SilentlyContinue) { throw "still alive after stop" }
+          Write-Host "stop proven"
+      - name: Rehearse one-step removal
+        shell: pwsh
+        run: |
+          & "$env:PKG\remove.ps1" -Force
+          if (Test-Path $env:PKG) { throw "folder still exists after remove" }
+          Write-Host "removal proven: folder gone"
