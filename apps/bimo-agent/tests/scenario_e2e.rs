@@ -2952,5 +2952,36 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A61 (cycle 540): target name shape. The writer
+        // records only the target's file_name (A29), never
+        // a path; a path-bearing target_name matching on
+        // verdict+decision is history the chain never
+        // produced, however consistent the identity is.
+        {
+            use std::io::Write;
+            let mut f61 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (trace, name) in [
+                ("trace-target-name-path", "sub/clean.txt"),
+                ("trace-target-name-parent", "../clean.txt"),
+                ("trace-target-name-backslash", "..\\\\clean.txt"),
+            ] {
+                writeln!(f61, "{{\"ts\":76000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{trace}\",\"verdict\":\"clear\",\"verdict_ts\":76000,\"target_name\":\"{name}\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f61, "{{\"ts\":76000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{trace}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"{name}\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f61, "{{\"ts\":76000,\"event\":\"chain.island_surface\",\"trace_id\":\"{trace}\",\"part\":\"guardian\",\"seq\":130,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+            }
+        }
+        for forged61 in ["trace-target-name-path",
+                         "trace-target-name-parent",
+                         "trace-target-name-backslash"] {
+            let err61 = replay_chain_checked(&d34, forged61).err().unwrap();
+            assert!(err61.starts_with("supervisor_journal_invalid_target_name"),
+                "path-bearing target name replayed as complete: {forged61} {err61}");
+            assert_eq!(replay_chain(&d34, forged61)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

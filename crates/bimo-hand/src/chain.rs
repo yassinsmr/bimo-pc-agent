@@ -1482,6 +1482,30 @@ pub fn replay_chain_checked(
                 _ => {}
             }
         }
+        // A61 (cycle 540): target name shape. The writer
+        // records only the target's file_name (A29), never
+        // a path; A59 binds decision to verdict but a
+        // path-bearing name matching on both lines still
+        // replayed as complete. Every verdict name must
+        // be a plain file name (the writer's no-file_name
+        // fallback forms "/" and ".." stay honest); the
+        // forged name is never echoed.
+        for v in events.iter().filter(|e| {
+            e.get("event").and_then(|x| x.as_str())
+                == Some("chain.guardian_verdict")
+        }) {
+            let name = v.get("target_name").and_then(|x| x.as_str());
+            let plain = matches!(name, Some(n)
+                if !n.is_empty()
+                    && (n == "/" || n == ".."
+                        || !n.contains(['/', '\\'])));
+            if !plain {
+                return Err(
+                    "supervisor_journal_invalid_target_name"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
