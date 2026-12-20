@@ -1362,6 +1362,33 @@ pub fn replay_chain_checked(
                 }
             }
         }
+        // A55 (cycle 534): journal-corrupt verdict
+        // agreement. The live chain flips only a would-be
+        // shadow-accept (clear governing verdict) to
+        // supervisor_journal_corrupt (A31); block/unknown
+        // keep their verdict reasons, so a corrupt refusal
+        // over a non-clear verdict masks the guardian's
+        // actual verdict and is not complete history.
+        let mut gov55: Option<&str> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => {
+                    gov55 = e.get("verdict").and_then(|x| x.as_str());
+                }
+                Some("chain.hand_decision")
+                    if e.get("reason").and_then(|x| x.as_str())
+                        == Some("supervisor_journal_corrupt") =>
+                {
+                    if gov55 != Some("clear") {
+                        return Err(
+                            "supervisor_journal_inconsistent_corrupt_verdict"
+                                .to_string(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     Ok(events)
 }

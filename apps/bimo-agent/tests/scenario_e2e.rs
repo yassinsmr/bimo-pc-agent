@@ -2727,5 +2727,41 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A55 (cycle 534): journal-corrupt verdict agreement.
+        // The live chain flips only a would-be shadow-accept
+        // (clear verdict) to supervisor_journal_corrupt (A31);
+        // block/unknown keep their verdict reasons. A corrupt
+        // refusal recorded over a block/unknown verdict masks
+        // the guardian's actual verdict in complete history.
+        {
+            use std::io::Write;
+            let mut f55 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, size, sha) in [
+                ("trace-corrupt-over-block", "block:eicar", "5",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+                ("trace-corrupt-over-unknown",
+                 "unknown:file_not_found", "null", "null"),
+                ("trace-corrupt-over-clear", "clear", "5",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+            ] {
+                writeln!(f55, "{{\"ts\":70000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"verdict_ts\":70000,\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f55, "{{\"ts\":70000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"supervisor_journal_corrupt\",\"named_neighbour\":\"supervisor\",\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f55, "{{\"ts\":70000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":104,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"supervisor_journal_corrupt\",\"title\":\"سجل المشرف تالف\",\"cause\":\"سجل المشرف فيه سطر تالف، فلا قبول بلا سجل يمكن التحقق منه.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+            }
+        }
+        for contra55 in ["trace-corrupt-over-block",
+                         "trace-corrupt-over-unknown"] {
+            let err55 = replay_chain_checked(&d34, contra55).err().unwrap();
+            assert!(err55.starts_with(
+                "supervisor_journal_inconsistent_corrupt_verdict"),
+                "corrupt refusal over non-clear verdict replayed as complete: {err55}");
+            assert_eq!(replay_chain(&d34, contra55)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-corrupt-over-clear").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }
