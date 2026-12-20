@@ -1,29 +1,29 @@
 {
   "cross_disk": "vhd-drive-letter:V:",
   "measurements": {
-    "confirm_ms": 26,
+    "confirm_ms": 27,
     "cross_disk_bytes": 20,
-    "execute_ms": 29,
+    "execute_ms": 31,
     "free_space_known": true,
     "moves_total": 3,
-    "revert_ms": 15
+    "revert_ms": 14
   },
   "runner_note": "does not prove device performance",
   "scenarios": {
     "s1_full_round_trip": {
       "measured": {
-        "confirm_ms": 26,
+        "confirm_ms": 27,
         "cross_disk": "vhd-drive-letter:V:",
         "cross_disk_bytes": 20,
-        "execute_ms": 29,
+        "execute_ms": 31,
         "moves": 3,
-        "revert_ms": 15
+        "revert_ms": 14
       },
       "status": "pass"
     },
     "s2_rejection_outside_allowlist": {
       "measured": {
-        "rejected_as": "outside-allowlist:C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\bimo-organize-selftest-outside-8388\\x.jpg"
+        "rejected_as": "outside-allowlist:C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\bimo-organize-selftest-outside-8796\\x.jpg"
       },
       "status": "pass"
     },
@@ -48,7 +48,7 @@
     "s5_collision_at_execute": {
       "measured": {
         "moved": 0,
-        "refused_as": "collision:\\\\?\\C:\\Users\\runneradmin\\AppData\\Local\\Temp\\bimo-organize-selftest-s5-8388\\Pictures\\a.jpg"
+        "refused_as": "collision:\\\\?\\C:\\Users\\runneradmin\\AppData\\Local\\Temp\\bimo-organize-selftest-s5-8796\\Pictures\\a.jpg"
       },
       "status": "pass"
     },
@@ -61,6 +61,6 @@
       "status": "pass"
     }
   },
-  "ts": 1797769573,
+  "ts": 1797778526,
   "verdict": "pass"
 }
