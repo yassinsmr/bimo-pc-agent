@@ -2612,5 +2612,67 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A53 (cycle 532): closed verdict vocabulary. The
+        // guardian records only `clear`, `block:eicar`, or
+        // `unknown:<closed reason>`; A38 checked only the
+        // prefix and A48 binds the refusal reason, so a
+        // forged block reason with a matching forged
+        // refusal, or a forged unknown verdict under a
+        // precedence refusal, replayed as complete history
+        // the guardian never produced.
+        {
+            use std::io::Write;
+            let mut f53 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, size, sha, reason, named,
+                 title, cause, fix) in [
+                ("trace-block-forged-vocab", "block:executed_ok",
+                 "5", "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"",
+                 "blocked_executed_ok", "\"guardian\"",
+                 "توقف التنفيذ", "سبب التوقف: blocked_executed_ok",
+                 "عرض التفاصيل"),
+                ("trace-unknown-forged-vocab",
+                 "unknown:approved_by_admin", "null", "null",
+                 "hand_stopped", "\"hand\"",
+                 "اليد متوقفة",
+                 "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.",
+                 "إعادة المحاولة"),
+                ("trace-block-empty-vocab", "block:",
+                 "5", "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"",
+                 "hand_stopped", "\"hand\"",
+                 "اليد متوقفة",
+                 "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.",
+                 "إعادة المحاولة"),
+                ("trace-unknown-metadata-vocab",
+                 "unknown:metadata_failed:InvalidData",
+                 "null", "null",
+                 "metadata_failed:InvalidData", "\"guardian\"",
+                 "تعذر فحص الملف",
+                 "الحارس لم يقدر على معرفة حالة الملف، فلا حكم بلا فحص.",
+                 "إعادة المحاولة"),
+            ] {
+                writeln!(f53, "{{\"ts\":50000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"verdict_ts\":50000,\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f53, "{{\"ts\":50000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"named_neighbour\":{named},\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f53, "{{\"ts\":50000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":102,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"title\":\"{title}\",\"cause\":\"{cause}\",\"fix_button\":\"{fix}\"}}").unwrap();
+            }
+        }
+        for contra53 in ["trace-block-forged-vocab",
+                         "trace-unknown-forged-vocab",
+                         "trace-block-empty-vocab"] {
+            let err53 = replay_chain_checked(&d34, contra53).err().unwrap();
+            assert!(err53.starts_with(
+                "supervisor_journal_invalid_verdict_vocabulary"),
+                "forged verdict vocabulary replayed as complete: {err53}");
+            assert!(!err53.contains("executed_ok")
+                && !err53.contains("approved_by_admin"),
+                "forged verdict echoed: {err53}");
+            assert_eq!(replay_chain(&d34, contra53)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-unknown-metadata-vocab").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

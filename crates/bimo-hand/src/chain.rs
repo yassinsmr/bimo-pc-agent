@@ -1285,6 +1285,57 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A53 (cycle 532): closed verdict vocabulary. The
+        // guardian records only `clear`, `block:eicar`
+        // (its sole Block reason), or `unknown:<reason>`
+        // from the closed unknown set (A48, incl.
+        // `metadata_failed:<Kind>`). A38 checked only the
+        // prefix, so a forged block reason with a matching
+        // forged refusal, or a forged unknown verdict
+        // under a precedence refusal, replayed as complete
+        // history the guardian never produced. Every
+        // verdict line binds, superseded ones included;
+        // the forged value is never echoed.
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                != Some("chain.guardian_verdict")
+            {
+                continue;
+            }
+            let ok = match e.get("verdict").and_then(|x| x.as_str()) {
+                Some("clear") | Some("block:eicar") => true,
+                Some(v) => match v.strip_prefix("unknown:") {
+                    Some(r) => {
+                        matches!(
+                            r,
+                            "guardian_unavailable"
+                                | "not_regular_file"
+                                | "file_not_found"
+                                | "permission_denied"
+                                | "read_failed"
+                                | "file_too_large"
+                                | "changed_during_scan"
+                        ) || r
+                            .strip_prefix("metadata_failed:")
+                            .map(|k| {
+                                !k.is_empty()
+                                    && k.bytes().all(|b| {
+                                        b.is_ascii_alphabetic()
+                                    })
+                            })
+                            .unwrap_or(false)
+                    }
+                    None => false,
+                },
+                None => false,
+            };
+            if !ok {
+                return Err(
+                    "supervisor_journal_invalid_verdict_vocabulary"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
