@@ -2983,5 +2983,43 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A62 (cycle 541): core event ts order. A50 binds
+        // ts inside each cycle, but a later cycle stamped
+        // before the first, or a superseded verdict
+        // stamped after its governing verdict, is time
+        // running backwards in the journal — history the
+        // sequential chain never produced.
+        {
+            use std::io::Write;
+            let mut f62 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            // Later duplicate cycle stamped earlier.
+            let tid = "trace-later-cycle-ts-backwards";
+            for (ts, dec, reason, named, state, seq, title, cause, fix) in [
+                (77001, "shadow_accepted_execution_disabled", "clear_shadow_only", "null", "done", 140, "الفحص سليم", "الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.", "فهمت"),
+                (77000, "refused", "duplicate_trace_id", "\"supervisor\"", "alert", 141, "معرف تتبع مكرر", "معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.", "إعادة المحاولة"),
+            ] {
+                writeln!(f62, "{{\"ts\":{ts},\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":{ts},\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f62, "{{\"ts\":{ts},\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{dec}\",\"reason\":\"{reason}\",\"named_neighbour\":{named},\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f62, "{{\"ts\":{ts},\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":{seq},\"island_state\":\"{state}\",\"decision\":\"{dec}\",\"reason\":\"{reason}\",\"title\":\"{title}\",\"cause\":\"{cause}\",\"fix_button\":\"{fix}\"}}").unwrap();
+            }
+            // Superseded verdict stamped after governing.
+            let tid = "trace-superseded-ts-backwards";
+            writeln!(f62, "{{\"ts\":77002,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":77002,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f62, "{{\"ts\":77001,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":77001,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f62, "{{\"ts\":77001,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f62, "{{\"ts\":77001,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":142,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+        }
+        for forged62 in ["trace-later-cycle-ts-backwards",
+                         "trace-superseded-ts-backwards"] {
+            let err62 = replay_chain_checked(&d34, forged62).err().unwrap();
+            assert!(err62.starts_with("supervisor_journal_inconsistent_event_ts_order"),
+                "backwards core ts replayed as complete: {forged62} {err62}");
+            assert_eq!(replay_chain(&d34, forged62)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

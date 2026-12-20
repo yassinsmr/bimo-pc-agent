@@ -1506,6 +1506,38 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A62 (cycle 541): core event ts order. A50 binds
+        // ts inside each cycle, but the sequential chain
+        // stamps runs in journal order, so core ts must
+        // never run backwards across the trace — a later
+        // cycle stamped before the first, or a superseded
+        // verdict stamped after its governing verdict, is
+        // spliced time, not complete history. Auxiliary
+        // lines do not bind. (A missing/non-numeric core
+        // ts already refuses under A50.)
+        let mut last_ts: Option<u64> = None;
+        for e in &events {
+            if !matches!(
+                e.get("event").and_then(|x| x.as_str()),
+                Some("chain.guardian_verdict")
+                    | Some("chain.hand_decision")
+                    | Some("chain.island_surface")
+            ) {
+                continue;
+            }
+            let ts = e.get("ts").and_then(|x| x.as_u64());
+            if matches!((last_ts, ts), (Some(prev), Some(now))
+                if now < prev)
+            {
+                return Err(
+                    "supervisor_journal_inconsistent_event_ts_order"
+                        .to_string(),
+                );
+            }
+            if ts.is_some() {
+                last_ts = ts;
+            }
+        }
     }
     Ok(events)
 }
