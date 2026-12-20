@@ -2,52 +2,14 @@
   "capture_timing": {
     "capture_budget_ms": 5000,
     "chained_reuse_ids": [
-      "busy-stop-b",
-      "shell-refusal-1",
       "stale-stop-install-1",
-      "transfer-kill-0",
       "transfer-ok-1",
-      "ttl-clear-fail-update-1",
       "ttl-kills-install-1"
     ],
-    "collect_waited_ms": 3257,
+    "collect_waited_ms": 3007,
     "entries": {
       "busy-stop-a": {
-        "capture_after_ms": 37,
-        "capture_after_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 16,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 37,
-          "total_ms": 37
-        },
-        "capture_before_ms": 35,
-        "capture_before_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 17,
-          "startup_count": 3,
-          "startup_ms": 0,
-          "tasks_count": 212,
-          "tasks_ms": 35,
-          "total_ms": 35
-        },
-        "capture_before_reused_age_ms": null,
-        "capture_budget_ms": 5000,
-        "capture_over_budget": false,
-        "id": "busy-stop-a"
-      },
-      "busy-stop-b": {
-        "capture_after_ms": 36,
+        "capture_after_ms": 35,
         "capture_after_profile": {
           "budget_ms": 5000,
           "over_budget": false,
@@ -58,18 +20,98 @@
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 36,
-          "total_ms": 36
+          "tasks_ms": 35,
+          "total_ms": 35
         },
-        "capture_before_ms": 0,
-        "capture_before_profile": null,
-        "capture_before_reused_age_ms": 333,
+        "capture_before_ms": 39,
+        "capture_before_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 3,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 18,
+          "startup_count": 3,
+          "startup_ms": 1,
+          "tasks_count": 212,
+          "tasks_ms": 39,
+          "total_ms": 39
+        },
+        "capture_before_reused_age_ms": null,
         "capture_budget_ms": 5000,
         "capture_over_budget": false,
-        "id": "busy-stop-b"
+        "id": "busy-stop-a"
       },
       "probe-1": {
-        "capture_after_ms": 42,
+        "capture_after_ms": 38,
+        "capture_after_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 4,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 15,
+          "startup_count": 3,
+          "startup_ms": 1,
+          "tasks_count": 212,
+          "tasks_ms": 38,
+          "total_ms": 38
+        },
+        "capture_before_ms": 1296,
+        "capture_before_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 4,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 11,
+          "startup_count": 3,
+          "startup_ms": 1,
+          "tasks_count": 212,
+          "tasks_ms": 1296,
+          "total_ms": 1296
+        },
+        "capture_before_reused_age_ms": null,
+        "capture_budget_ms": 5000,
+        "capture_over_budget": false,
+        "id": "probe-1"
+      },
+      "shell-refusal-1": {
+        "capture_after_ms": 62,
+        "capture_after_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 3,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 22,
+          "startup_count": 3,
+          "startup_ms": 1,
+          "tasks_count": 212,
+          "tasks_ms": 62,
+          "total_ms": 62
+        },
+        "capture_before_ms": 72,
+        "capture_before_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 3,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 33,
+          "startup_count": 3,
+          "startup_ms": 2,
+          "tasks_count": 212,
+          "tasks_ms": 72,
+          "total_ms": 72
+        },
+        "capture_before_reused_age_ms": null,
+        "capture_budget_ms": 5000,
+        "capture_over_budget": false,
+        "id": "shell-refusal-1"
+      },
+      "stale-stop-install-1": {
+        "capture_after_ms": 38,
         "capture_after_profile": {
           "budget_ms": 5000,
           "over_budget": false,
@@ -80,90 +122,46 @@
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 41,
-          "total_ms": 42
-        },
-        "capture_before_ms": 939,
-        "capture_before_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 11,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 939,
-          "total_ms": 939
-        },
-        "capture_before_reused_age_ms": null,
-        "capture_budget_ms": 5000,
-        "capture_over_budget": false,
-        "id": "probe-1"
-      },
-      "shell-refusal-1": {
-        "capture_after_ms": 37,
-        "capture_after_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 17,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
           "tasks_ms": 37,
-          "total_ms": 37
+          "total_ms": 38
         },
         "capture_before_ms": 0,
         "capture_before_profile": null,
-        "capture_before_reused_age_ms": 282,
-        "capture_budget_ms": 5000,
-        "capture_over_budget": false,
-        "id": "shell-refusal-1"
-      },
-      "stale-stop-install-1": {
-        "capture_after_ms": 43,
-        "capture_after_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 20,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 43,
-          "total_ms": 43
-        },
-        "capture_before_ms": 0,
-        "capture_before_profile": null,
-        "capture_before_reused_age_ms": 187,
+        "capture_before_reused_age_ms": 449,
         "capture_budget_ms": 5000,
         "capture_over_budget": false,
         "id": "stale-stop-install-1"
       },
       "transfer-kill-0": {
-        "capture_after_ms": 40,
+        "capture_after_ms": 35,
         "capture_after_profile": {
           "budget_ms": 5000,
           "over_budget": false,
-          "run_keys_count": 3,
+          "run_keys_count": 4,
           "run_keys_ms": 0,
           "services_count": 688,
           "services_ms": 14,
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 39,
-          "total_ms": 40
+          "tasks_ms": 35,
+          "total_ms": 35
         },
-        "capture_before_ms": 0,
-        "capture_before_profile": null,
-        "capture_before_reused_age_ms": 1199,
+        "capture_before_ms": 47,
+        "capture_before_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 4,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 17,
+          "startup_count": 3,
+          "startup_ms": 1,
+          "tasks_count": 212,
+          "tasks_ms": 46,
+          "total_ms": 47
+        },
+        "capture_before_reused_age_ms": null,
         "capture_budget_ms": 5000,
         "capture_over_budget": false,
         "id": "transfer-kill-0"
@@ -176,79 +174,37 @@
           "run_keys_count": 3,
           "run_keys_ms": 0,
           "services_count": 688,
-          "services_ms": 25,
+          "services_ms": 17,
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 40,
+          "tasks_ms": 39,
           "total_ms": 40
         },
         "capture_before_ms": 0,
         "capture_before_profile": null,
-        "capture_before_reused_age_ms": 168,
+        "capture_before_reused_age_ms": 151,
         "capture_budget_ms": 5000,
         "capture_over_budget": false,
         "id": "transfer-ok-1"
       },
       "transfer-orphan": {
-        "capture_after_ms": 66,
+        "capture_after_ms": 56,
         "capture_after_profile": {
           "budget_ms": 5000,
           "over_budget": false,
           "run_keys_count": 3,
           "run_keys_ms": 0,
           "services_count": 688,
-          "services_ms": 16,
+          "services_ms": 19,
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 65,
-          "total_ms": 66
+          "tasks_ms": 56,
+          "total_ms": 56
         },
-        "capture_before_ms": 41,
+        "capture_before_ms": 39,
         "capture_before_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 18,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 41,
-          "total_ms": 41
-        },
-        "capture_before_reused_age_ms": null,
-        "capture_budget_ms": 5000,
-        "capture_over_budget": false,
-        "id": "transfer-orphan"
-      },
-      "ttl-clear-fail-update-1": {
-        "capture_after_ms": 38,
-        "capture_after_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 14,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 38,
-          "total_ms": 38
-        },
-        "capture_before_ms": 0,
-        "capture_before_profile": null,
-        "capture_before_reused_age_ms": 548,
-        "capture_budget_ms": 5000,
-        "capture_over_budget": false,
-        "id": "ttl-clear-fail-update-1"
-      },
-      "ttl-exempt-update-1": {
-        "capture_after_ms": 39,
-        "capture_after_profile": {
           "budget_ms": 5000,
           "over_budget": false,
           "run_keys_count": 3,
@@ -261,27 +217,13 @@
           "tasks_ms": 39,
           "total_ms": 39
         },
-        "capture_before_ms": 38,
-        "capture_before_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 17,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 37,
-          "total_ms": 38
-        },
         "capture_before_reused_age_ms": null,
         "capture_budget_ms": 5000,
         "capture_over_budget": false,
-        "id": "ttl-exempt-update-1"
+        "id": "transfer-orphan"
       },
-      "ttl-kills-install-1": {
-        "capture_after_ms": 39,
+      "ttl-exempt-update-1": {
+        "capture_after_ms": 38,
         "capture_after_profile": {
           "budget_ms": 5000,
           "over_budget": false,
@@ -292,32 +234,10 @@
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 39,
-          "total_ms": 39
+          "tasks_ms": 37,
+          "total_ms": 38
         },
-        "capture_before_ms": 0,
-        "capture_before_profile": null,
-        "capture_before_reused_age_ms": 210,
-        "capture_budget_ms": 5000,
-        "capture_over_budget": false,
-        "id": "ttl-kills-install-1"
-      },
-      "vlc-install-b": {
-        "capture_after_ms": 42,
-        "capture_after_profile": {
-          "budget_ms": 5000,
-          "over_budget": false,
-          "run_keys_count": 3,
-          "run_keys_ms": 0,
-          "services_count": 688,
-          "services_ms": 16,
-          "startup_count": 3,
-          "startup_ms": 1,
-          "tasks_count": 212,
-          "tasks_ms": 42,
-          "total_ms": 42
-        },
-        "capture_before_ms": 35,
+        "capture_before_ms": 39,
         "capture_before_profile": {
           "budget_ms": 5000,
           "over_budget": false,
@@ -328,40 +248,169 @@
           "startup_count": 3,
           "startup_ms": 1,
           "tasks_count": 212,
-          "tasks_ms": 35,
-          "total_ms": 35
+          "tasks_ms": 38,
+          "total_ms": 39
         },
         "capture_before_reused_age_ms": null,
         "capture_budget_ms": 5000,
         "capture_over_budget": false,
-        "id": "vlc-install-b"
+        "id": "ttl-exempt-update-1"
+      },
+      "ttl-kills-install-1": {
+        "capture_after_ms": 41,
+        "capture_after_profile": {
+          "budget_ms": 5000,
+          "over_budget": false,
+          "run_keys_count": 3,
+          "run_keys_ms": 0,
+          "services_count": 688,
+          "services_ms": 17,
+          "startup_count": 3,
+          "startup_ms": 1,
+          "tasks_count": 212,
+          "tasks_ms": 41,
+          "total_ms": 41
+        },
+        "capture_before_ms": 0,
+        "capture_before_profile": null,
+        "capture_before_reused_age_ms": 273,
+        "capture_budget_ms": 5000,
+        "capture_over_budget": false,
+        "id": "ttl-kills-install-1"
       }
     },
-    "max_capture_ms": 939,
+    "max_capture_ms": 1296,
     "note": "capture_before/after_ms measured by the supervisor around each request (cycle 374); per-source profiles + frozen budget + chained reuse from cycle 375 (council 174 cond 1); missing = after-capture not finished within the bounded collect wait",
     "over_budget_ids": [],
     "result_ids_without_capture": []
   },
   "escape_incidents": {
-    "entries": {}
+    "entries": {
+      "hand.escape-debt.json": {
+        "incidents": [
+          {
+            "ack_checksum": "8109e271b200acba14ddd9481022a22b5803ce728efcb8d17e7a57e28ad28e1d",
+            "baseline_fingerprint": "t3:w=c186eba7eacd0b77;a=4c0484010be8d876;p=3cf4fab62d04cdd7;t=75587ccbec2aa66e;s=cfdef72d96edf411;o=255fbec673584bd8;e=CalendarTrigger:d742cc5d6684adb7,ClassId:4d4b866854d08569,ComHandler:60e2aef117a81bf7,DaysInterval:2acb75481f335edc,Interval:a605a04be2457d2e,ScheduleByDay:362ca639a08644af,StartBoundary:ebd86ba690018953;u=12;x=0",
+            "catalogue_entry": "scheduled-task",
+            "cleanup_hint": "inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\Printing\\PrintJobCleanupTask and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+            "detail": "existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+            "finding_fingerprint": "t3:w=4a4c175dd74dcc1f;a=4c0484010be8d876;p=3cf4fab62d04cdd7;t=75587ccbec2aa66e;s=8d917f7c352f9127;o=255fbec673584bd8;e=CalendarTrigger:d742cc5d6684adb7,ClassId:4d4b866854d08569,ComHandler:60e2aef117a81bf7,DaysInterval:2acb75481f335edc,Enabled:1dd43302d8291b51,Interval:a605a04be2457d2e,ScheduleByDay:362ca639a08644af,StartBoundary:ebd86ba690018953;u=12;x=0",
+            "finding_name": "Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+            "id": "esc-ttl-kills-install-1-0",
+            "incident_file": "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\bimo-hand-self-test-1460-1797747720\\data\\hand.escape-esc-ttl-kills-install-1-0.json",
+            "ts": 1797747781
+          },
+          {
+            "ack_checksum": "a01710ecc8e3145e5863323299ee843f4917bee38bc2210b666e089222d3796a",
+            "baseline_fingerprint": "t3:w=4aaa9777a8091b7e;a=8bb2a31054639016;p=7ed21b62f43f351e;t=778e96c5acbd4200;s=f0fc4488829802f1;o=3f63409a91d22e8b;e=Arguments:99cd23770be5003f,Command:b44c43b7bc33980d,Data:d175a905e8fc8107,Delay:ef5b101de3e541eb,Enabled:a19295754d9fc020,Enabled#2:a19295754d9fc020,Enabled#3:a19295754d9fc020,Exec:569c8a9e5695689f,ExecutionTimeLimit:76bff187c80ce0fa,Interval:2f59d579cfec44fa,Repetition:0f34f1ba1aa531f6,StartBoundary:d9eb8b2f7a9548ca,StopAtDurationEnd:71c239c31ad89dcc,TimeTrigger:038c5465af4135da;u=21;x=0",
+            "catalogue_entry": "scheduled-task",
+            "cleanup_hint": "inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\PushToInstall\\Registration and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+            "detail": "existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\PushToInstall\\Registration",
+            "finding_fingerprint": "t3:w=9cbc4ecee34916a3;a=8bb2a31054639016;p=7ed21b62f43f351e;t=a67fea47680d4c2f;s=f0fc4488829802f1;o=3f63409a91d22e8b;e=Arguments:99cd23770be5003f,Command:b44c43b7bc33980d,Data:d175a905e8fc8107,Delay:ef5b101de3e541eb,Enabled:a19295754d9fc020,Enabled#2:a19295754d9fc020,Enabled#3:a19295754d9fc020,Exec:569c8a9e5695689f,ExecutionTimeLimit:76bff187c80ce0fa,Interval:2f59d579cfec44fa,Repetition:0f34f1ba1aa531f6,StartBoundary:785de37de0970433,StopAtDurationEnd:71c239c31ad89dcc,TimeTrigger:50802d069ed7463c;u=21;x=0",
+            "finding_name": "Microsoft\\Windows\\PushToInstall\\Registration",
+            "id": "esc-ttl-kills-install-1-1",
+            "incident_file": "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\bimo-hand-self-test-1460-1797747720\\data\\hand.escape-esc-ttl-kills-install-1-1.json",
+            "ts": 1797747781
+          }
+        ]
+      },
+      "hand.escape-esc-ttl-kills-install-1-0.json": {
+        "ack_checksum": "8109e271b200acba14ddd9481022a22b5803ce728efcb8d17e7a57e28ad28e1d",
+        "acknowledged": false,
+        "baseline_fingerprint": "t3:w=c186eba7eacd0b77;a=4c0484010be8d876;p=3cf4fab62d04cdd7;t=75587ccbec2aa66e;s=cfdef72d96edf411;o=255fbec673584bd8;e=CalendarTrigger:d742cc5d6684adb7,ClassId:4d4b866854d08569,ComHandler:60e2aef117a81bf7,DaysInterval:2acb75481f335edc,Interval:a605a04be2457d2e,ScheduleByDay:362ca639a08644af,StartBoundary:ebd86ba690018953;u=12;x=0",
+        "blocks_mutating": true,
+        "catalogue_entry": "scheduled-task",
+        "cleanup_confirmed": false,
+        "cleanup_hint": "inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\Printing\\PrintJobCleanupTask and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+        "detail": "existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+        "finding_fingerprint": "t3:w=4a4c175dd74dcc1f;a=4c0484010be8d876;p=3cf4fab62d04cdd7;t=75587ccbec2aa66e;s=8d917f7c352f9127;o=255fbec673584bd8;e=CalendarTrigger:d742cc5d6684adb7,ClassId:4d4b866854d08569,ComHandler:60e2aef117a81bf7,DaysInterval:2acb75481f335edc,Enabled:1dd43302d8291b51,Interval:a605a04be2457d2e,ScheduleByDay:362ca639a08644af,StartBoundary:ebd86ba690018953;u=12;x=0",
+        "finding_name": "Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+        "id": "esc-ttl-kills-install-1-0",
+        "inconclusive_reasons": [
+          "U_UNKNOWN"
+        ],
+        "state": "escape_debt",
+        "ts": 1797747781,
+        "visible_ar": {
+          "device_safe": "الجهاز ماشي مؤكد آمن حتى تتنقى هاد الخدمة الهاربة.",
+          "next_step": "الأوامر اللي كتبدّل الجهاز محبوسة حتى تأكد أنت بلي شفتي هاد الحالة وبلي التنقية سالات وتأكدات بإعادة الفحص. التنقية: inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\Printing\\PrintJobCleanupTask and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+          "title": "خدمة هربات من الفرامل",
+          "what_happened": "تكتشفات خدمة خارج السيطرة ديال الفرامل (scheduled-task): existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\Printing\\PrintJobCleanupTask"
+        }
+      },
+      "hand.escape-esc-ttl-kills-install-1-1.json": {
+        "ack_checksum": "a01710ecc8e3145e5863323299ee843f4917bee38bc2210b666e089222d3796a",
+        "acknowledged": false,
+        "baseline_fingerprint": "t3:w=4aaa9777a8091b7e;a=8bb2a31054639016;p=7ed21b62f43f351e;t=778e96c5acbd4200;s=f0fc4488829802f1;o=3f63409a91d22e8b;e=Arguments:99cd23770be5003f,Command:b44c43b7bc33980d,Data:d175a905e8fc8107,Delay:ef5b101de3e541eb,Enabled:a19295754d9fc020,Enabled#2:a19295754d9fc020,Enabled#3:a19295754d9fc020,Exec:569c8a9e5695689f,ExecutionTimeLimit:76bff187c80ce0fa,Interval:2f59d579cfec44fa,Repetition:0f34f1ba1aa531f6,StartBoundary:d9eb8b2f7a9548ca,StopAtDurationEnd:71c239c31ad89dcc,TimeTrigger:038c5465af4135da;u=21;x=0",
+        "blocks_mutating": true,
+        "catalogue_entry": "scheduled-task",
+        "cleanup_confirmed": false,
+        "cleanup_hint": "inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\PushToInstall\\Registration and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+        "detail": "existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\PushToInstall\\Registration",
+        "finding_fingerprint": "t3:w=9cbc4ecee34916a3;a=8bb2a31054639016;p=7ed21b62f43f351e;t=a67fea47680d4c2f;s=f0fc4488829802f1;o=3f63409a91d22e8b;e=Arguments:99cd23770be5003f,Command:b44c43b7bc33980d,Data:d175a905e8fc8107,Delay:ef5b101de3e541eb,Enabled:a19295754d9fc020,Enabled#2:a19295754d9fc020,Enabled#3:a19295754d9fc020,Exec:569c8a9e5695689f,ExecutionTimeLimit:76bff187c80ce0fa,Interval:2f59d579cfec44fa,Repetition:0f34f1ba1aa531f6,StartBoundary:785de37de0970433,StopAtDurationEnd:71c239c31ad89dcc,TimeTrigger:50802d069ed7463c;u=21;x=0",
+        "finding_name": "Microsoft\\Windows\\PushToInstall\\Registration",
+        "id": "esc-ttl-kills-install-1-1",
+        "inconclusive_reasons": [
+          "U_UNKNOWN",
+          "DUP_UNSTABLE"
+        ],
+        "state": "escape_debt",
+        "ts": 1797747781,
+        "visible_ar": {
+          "device_safe": "الجهاز ماشي مؤكد آمن حتى تتنقى هاد الخدمة الهاربة.",
+          "next_step": "الأوامر اللي كتبدّل الجهاز محبوسة حتى تأكد أنت بلي شفتي هاد الحالة وبلي التنقية سالات وتأكدات بإعادة الفحص. التنقية: inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\PushToInstall\\Registration and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+          "title": "خدمة هربات من الفرامل",
+          "what_happened": "تكتشفات خدمة خارج السيطرة ديال الفرامل (scheduled-task): existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\PushToInstall\\Registration"
+        }
+      }
+    }
   },
   "measurements": {
     "ambient_escape_acks": [],
-    "ambient_ledger": [],
+    "ambient_ledger": [
+      {
+        "attribution": {
+          "creator": "unknown",
+          "first_seen": "unknown",
+          "signer": "unknown"
+        },
+        "baseline_present": true,
+        "blocks_closure": false,
+        "catalogue_entry": "scheduled-task",
+        "disposition": "recorded",
+        "finding_name": "Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+        "id": "esc-ttl-kills-install-1-0",
+        "shape": "pre-existing-modified"
+      },
+      {
+        "attribution": {
+          "creator": "unknown",
+          "first_seen": "unknown",
+          "signer": "unknown"
+        },
+        "baseline_present": true,
+        "blocks_closure": false,
+        "catalogue_entry": "scheduled-task",
+        "disposition": "recorded",
+        "finding_name": "Microsoft\\Windows\\PushToInstall\\Registration",
+        "id": "esc-ttl-kills-install-1-1",
+        "shape": "pre-existing-modified"
+      }
+    ],
     "ambient_unresolved_new_entry": 0,
     "cpu_note": "not measured on the runner",
     "cpu_percent": null,
     "queue_size": 9,
-    "ram_available_mb": 13317,
+    "ram_available_mb": 13280,
     "ram_total_mb": 16378,
     "revert_failed_correctly": 1,
     "revert_success_rate": 1.0,
     "reverts_expected_success": 1,
     "reverts_succeeded": 1,
     "stop_ms_by_kind": {
-      "install": 2252,
-      "probe_grandchild": 68,
-      "transfer": 33
+      "install": 0,
+      "probe_grandchild": 74,
+      "transfer": 18
     }
   },
   "probe_8_12e": {
@@ -410,16 +459,16 @@
           "tree_kill": 1000,
           "verify": 500
         },
-        "cancel_ms": 2231,
+        "cancel_ms": 0,
         "external_ui_prev_non_null": false,
         "firefox_excluded": "pre-installed in the runner image: C\\Program Files\\Mozilla Firefox already contained firefox.exe before install (runs 14 and 19); 8.1 is proven by VLC only",
-        "handler_first_ms": 4,
+        "handler_first_ms": 0,
         "installers": [
           {
             "installer": "vlc",
             "name_substring": "VLC media player",
             "phase_a": {
-              "install_duration_ms": 8047,
+              "install_duration_ms": 8783,
               "pre_command_state": {
                 "msi_execute_mutex_free": true,
                 "product_state": null,
@@ -437,23 +486,19 @@
               "uninstall_return_code": 0
             },
             "phase_b": {
-              "cancel_depth": {
-                "handler_calls_at_cancel": 1663,
-                "last_action": "InstallFiles",
-                "reached_register_product": false
-              },
+              "cancel_depth": null,
               "cancel_failure_detail": null,
-              "cancel_failure_kind": null,
-              "cancel_ms": 2231,
+              "cancel_failure_kind": "prepare-blocked",
+              "cancel_ms": 0,
               "external_ui_prev_non_null": false,
-              "forced_ms": 2231,
-              "handler_calls_per_sec": 552.7448869752423,
-              "handler_first_ms": 4,
-              "internal_ui_prev": 1,
-              "kill_ms_after_start": 3339,
+              "forced_ms": 0,
+              "handler_calls_per_sec": null,
+              "handler_first_ms": 0,
+              "internal_ui_prev": 0,
+              "kill_ms_after_start": 3513,
               "mutex_free": true,
               "mutex_free_stable": true,
-              "phase_b_duration_ms": 3716,
+              "phase_b_duration_ms": 0,
               "pre_command_state": {
                 "msi_execute_mutex_free": true,
                 "product_state": null,
@@ -464,51 +509,51 @@
                   "is_empty": true
                 }
               },
-              "prepare_error": null,
+              "prepare_error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
               "product_absent": true,
-              "result_status": "stopped",
-              "return_code": 1602,
-              "service_idle": true,
-              "service_idle_composite": true,
+              "result_status": "prepare-blocked",
+              "return_code": null,
+              "service_idle": false,
+              "service_idle_composite": false,
               "service_state": {
                 "idle": false,
                 "running": true,
-                "service_pid": 6208,
+                "service_pid": 2936,
                 "state": "running",
                 "state_code": 4
               },
-              "status": "pass",
-              "stop_ms": 2252,
+              "status": "fail",
+              "stop_ms": 0,
               "survivors": [],
               "target_folder_empty": true,
-              "tree_dead": true,
+              "tree_dead": false,
               "trigger": "hand.stop",
-              "trigger_action": "InstallFiles",
-              "ui_calls": 2054
+              "trigger_action": null,
+              "ui_calls": 0
             },
             "product_code": "{9675011C-2395-4AD7-B1CC-92910F991F58}",
             "product_version": null,
             "sha256": "ce1fe655b7cd8e11a55dde25502f42e0bf0a9d3bc0556583b6a841fa37e88f02"
           }
         ],
-        "internal_ui_prev": 1,
+        "internal_ui_prev": 0,
         "spike_reference": "unit3-kill-spike-c39 stage2: return 1602, cancel_ms 842, handler_calls 8099",
         "stop_ms_by_kind": {
-          "install_tree": 2252,
-          "msi_cancel": 2231,
-          "transfer_tree": 33
+          "install_tree": 0,
+          "msi_cancel": 0,
+          "transfer_tree": 18
         },
-        "ui_calls": 2054
+        "ui_calls": 0
       },
-      "status": "pass"
+      "status": "fail"
     },
     "8.10a": {
       "measured": {
-        "fake_size_bytes": 26951340032,
-        "free_bytes": 25877598208,
+        "fake_size_bytes": 26936180736,
+        "free_bytes": 25862438912,
         "nothing_written": true,
         "prepare_error": "disk-space",
-        "required_bytes": 29646474035,
+        "required_bytes": 29629798809,
         "state_failed_disk_space": true,
         "target_exists": false
       },
@@ -537,7 +582,7 @@
       "measured": {
         "control_install": {
           "status": "stopped",
-          "stop_ms": 2025
+          "stop_ms": 2041
         },
         "update": {
           "exit_code": 0,
@@ -553,21 +598,123 @@
     },
     "8.13": {
       "measured": {
-        "clear_fail_leg": {
-          "stale_stop_cleared": null,
-          "status": "stopped",
-          "stop_ms": 2019,
-          "ttl_stop_clear_failed": true
+        "autopsy": {
+          "capture_sidecar_present": true,
+          "current_command": null,
+          "id": "stale-stop-install-1",
+          "lifecycle": {
+            "events": [
+              {
+                "detail": {
+                  "enqueued_ts_ms": 1797747781406,
+                  "program": "ping.exe",
+                  "queue_wait_ms": 359,
+                  "stop_filed_ts_ms": 1797747781330,
+                  "stop_present": true
+                },
+                "event": "picked_up",
+                "since_pickup_ms": 0,
+                "ts_ms": 1797747781765
+              },
+              {
+                "detail": {
+                  "cleared": "ttl",
+                  "stop_filed_ts_ms": null,
+                  "stop_present_after": false
+                },
+                "event": "stale_stop_decision",
+                "since_pickup_ms": 0,
+                "ts_ms": 1797747781766
+              },
+              {
+                "detail": {
+                  "error": null,
+                  "ms": 0,
+                  "reused_age_ms": 449
+                },
+                "event": "capture_before",
+                "since_pickup_ms": 32,
+                "ts_ms": 1797747781797
+              },
+              {
+                "detail": {
+                  "bypass": false,
+                  "enqueued_ts_ms": 1797747781406,
+                  "stop_filed_ts_ms": null,
+                  "stop_present": false
+                },
+                "event": "stop_bypass_decision",
+                "since_pickup_ms": 32,
+                "ts_ms": 1797747781798
+              },
+              {
+                "detail": {
+                  "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+                  "program": "ping.exe",
+                  "user_action": "an unacknowledged escape incident blocks mutating work — inspect the named incident, confirm its cleanup, and acknowledge it before retrying"
+                },
+                "event": "permit",
+                "since_pickup_ms": 32,
+                "ts_ms": 1797747781798
+              },
+              {
+                "detail": {
+                  "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+                  "present": true,
+                  "status": "failed",
+                  "stop_expected": false
+                },
+                "event": "result_observed",
+                "since_pickup_ms": 103,
+                "ts_ms": 1797747781869
+              },
+              {
+                "detail": {
+                  "error": null,
+                  "ms": 38
+                },
+                "event": "capture_after",
+                "since_pickup_ms": 142,
+                "ts_ms": 1797747781907
+              },
+              {
+                "detail": {
+                  "error": null,
+                  "incidents": [],
+                  "recorded_incident_ids": []
+                },
+                "event": "persistence_scan",
+                "since_pickup_ms": 144,
+                "ts_ms": 1797747781910
+              }
+            ],
+            "id": "stale-stop-install-1",
+            "kind": "install",
+            "lifecycle_dropped_snapshots": 0,
+            "lifecycle_write_failures": 0,
+            "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+            "terminal": "never-started"
+          },
+          "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+          "pending_request_ids": [],
+          "result": {
+            "capture_after_ms": 38,
+            "capture_before_ms": 0,
+            "capture_over_budget": false,
+            "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+            "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+            "stale_stop_cleared": "ttl",
+            "status": "failed",
+            "supervisor_elevated": true,
+            "user_action": "an unacknowledged escape incident blocks mutating work — inspect the named incident, confirm its cleanup, and acknowledge it before retrying"
+          },
+          "started_present": false,
+          "stop_present": false,
+          "stopped_info": null
         },
-        "stale_leg": {
-          "exit_code": 0,
-          "hand_stop_absent": true,
-          "hand_stopped_absent": true,
-          "stale_stop_cleared": "ttl",
-          "status": "done"
-        }
+        "reason": "stale leg run never started"
       },
-      "status": "pass"
+      "status": "fail"
     },
     "8.14": {
       "measured": {
@@ -633,10 +780,10 @@
         "no_corrupt_file_presented_as_complete": true,
         "partial_cleaned": true,
         "partial_file_gone": true,
-        "progress_pct_at_kill": 25.390625,
+        "progress_pct_at_kill": 25.78125,
         "status": "stopped",
         "stop_method": "stopped",
-        "stop_ms": 2569,
+        "stop_ms": 15,
         "tree_dead": true
       },
       "status": "pass"
@@ -650,9 +797,9 @@
               "last_action": null,
               "reached_register_product": false
             },
-            "cooperative_ms": 3,
+            "cooperative_ms": 2,
             "external_ui_prev_non_null": false,
-            "forced_ms": 18,
+            "forced_ms": 8,
             "handler_first_ms": 0,
             "handles_released": true,
             "installer_kind": "command",
@@ -664,7 +811,7 @@
               {
                 "last_error": 0,
                 "ok": true,
-                "pid": 2800
+                "pid": 7792
               }
             ],
             "orphans_enumerated": 1,
@@ -674,15 +821,15 @@
             "return_code": null,
             "service_idle": null,
             "status": "stopped",
-            "stop_ms": 33,
+            "stop_ms": 18,
             "stop_unconfirmed": false,
             "survivors": [],
             "tree_dead": true,
             "trigger": "hand.stop",
             "ui_calls": 0,
-            "verify_ms": 7
+            "verify_ms": 5
           },
-          "duration_ms": 460,
+          "duration_ms": 708,
           "handles_released": true,
           "installer_elevated": true,
           "partial_cleaned": true,
@@ -690,7 +837,7 @@
           "stale_stop_cleared": null,
           "status": "stopped",
           "stop_method": "stopped",
-          "stop_ms": 33,
+          "stop_ms": 18,
           "supervisor_elevated": true,
           "tree_dead": true,
           "ttl_stop_clear_failed": false
@@ -701,11 +848,11 @@
         "orphan_gone_by_window": true,
         "orphan_in_ppid_tree": false,
         "orphan_parent_is_wmiprvse": false,
-        "orphan_pid": 6280,
-        "orphan_ppid": 8088,
+        "orphan_pid": 5880,
+        "orphan_ppid": 4992,
         "orphan_ppid_exe": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe",
         "ppid_enumeration_does_not_cover_wmi_com": true,
-        "root_pid": 5620
+        "root_pid": 2564
       },
       "status": "pass"
     },
@@ -735,13 +882,13 @@
     "8.5": {
       "measured": {
         "grandchild_in_job": true,
-        "grandchild_pid": 9064,
+        "grandchild_pid": 5296,
         "job_process_count": 3,
         "job_process_limit": 32,
         "reason": null,
         "result_error": null,
         "result_status": "done",
-        "stop_ms": 68
+        "stop_ms": 74
       },
       "status": "pass"
     },
@@ -769,8 +916,8 @@
         "heartbeat_returned": true,
         "missed_beats_reached": true,
         "new_commands_refused_while_deadman": true,
-        "new_worker_pid": 9008,
-        "old_worker_pid": 8940,
+        "new_worker_pid": 2156,
+        "old_worker_pid": 3824,
         "restart_recorded": true,
         "stopped_written": true,
         "worker_restarted": true
@@ -781,37 +928,37 @@
       "measured": {
         "abort": {
           "cancel_depth": {
-            "handler_calls_at_cancel": 5897,
+            "handler_calls_at_cancel": 5878,
             "last_action": "InstallFiles",
             "reached_register_product": true
           },
           "cooperative_ms": 0,
           "external_ui_prev_non_null": false,
-          "forced_ms": 424,
-          "handler_first_ms": 4,
+          "forced_ms": 413,
+          "handler_first_ms": 5,
           "handles_released": true,
           "installer_kind": "msi",
           "internal_ui_prev": 1,
           "leftovers_empty": true,
           "mutex_free": true,
-          "note": "msi cancel via IDCANCEL; handler_calls=7089; stop-unconfirmed means the queue must stay blocked until Global_MSI_Execute is free and the supervisor records a final result",
+          "note": "msi cancel via IDCANCEL; handler_calls=7034; stop-unconfirmed means the queue must stay blocked until Global_MSI_Execute is free and the supervisor records a final result",
           "orphan_kill_attempts": [],
           "orphans_enumerated": 0,
           "product_absent": true,
           "product_state": null,
           "remaining_pids": [
-            6208
+            2936
           ],
           "return_code": 1602,
           "service_idle": true,
           "status": "stopped",
-          "stop_ms": 432,
+          "stop_ms": 430,
           "stop_unconfirmed": false,
           "survivors": [],
           "tree_dead": true,
           "trigger": "ttl",
-          "ui_calls": 7089,
-          "verify_ms": 267
+          "ui_calls": 7034,
+          "verify_ms": 268
         },
         "during_transaction": {
           "mutex_free": true,
@@ -819,7 +966,7 @@
           "service_state": {
             "idle": false,
             "running": true,
-            "service_pid": 6208,
+            "service_pid": 2936,
             "state": "running",
             "state_code": 4
           },
@@ -841,7 +988,7 @@
         "service_state": {
           "idle": false,
           "running": true,
-          "service_pid": 6208,
+          "service_pid": 2936,
           "state": "running",
           "state_code": 4
         },
@@ -851,22 +998,22 @@
       "status": "pass"
     }
   },
-  "red_line": "met",
+  "red_line": "violated",
   "request_lifecycles": {
     "entries": {
       "busy-stop-a": {
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741352632,
+              "enqueued_ts_ms": 1797747837121,
               "program": "gate-wait",
-              "queue_wait_ms": 54,
+              "queue_wait_ms": 110,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741352686
+            "ts_ms": 1797747837231
           },
           {
             "detail": {
@@ -876,74 +1023,58 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741352686
+            "ts_ms": 1797747837231
           },
           {
             "detail": {
               "error": null,
-              "ms": 35,
+              "ms": 39,
               "reused_age_ms": null
             },
             "event": "capture_before",
-            "since_pickup_ms": 46,
-            "ts_ms": 1797741352733
+            "since_pickup_ms": 560,
+            "ts_ms": 1797747837791
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741352632,
+              "enqueued_ts_ms": 1797747837121,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 46,
-            "ts_ms": 1797741352733
+            "since_pickup_ms": 560,
+            "ts_ms": 1797747837792
           },
           {
             "detail": {
-              "error": null,
-              "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe"
+              "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+              "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe",
+              "user_action": "an unacknowledged escape incident blocks mutating work — inspect the named incident, confirm its cleanup, and acknowledge it before retrying"
             },
             "event": "permit",
-            "since_pickup_ms": 46,
-            "ts_ms": 1797741352733
+            "since_pickup_ms": 560,
+            "ts_ms": 1797747837792
           },
           {
             "detail": {
-              "error": null,
-              "pid": 9152
-            },
-            "event": "launch",
-            "since_pickup_ms": 48,
-            "ts_ms": 1797741352735
-          },
-          {
-            "detail": {
-              "pid": 9152
-            },
-            "event": "started",
-            "since_pickup_ms": 68,
-            "ts_ms": 1797741352754
-          },
-          {
-            "detail": {
-              "error": null,
+              "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
               "present": true,
-              "status": "stopped",
-              "stop_expected": true
+              "status": "failed",
+              "stop_expected": false
             },
             "event": "result_observed",
-            "since_pickup_ms": 250,
-            "ts_ms": 1797741352937
+            "since_pickup_ms": 573,
+            "ts_ms": 1797747837805
           },
           {
             "detail": {
               "error": null,
-              "ms": 37
+              "ms": 35
             },
             "event": "capture_after",
-            "since_pickup_ms": 288,
-            "ts_ms": 1797741352974
+            "since_pickup_ms": 609,
+            "ts_ms": 1797747837840
           },
           {
             "detail": {
@@ -952,121 +1083,30 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 290,
-            "ts_ms": 1797741352977
+            "since_pickup_ms": 611,
+            "ts_ms": 1797747837843
           }
         ],
         "id": "busy-stop-a",
         "kind": "gate-wait",
         "lifecycle_dropped_snapshots": 0,
         "lifecycle_write_failures": 0,
-        "never_started_reason": null,
-        "terminal": "started"
-      },
-      "busy-stop-b": {
-        "events": [
-          {
-            "detail": {
-              "enqueued_ts_ms": 1797741352839,
-              "program": "gate-wait",
-              "queue_wait_ms": 260,
-              "stop_filed_ts_ms": 1797741352845,
-              "stop_present": true
-            },
-            "event": "picked_up",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741353099
-          },
-          {
-            "detail": {
-              "cleared": null,
-              "stop_filed_ts_ms": 1797741352845,
-              "stop_present_after": true
-            },
-            "event": "stale_stop_decision",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741353099
-          },
-          {
-            "detail": {
-              "error": null,
-              "ms": 0,
-              "reused_age_ms": 333
-            },
-            "event": "capture_before",
-            "since_pickup_ms": 209,
-            "ts_ms": 1797741353308
-          },
-          {
-            "detail": {
-              "bypass": true,
-              "enqueued_ts_ms": 1797741352839,
-              "stop_filed_ts_ms": 1797741352845,
-              "stop_present": true
-            },
-            "event": "stop_bypass_decision",
-            "since_pickup_ms": 209,
-            "ts_ms": 1797741353308
-          },
-          {
-            "detail": {
-              "reason": "urgent-busy-queue"
-            },
-            "event": "stop_bypass",
-            "since_pickup_ms": 209,
-            "ts_ms": 1797741353308
-          },
-          {
-            "detail": {
-              "error": "stop_filed_before_launch",
-              "present": true,
-              "status": "stopped",
-              "stop_expected": true
-            },
-            "event": "result_observed",
-            "since_pickup_ms": 233,
-            "ts_ms": 1797741353332
-          },
-          {
-            "detail": {
-              "error": null,
-              "ms": 36
-            },
-            "event": "capture_after",
-            "since_pickup_ms": 270,
-            "ts_ms": 1797741353369
-          },
-          {
-            "detail": {
-              "error": null,
-              "incidents": [],
-              "recorded_incident_ids": []
-            },
-            "event": "persistence_scan",
-            "since_pickup_ms": 272,
-            "ts_ms": 1797741353371
-          }
-        ],
-        "id": "busy-stop-b",
-        "kind": "gate-wait",
-        "lifecycle_dropped_snapshots": 0,
-        "lifecycle_write_failures": 0,
-        "never_started_reason": "stop_filed_before_launch:urgent-busy-queue",
+        "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
         "terminal": "never-started"
       },
       "probe-1": {
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741258560,
+              "enqueued_ts_ms": 1797747731627,
               "program": "",
-              "queue_wait_ms": 97,
+              "queue_wait_ms": 17,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741258657
+            "ts_ms": 1797747731644
           },
           {
             "detail": {
@@ -1076,28 +1116,28 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741258657
+            "ts_ms": 1797747731645
           },
           {
             "detail": {
               "error": null,
-              "ms": 939,
+              "ms": 1296,
               "reused_age_ms": null
             },
             "event": "capture_before",
-            "since_pickup_ms": 948,
-            "ts_ms": 1797741259605
+            "since_pickup_ms": 1306,
+            "ts_ms": 1797747732951
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741258560,
+              "enqueued_ts_ms": 1797747731627,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 948,
-            "ts_ms": 1797741259605
+            "since_pickup_ms": 1306,
+            "ts_ms": 1797747732951
           },
           {
             "detail": {
@@ -1105,25 +1145,25 @@
               "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe"
             },
             "event": "permit",
-            "since_pickup_ms": 948,
-            "ts_ms": 1797741259605
+            "since_pickup_ms": 1306,
+            "ts_ms": 1797747732951
           },
           {
             "detail": {
               "error": null,
-              "pid": 8980
+              "pid": 5648
             },
             "event": "launch",
-            "since_pickup_ms": 950,
-            "ts_ms": 1797741259607
+            "since_pickup_ms": 1308,
+            "ts_ms": 1797747732953
           },
           {
             "detail": {
-              "pid": 8980
+              "pid": 5648
             },
             "event": "started",
-            "since_pickup_ms": 994,
-            "ts_ms": 1797741259652
+            "since_pickup_ms": 1330,
+            "ts_ms": 1797747732974
           },
           {
             "detail": {
@@ -1133,17 +1173,17 @@
               "stop_expected": true
             },
             "event": "result_observed",
-            "since_pickup_ms": 1075,
-            "ts_ms": 1797741259733
+            "since_pickup_ms": 1421,
+            "ts_ms": 1797747733066
           },
           {
             "detail": {
               "error": null,
-              "ms": 42
+              "ms": 38
             },
             "event": "capture_after",
-            "since_pickup_ms": 1118,
-            "ts_ms": 1797741259775
+            "since_pickup_ms": 1460,
+            "ts_ms": 1797747733105
           },
           {
             "detail": {
@@ -1152,8 +1192,8 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 1122,
-            "ts_ms": 1797741259779
+            "since_pickup_ms": 1462,
+            "ts_ms": 1797747733107
           }
         ],
         "id": "probe-1",
@@ -1167,15 +1207,15 @@
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741322016,
+              "enqueued_ts_ms": 1797747811456,
               "program": "cmd.exe",
-              "queue_wait_ms": 218,
+              "queue_wait_ms": 220,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741322234
+            "ts_ms": 1797747811676
           },
           {
             "detail": {
@@ -1184,29 +1224,29 @@
               "stop_present_after": false
             },
             "event": "stale_stop_decision",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741322234
+            "since_pickup_ms": 1,
+            "ts_ms": 1797747811677
           },
           {
             "detail": {
               "error": null,
-              "ms": 0,
-              "reused_age_ms": 282
+              "ms": 72,
+              "reused_age_ms": null
             },
             "event": "capture_before",
-            "since_pickup_ms": 48,
-            "ts_ms": 1797741322283
+            "since_pickup_ms": 84,
+            "ts_ms": 1797747811760
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741322016,
+              "enqueued_ts_ms": 1797747811456,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 49,
-            "ts_ms": 1797741322283
+            "since_pickup_ms": 84,
+            "ts_ms": 1797747811760
           },
           {
             "detail": {
@@ -1215,8 +1255,8 @@
               "user_action": "shell-mediated actions are refused: cmd/powershell as the supervised program hides the real command from preflight — submit the real program directly with its own arguments"
             },
             "event": "permit",
-            "since_pickup_ms": 49,
-            "ts_ms": 1797741322283
+            "since_pickup_ms": 84,
+            "ts_ms": 1797747811760
           },
           {
             "detail": {
@@ -1226,17 +1266,17 @@
               "stop_expected": false
             },
             "event": "result_observed",
-            "since_pickup_ms": 87,
-            "ts_ms": 1797741322321
+            "since_pickup_ms": 867,
+            "ts_ms": 1797747812543
           },
           {
             "detail": {
               "error": null,
-              "ms": 37
+              "ms": 62
             },
             "event": "capture_after",
-            "since_pickup_ms": 125,
-            "ts_ms": 1797741322359
+            "since_pickup_ms": 930,
+            "ts_ms": 1797747812606
           },
           {
             "detail": {
@@ -1245,8 +1285,8 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 128,
-            "ts_ms": 1797741322362
+            "since_pickup_ms": 933,
+            "ts_ms": 1797747812609
           }
         ],
         "id": "shell-refusal-1",
@@ -1260,15 +1300,15 @@
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741304725,
+              "enqueued_ts_ms": 1797747781406,
               "program": "ping.exe",
-              "queue_wait_ms": 154,
-              "stop_filed_ts_ms": 1797741304698,
+              "queue_wait_ms": 359,
+              "stop_filed_ts_ms": 1797747781330,
               "stop_present": true
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741304879
+            "ts_ms": 1797747781765
           },
           {
             "detail": {
@@ -1278,74 +1318,58 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741304880
+            "ts_ms": 1797747781766
           },
           {
             "detail": {
               "error": null,
               "ms": 0,
-              "reused_age_ms": 187
+              "reused_age_ms": 449
             },
             "event": "capture_before",
-            "since_pickup_ms": 13,
-            "ts_ms": 1797741304892
+            "since_pickup_ms": 32,
+            "ts_ms": 1797747781797
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741304725,
+              "enqueued_ts_ms": 1797747781406,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 13,
-            "ts_ms": 1797741304892
+            "since_pickup_ms": 32,
+            "ts_ms": 1797747781798
           },
           {
             "detail": {
-              "error": null,
-              "program": "ping.exe"
+              "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+              "program": "ping.exe",
+              "user_action": "an unacknowledged escape incident blocks mutating work — inspect the named incident, confirm its cleanup, and acknowledge it before retrying"
             },
             "event": "permit",
-            "since_pickup_ms": 13,
-            "ts_ms": 1797741304893
+            "since_pickup_ms": 32,
+            "ts_ms": 1797747781798
           },
           {
             "detail": {
-              "error": null,
-              "pid": 5264
-            },
-            "event": "launch",
-            "since_pickup_ms": 15,
-            "ts_ms": 1797741304894
-          },
-          {
-            "detail": {
-              "pid": 5264
-            },
-            "event": "started",
-            "since_pickup_ms": 41,
-            "ts_ms": 1797741304921
-          },
-          {
-            "detail": {
-              "error": null,
+              "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
               "present": true,
-              "status": "done",
+              "status": "failed",
               "stop_expected": false
             },
             "event": "result_observed",
-            "since_pickup_ms": 14206,
-            "ts_ms": 1797741319086
+            "since_pickup_ms": 103,
+            "ts_ms": 1797747781869
           },
           {
             "detail": {
               "error": null,
-              "ms": 43
+              "ms": 38
             },
             "event": "capture_after",
-            "since_pickup_ms": 14250,
-            "ts_ms": 1797741319130
+            "since_pickup_ms": 142,
+            "ts_ms": 1797747781907
           },
           {
             "detail": {
@@ -1354,30 +1378,30 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 14255,
-            "ts_ms": 1797741319135
+            "since_pickup_ms": 144,
+            "ts_ms": 1797747781910
           }
         ],
         "id": "stale-stop-install-1",
         "kind": "install",
         "lifecycle_dropped_snapshots": 0,
         "lifecycle_write_failures": 0,
-        "never_started_reason": null,
-        "terminal": "started"
+        "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+        "terminal": "never-started"
       },
       "transfer-kill-0": {
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741260873,
+              "enqueued_ts_ms": 1797747734236,
               "program": "",
-              "queue_wait_ms": 90,
+              "queue_wait_ms": 524,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741260963
+            "ts_ms": 1797747734760
           },
           {
             "detail": {
@@ -1387,28 +1411,28 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741260963
+            "ts_ms": 1797747734760
           },
           {
             "detail": {
               "error": null,
-              "ms": 0,
-              "reused_age_ms": 1199
+              "ms": 47,
+              "reused_age_ms": null
             },
             "event": "capture_before",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741260975
+            "since_pickup_ms": 1693,
+            "ts_ms": 1797747736453
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741260873,
+              "enqueued_ts_ms": 1797747734236,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741260975
+            "since_pickup_ms": 1693,
+            "ts_ms": 1797747736453
           },
           {
             "detail": {
@@ -1416,25 +1440,25 @@
               "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe"
             },
             "event": "permit",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741260976
+            "since_pickup_ms": 1693,
+            "ts_ms": 1797747736453
           },
           {
             "detail": {
               "error": null,
-              "pid": 2252
+              "pid": 4188
             },
             "event": "launch",
-            "since_pickup_ms": 14,
-            "ts_ms": 1797741260977
+            "since_pickup_ms": 1695,
+            "ts_ms": 1797747736455
           },
           {
             "detail": {
-              "pid": 2252
+              "pid": 4188
             },
             "event": "started",
-            "since_pickup_ms": 20,
-            "ts_ms": 1797741260984
+            "since_pickup_ms": 2790,
+            "ts_ms": 1797747737551
           },
           {
             "detail": {
@@ -1444,17 +1468,17 @@
               "stop_expected": true
             },
             "event": "result_observed",
-            "since_pickup_ms": 6431,
-            "ts_ms": 1797741267394
+            "since_pickup_ms": 5752,
+            "ts_ms": 1797747740512
           },
           {
             "detail": {
               "error": null,
-              "ms": 40
+              "ms": 35
             },
             "event": "capture_after",
-            "since_pickup_ms": 6471,
-            "ts_ms": 1797741267435
+            "since_pickup_ms": 5788,
+            "ts_ms": 1797747740548
           },
           {
             "detail": {
@@ -1463,8 +1487,8 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 6474,
-            "ts_ms": 1797741267438
+            "since_pickup_ms": 5791,
+            "ts_ms": 1797747740551
           }
         ],
         "id": "transfer-kill-0",
@@ -1478,15 +1502,15 @@
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741270555,
+              "enqueued_ts_ms": 1797747746872,
               "program": "",
-              "queue_wait_ms": 163,
+              "queue_wait_ms": 107,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741270718
+            "ts_ms": 1797747746979
           },
           {
             "detail": {
@@ -1496,28 +1520,28 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741270718
+            "ts_ms": 1797747746979
           },
           {
             "detail": {
               "error": null,
               "ms": 0,
-              "reused_age_ms": 168
+              "reused_age_ms": 151
             },
             "event": "capture_before",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741270730
+            "since_pickup_ms": 9,
+            "ts_ms": 1797747746989
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741270555,
+              "enqueued_ts_ms": 1797747746872,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741270730
+            "since_pickup_ms": 9,
+            "ts_ms": 1797747746989
           },
           {
             "detail": {
@@ -1525,25 +1549,25 @@
               "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe"
             },
             "event": "permit",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741270730
+            "since_pickup_ms": 10,
+            "ts_ms": 1797747746989
           },
           {
             "detail": {
               "error": null,
-              "pid": 8704
+              "pid": 2868
             },
             "event": "launch",
-            "since_pickup_ms": 14,
-            "ts_ms": 1797741270732
+            "since_pickup_ms": 11,
+            "ts_ms": 1797747746991
           },
           {
             "detail": {
-              "pid": 8704
+              "pid": 2868
             },
             "event": "started",
-            "since_pickup_ms": 28,
-            "ts_ms": 1797741270746
+            "since_pickup_ms": 25,
+            "ts_ms": 1797747747004
           },
           {
             "detail": {
@@ -1553,8 +1577,8 @@
               "stop_expected": false
             },
             "event": "result_observed",
-            "since_pickup_ms": 11485,
-            "ts_ms": 1797741282204
+            "since_pickup_ms": 11584,
+            "ts_ms": 1797747758564
           },
           {
             "detail": {
@@ -1562,8 +1586,8 @@
               "ms": 40
             },
             "event": "capture_after",
-            "since_pickup_ms": 11526,
-            "ts_ms": 1797741282244
+            "since_pickup_ms": 11624,
+            "ts_ms": 1797747758604
           },
           {
             "detail": {
@@ -1572,8 +1596,8 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 11528,
-            "ts_ms": 1797741282247
+            "since_pickup_ms": 11626,
+            "ts_ms": 1797747758606
           }
         ],
         "id": "transfer-ok-1",
@@ -1587,15 +1611,15 @@
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741269886,
+              "enqueued_ts_ms": 1797747745865,
               "program": "",
-              "queue_wait_ms": 51,
+              "queue_wait_ms": 106,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741269937
+            "ts_ms": 1797747745971
           },
           {
             "detail": {
@@ -1605,28 +1629,28 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741269937
+            "ts_ms": 1797747745971
           },
           {
             "detail": {
               "error": null,
-              "ms": 41,
+              "ms": 39,
               "reused_age_ms": null
             },
             "event": "capture_before",
-            "since_pickup_ms": 92,
-            "ts_ms": 1797741270029
+            "since_pickup_ms": 49,
+            "ts_ms": 1797747746021
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741269886,
+              "enqueued_ts_ms": 1797747745865,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 93,
-            "ts_ms": 1797741270030
+            "since_pickup_ms": 49,
+            "ts_ms": 1797747746021
           },
           {
             "detail": {
@@ -1634,25 +1658,25 @@
               "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe"
             },
             "event": "permit",
-            "since_pickup_ms": 93,
-            "ts_ms": 1797741270030
+            "since_pickup_ms": 49,
+            "ts_ms": 1797747746021
           },
           {
             "detail": {
               "error": null,
-              "pid": 5620
+              "pid": 2564
             },
             "event": "launch",
-            "since_pickup_ms": 94,
-            "ts_ms": 1797741270031
+            "since_pickup_ms": 51,
+            "ts_ms": 1797747746023
           },
           {
             "detail": {
-              "pid": 5620
+              "pid": 2564
             },
             "event": "started",
-            "since_pickup_ms": 103,
-            "ts_ms": 1797741270040
+            "since_pickup_ms": 121,
+            "ts_ms": 1797747746092
           },
           {
             "detail": {
@@ -1662,17 +1686,17 @@
               "stop_expected": true
             },
             "event": "result_observed",
-            "since_pickup_ms": 559,
-            "ts_ms": 1797741270496
+            "since_pickup_ms": 809,
+            "ts_ms": 1797747746781
           },
           {
             "detail": {
               "error": null,
-              "ms": 66
+              "ms": 56
             },
             "event": "capture_after",
-            "since_pickup_ms": 625,
-            "ts_ms": 1797741270562
+            "since_pickup_ms": 866,
+            "ts_ms": 1797747746837
           },
           {
             "detail": {
@@ -1681,8 +1705,8 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 628,
-            "ts_ms": 1797741270565
+            "since_pickup_ms": 869,
+            "ts_ms": 1797747746841
           }
         ],
         "id": "transfer-orphan",
@@ -1692,128 +1716,19 @@
         "never_started_reason": null,
         "terminal": "started"
       },
-      "ttl-clear-fail-update-1": {
-        "events": [
-          {
-            "detail": {
-              "enqueued_ts_ms": 1797741319588,
-              "program": "ping.exe",
-              "queue_wait_ms": 83,
-              "stop_filed_ts_ms": null,
-              "stop_present": true
-            },
-            "event": "picked_up",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741319671
-          },
-          {
-            "detail": {
-              "cleared": null,
-              "stop_filed_ts_ms": null,
-              "stop_present_after": true
-            },
-            "event": "stale_stop_decision",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741319672
-          },
-          {
-            "detail": {
-              "error": null,
-              "ms": 0,
-              "reused_age_ms": 548
-            },
-            "event": "capture_before",
-            "since_pickup_ms": 7,
-            "ts_ms": 1797741319679
-          },
-          {
-            "detail": {
-              "bypass": false,
-              "enqueued_ts_ms": 1797741319588,
-              "stop_filed_ts_ms": null,
-              "stop_present": true
-            },
-            "event": "stop_bypass_decision",
-            "since_pickup_ms": 7,
-            "ts_ms": 1797741319679
-          },
-          {
-            "detail": {
-              "error": null,
-              "program": "ping.exe"
-            },
-            "event": "permit",
-            "since_pickup_ms": 7,
-            "ts_ms": 1797741319679
-          },
-          {
-            "detail": {
-              "error": null,
-              "pid": 3664
-            },
-            "event": "launch",
-            "since_pickup_ms": 9,
-            "ts_ms": 1797741319680
-          },
-          {
-            "detail": {
-              "pid": 3664
-            },
-            "event": "started",
-            "since_pickup_ms": 31,
-            "ts_ms": 1797741319703
-          },
-          {
-            "detail": {
-              "error": null,
-              "present": true,
-              "status": "stopped",
-              "stop_expected": true
-            },
-            "event": "result_observed",
-            "since_pickup_ms": 2290,
-            "ts_ms": 1797741321962
-          },
-          {
-            "detail": {
-              "error": null,
-              "ms": 38
-            },
-            "event": "capture_after",
-            "since_pickup_ms": 2329,
-            "ts_ms": 1797741322000
-          },
-          {
-            "detail": {
-              "error": null,
-              "incidents": [],
-              "recorded_incident_ids": []
-            },
-            "event": "persistence_scan",
-            "since_pickup_ms": 2331,
-            "ts_ms": 1797741322003
-          }
-        ],
-        "id": "ttl-clear-fail-update-1",
-        "kind": "update",
-        "lifecycle_dropped_snapshots": 0,
-        "lifecycle_write_failures": 0,
-        "never_started_reason": null,
-        "terminal": "started"
-      },
       "ttl-exempt-update-1": {
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741285963,
+              "enqueued_ts_ms": 1797747762291,
               "program": "ping.exe",
-              "queue_wait_ms": 127,
+              "queue_wait_ms": 87,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741286091
+            "ts_ms": 1797747762378
           },
           {
             "detail": {
@@ -1823,28 +1738,28 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741286091
+            "ts_ms": 1797747762378
           },
           {
             "detail": {
               "error": null,
-              "ms": 38,
+              "ms": 39,
               "reused_age_ms": null
             },
             "event": "capture_before",
-            "since_pickup_ms": 72,
-            "ts_ms": 1797741286163
+            "since_pickup_ms": 251,
+            "ts_ms": 1797747762629
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741285963,
+              "enqueued_ts_ms": 1797747762291,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 72,
-            "ts_ms": 1797741286163
+            "since_pickup_ms": 251,
+            "ts_ms": 1797747762629
           },
           {
             "detail": {
@@ -1852,25 +1767,25 @@
               "program": "ping.exe"
             },
             "event": "permit",
-            "since_pickup_ms": 72,
-            "ts_ms": 1797741286163
+            "since_pickup_ms": 251,
+            "ts_ms": 1797747762629
           },
           {
             "detail": {
               "error": null,
-              "pid": 1520
+              "pid": 6288
             },
             "event": "launch",
-            "since_pickup_ms": 74,
-            "ts_ms": 1797741286165
+            "since_pickup_ms": 253,
+            "ts_ms": 1797747762631
           },
           {
             "detail": {
-              "pid": 1520
+              "pid": 6288
             },
             "event": "started",
-            "since_pickup_ms": 144,
-            "ts_ms": 1797741286235
+            "since_pickup_ms": 459,
+            "ts_ms": 1797747762837
           },
           {
             "detail": {
@@ -1880,17 +1795,17 @@
               "stop_expected": false
             },
             "event": "result_observed",
-            "since_pickup_ms": 14162,
-            "ts_ms": 1797741300253
+            "since_pickup_ms": 14326,
+            "ts_ms": 1797747776704
           },
           {
             "detail": {
               "error": null,
-              "ms": 39
+              "ms": 38
             },
             "event": "capture_after",
-            "since_pickup_ms": 14202,
-            "ts_ms": 1797741300293
+            "since_pickup_ms": 14364,
+            "ts_ms": 1797747776743
           },
           {
             "detail": {
@@ -1899,8 +1814,8 @@
               "recorded_incident_ids": []
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 14204,
-            "ts_ms": 1797741300295
+            "since_pickup_ms": 14367,
+            "ts_ms": 1797747776746
           }
         ],
         "id": "ttl-exempt-update-1",
@@ -1914,15 +1829,15 @@
         "events": [
           {
             "detail": {
-              "enqueued_ts_ms": 1797741300352,
+              "enqueued_ts_ms": 1797747776886,
               "program": "ping.exe",
-              "queue_wait_ms": 140,
+              "queue_wait_ms": 117,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "picked_up",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741300492
+            "ts_ms": 1797747777003
           },
           {
             "detail": {
@@ -1932,28 +1847,28 @@
             },
             "event": "stale_stop_decision",
             "since_pickup_ms": 0,
-            "ts_ms": 1797741300492
+            "ts_ms": 1797747777003
           },
           {
             "detail": {
               "error": null,
               "ms": 0,
-              "reused_age_ms": 210
+              "reused_age_ms": 273
             },
             "event": "capture_before",
-            "since_pickup_ms": 11,
-            "ts_ms": 1797741300504
+            "since_pickup_ms": 12,
+            "ts_ms": 1797747777016
           },
           {
             "detail": {
               "bypass": false,
-              "enqueued_ts_ms": 1797741300352,
+              "enqueued_ts_ms": 1797747776886,
               "stop_filed_ts_ms": null,
               "stop_present": false
             },
             "event": "stop_bypass_decision",
-            "since_pickup_ms": 11,
-            "ts_ms": 1797741300504
+            "since_pickup_ms": 12,
+            "ts_ms": 1797747777016
           },
           {
             "detail": {
@@ -1961,25 +1876,25 @@
               "program": "ping.exe"
             },
             "event": "permit",
-            "since_pickup_ms": 12,
-            "ts_ms": 1797741300504
+            "since_pickup_ms": 13,
+            "ts_ms": 1797747777017
           },
           {
             "detail": {
               "error": null,
-              "pid": 3532
+              "pid": 5080
             },
             "event": "launch",
-            "since_pickup_ms": 13,
-            "ts_ms": 1797741300506
+            "since_pickup_ms": 14,
+            "ts_ms": 1797747777018
           },
           {
             "detail": {
-              "pid": 3532
+              "pid": 5080
             },
             "event": "started",
-            "since_pickup_ms": 23,
-            "ts_ms": 1797741300515
+            "since_pickup_ms": 35,
+            "ts_ms": 1797747777039
           },
           {
             "detail": {
@@ -1989,131 +1904,83 @@
               "stop_expected": true
             },
             "event": "result_observed",
-            "since_pickup_ms": 4172,
-            "ts_ms": 1797741304665
+            "since_pickup_ms": 4302,
+            "ts_ms": 1797747781306
           },
           {
             "detail": {
               "error": null,
-              "ms": 39
+              "ms": 41
             },
             "event": "capture_after",
-            "since_pickup_ms": 4212,
-            "ts_ms": 1797741304705
+            "since_pickup_ms": 4344,
+            "ts_ms": 1797747781348
           },
           {
             "detail": {
               "error": null,
-              "incidents": [],
-              "recorded_incident_ids": []
+              "incidents": [
+                {
+                  "ack_checksum": "8109e271b200acba14ddd9481022a22b5803ce728efcb8d17e7a57e28ad28e1d",
+                  "acknowledged": false,
+                  "baseline_fingerprint": "t3:w=c186eba7eacd0b77;a=4c0484010be8d876;p=3cf4fab62d04cdd7;t=75587ccbec2aa66e;s=cfdef72d96edf411;o=255fbec673584bd8;e=CalendarTrigger:d742cc5d6684adb7,ClassId:4d4b866854d08569,ComHandler:60e2aef117a81bf7,DaysInterval:2acb75481f335edc,Interval:a605a04be2457d2e,ScheduleByDay:362ca639a08644af,StartBoundary:ebd86ba690018953;u=12;x=0",
+                  "blocks_mutating": true,
+                  "catalogue_entry": "scheduled-task",
+                  "cleanup_confirmed": false,
+                  "cleanup_hint": "inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\Printing\\PrintJobCleanupTask and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+                  "detail": "existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+                  "finding_fingerprint": "t3:w=4a4c175dd74dcc1f;a=4c0484010be8d876;p=3cf4fab62d04cdd7;t=75587ccbec2aa66e;s=8d917f7c352f9127;o=255fbec673584bd8;e=CalendarTrigger:d742cc5d6684adb7,ClassId:4d4b866854d08569,ComHandler:60e2aef117a81bf7,DaysInterval:2acb75481f335edc,Enabled:1dd43302d8291b51,Interval:a605a04be2457d2e,ScheduleByDay:362ca639a08644af,StartBoundary:ebd86ba690018953;u=12;x=0",
+                  "finding_name": "Microsoft\\Windows\\Printing\\PrintJobCleanupTask",
+                  "id": "esc-ttl-kills-install-1-0",
+                  "inconclusive_reasons": [
+                    "U_UNKNOWN"
+                  ],
+                  "state": "escape_debt",
+                  "ts": 1797747781,
+                  "visible_ar": {
+                    "device_safe": "الجهاز ماشي مؤكد آمن حتى تتنقى هاد الخدمة الهاربة.",
+                    "next_step": "الأوامر اللي كتبدّل الجهاز محبوسة حتى تأكد أنت بلي شفتي هاد الحالة وبلي التنقية سالات وتأكدات بإعادة الفحص. التنقية: inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\Printing\\PrintJobCleanupTask and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+                    "title": "خدمة هربات من الفرامل",
+                    "what_happened": "تكتشفات خدمة خارج السيطرة ديال الفرامل (scheduled-task): existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\Printing\\PrintJobCleanupTask"
+                  }
+                },
+                {
+                  "ack_checksum": "a01710ecc8e3145e5863323299ee843f4917bee38bc2210b666e089222d3796a",
+                  "acknowledged": false,
+                  "baseline_fingerprint": "t3:w=4aaa9777a8091b7e;a=8bb2a31054639016;p=7ed21b62f43f351e;t=778e96c5acbd4200;s=f0fc4488829802f1;o=3f63409a91d22e8b;e=Arguments:99cd23770be5003f,Command:b44c43b7bc33980d,Data:d175a905e8fc8107,Delay:ef5b101de3e541eb,Enabled:a19295754d9fc020,Enabled#2:a19295754d9fc020,Enabled#3:a19295754d9fc020,Exec:569c8a9e5695689f,ExecutionTimeLimit:76bff187c80ce0fa,Interval:2f59d579cfec44fa,Repetition:0f34f1ba1aa531f6,StartBoundary:d9eb8b2f7a9548ca,StopAtDurationEnd:71c239c31ad89dcc,TimeTrigger:038c5465af4135da;u=21;x=0",
+                  "blocks_mutating": true,
+                  "catalogue_entry": "scheduled-task",
+                  "cleanup_confirmed": false,
+                  "cleanup_hint": "inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\PushToInstall\\Registration and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+                  "detail": "existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\PushToInstall\\Registration",
+                  "finding_fingerprint": "t3:w=9cbc4ecee34916a3;a=8bb2a31054639016;p=7ed21b62f43f351e;t=a67fea47680d4c2f;s=f0fc4488829802f1;o=3f63409a91d22e8b;e=Arguments:99cd23770be5003f,Command:b44c43b7bc33980d,Data:d175a905e8fc8107,Delay:ef5b101de3e541eb,Enabled:a19295754d9fc020,Enabled#2:a19295754d9fc020,Enabled#3:a19295754d9fc020,Exec:569c8a9e5695689f,ExecutionTimeLimit:76bff187c80ce0fa,Interval:2f59d579cfec44fa,Repetition:0f34f1ba1aa531f6,StartBoundary:785de37de0970433,StopAtDurationEnd:71c239c31ad89dcc,TimeTrigger:50802d069ed7463c;u=21;x=0",
+                  "finding_name": "Microsoft\\Windows\\PushToInstall\\Registration",
+                  "id": "esc-ttl-kills-install-1-1",
+                  "inconclusive_reasons": [
+                    "U_UNKNOWN",
+                    "DUP_UNSTABLE"
+                  ],
+                  "state": "escape_debt",
+                  "ts": 1797747781,
+                  "visible_ar": {
+                    "device_safe": "الجهاز ماشي مؤكد آمن حتى تتنقى هاد الخدمة الهاربة.",
+                    "next_step": "الأوامر اللي كتبدّل الجهاز محبوسة حتى تأكد أنت بلي شفتي هاد الحالة وبلي التنقية سالات وتأكدات بإعادة الفحص. التنقية: inspect what changed in pre-existing scheduled-task entry Microsoft\\Windows\\PushToInstall\\Registration and confirm cleanup by re-scan; do not delete a pre-existing/system entry",
+                    "title": "خدمة هربات من الفرامل",
+                    "what_happened": "تكتشفات خدمة خارج السيطرة ديال الفرامل (scheduled-task): existing persistence entry modified during command ttl-kills-install-1: Microsoft\\Windows\\PushToInstall\\Registration"
+                  }
+                }
+              ],
+              "recorded_incident_ids": [
+                "esc-ttl-kills-install-1-0",
+                "esc-ttl-kills-install-1-1"
+              ]
             },
             "event": "persistence_scan",
-            "since_pickup_ms": 4215,
-            "ts_ms": 1797741304707
+            "since_pickup_ms": 4526,
+            "ts_ms": 1797747781530
           }
         ],
         "id": "ttl-kills-install-1",
-        "kind": "install",
-        "lifecycle_dropped_snapshots": 0,
-        "lifecycle_write_failures": 0,
-        "never_started_reason": null,
-        "terminal": "started"
-      },
-      "vlc-install-b": {
-        "events": [
-          {
-            "detail": {
-              "enqueued_ts_ms": 1797741337446,
-              "program": "msiexec.exe",
-              "queue_wait_ms": 18,
-              "stop_filed_ts_ms": null,
-              "stop_present": false
-            },
-            "event": "picked_up",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741337465
-          },
-          {
-            "detail": {
-              "cleared": null,
-              "stop_filed_ts_ms": null,
-              "stop_present_after": false
-            },
-            "event": "stale_stop_decision",
-            "since_pickup_ms": 0,
-            "ts_ms": 1797741337465
-          },
-          {
-            "detail": {
-              "error": null,
-              "ms": 35,
-              "reused_age_ms": null
-            },
-            "event": "capture_before",
-            "since_pickup_ms": 47,
-            "ts_ms": 1797741337512
-          },
-          {
-            "detail": {
-              "bypass": false,
-              "enqueued_ts_ms": 1797741337446,
-              "stop_filed_ts_ms": null,
-              "stop_present": false
-            },
-            "event": "stop_bypass_decision",
-            "since_pickup_ms": 47,
-            "ts_ms": 1797741337512
-          },
-          {
-            "detail": {
-              "error": null,
-              "path": "msi",
-              "program": "msiexec.exe"
-            },
-            "event": "permit",
-            "since_pickup_ms": 47,
-            "ts_ms": 1797741337512
-          },
-          {
-            "detail": {
-              "path": "msi"
-            },
-            "event": "started",
-            "since_pickup_ms": 47,
-            "ts_ms": 1797741337512
-          },
-          {
-            "detail": {
-              "error": null,
-              "present": true,
-              "status": "stopped",
-              "stop_expected": false
-            },
-            "event": "result_observed",
-            "since_pickup_ms": 3394,
-            "ts_ms": 1797741340859
-          },
-          {
-            "detail": {
-              "error": null,
-              "ms": 42
-            },
-            "event": "capture_after",
-            "since_pickup_ms": 3437,
-            "ts_ms": 1797741340902
-          },
-          {
-            "detail": {
-              "error": null,
-              "incidents": [],
-              "recorded_incident_ids": []
-            },
-            "event": "persistence_scan",
-            "since_pickup_ms": 3440,
-            "ts_ms": 1797741340905
-          }
-        ],
-        "id": "vlc-install-b",
         "kind": "install",
         "lifecycle_dropped_snapshots": 0,
         "lifecycle_write_failures": 0,
@@ -2123,239 +1990,165 @@
     },
     "never_started": [
       {
-        "id": "busy-stop-b",
-        "reason": "stop_filed_before_launch:urgent-busy-queue"
+        "id": "busy-stop-a",
+        "reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0"
       },
       {
         "id": "shell-refusal-1",
         "reason": "permit_refused:delegation_escape_refused:shell-interpreter"
+      },
+      {
+        "id": "stale-stop-install-1",
+        "reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0"
       }
     ],
     "note": "per-request lifecycle flushed by the supervisor at every transition (council 176 cond 1, cycle 376); never_started names each request that never reached started with its own reason chain"
   },
   "runner_note": "does not prove device performance",
   "stop_latency_busy_queue": {
-    "a_started": true,
-    "a_status": "stopped",
-    "applied": true,
-    "applied_latency_ms": 122,
-    "b_error": "stop_filed_before_launch",
-    "b_started": false,
-    "b_status": "stopped",
-    "b_stop_latency_ms": 10,
-    "budget_applied_latency_ms": 2000,
-    "filed_ts_ms": 1797741352845,
-    "fixture": "gate-file blocker (council 176 cond 2 / M14)",
-    "lifecycle_a": {
-      "events": [
-        {
-          "detail": {
-            "enqueued_ts_ms": 1797741352632,
-            "program": "gate-wait",
-            "queue_wait_ms": 54,
-            "stop_filed_ts_ms": null,
-            "stop_present": false
-          },
-          "event": "picked_up",
-          "since_pickup_ms": 0,
-          "ts_ms": 1797741352686
-        },
-        {
-          "detail": {
-            "cleared": null,
-            "stop_filed_ts_ms": null,
-            "stop_present_after": false
-          },
-          "event": "stale_stop_decision",
-          "since_pickup_ms": 0,
-          "ts_ms": 1797741352686
-        },
-        {
-          "detail": {
-            "error": null,
-            "ms": 35,
-            "reused_age_ms": null
-          },
-          "event": "capture_before",
-          "since_pickup_ms": 46,
-          "ts_ms": 1797741352733
-        },
-        {
-          "detail": {
-            "bypass": false,
-            "enqueued_ts_ms": 1797741352632,
-            "stop_filed_ts_ms": null,
-            "stop_present": false
-          },
-          "event": "stop_bypass_decision",
-          "since_pickup_ms": 46,
-          "ts_ms": 1797741352733
-        },
-        {
-          "detail": {
-            "error": null,
-            "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe"
-          },
-          "event": "permit",
-          "since_pickup_ms": 46,
-          "ts_ms": 1797741352733
-        },
-        {
-          "detail": {
-            "error": null,
-            "pid": 9152
-          },
-          "event": "launch",
-          "since_pickup_ms": 48,
-          "ts_ms": 1797741352735
-        },
-        {
-          "detail": {
-            "pid": 9152
-          },
-          "event": "started",
-          "since_pickup_ms": 68,
-          "ts_ms": 1797741352754
-        },
-        {
-          "detail": {
-            "error": null,
-            "present": true,
-            "status": "stopped",
-            "stop_expected": true
-          },
-          "event": "result_observed",
-          "since_pickup_ms": 250,
-          "ts_ms": 1797741352937
-        },
-        {
-          "detail": {
-            "error": null,
-            "ms": 37
-          },
-          "event": "capture_after",
-          "since_pickup_ms": 288,
-          "ts_ms": 1797741352974
-        },
-        {
-          "detail": {
-            "error": null,
-            "incidents": [],
-            "recorded_incident_ids": []
-          },
-          "event": "persistence_scan",
-          "since_pickup_ms": 290,
-          "ts_ms": 1797741352977
-        }
-      ],
+    "autopsy": {
+      "capture_sidecar_present": true,
+      "current_command": null,
       "id": "busy-stop-a",
-      "kind": "gate-wait",
-      "lifecycle_dropped_snapshots": 0,
-      "lifecycle_write_failures": 0,
-      "never_started_reason": null,
-      "terminal": "started"
+      "lifecycle": {
+        "events": [
+          {
+            "detail": {
+              "enqueued_ts_ms": 1797747837121,
+              "program": "gate-wait",
+              "queue_wait_ms": 110,
+              "stop_filed_ts_ms": null,
+              "stop_present": false
+            },
+            "event": "picked_up",
+            "since_pickup_ms": 0,
+            "ts_ms": 1797747837231
+          },
+          {
+            "detail": {
+              "cleared": null,
+              "stop_filed_ts_ms": null,
+              "stop_present_after": false
+            },
+            "event": "stale_stop_decision",
+            "since_pickup_ms": 0,
+            "ts_ms": 1797747837231
+          },
+          {
+            "detail": {
+              "error": null,
+              "ms": 39,
+              "reused_age_ms": null
+            },
+            "event": "capture_before",
+            "since_pickup_ms": 560,
+            "ts_ms": 1797747837791
+          },
+          {
+            "detail": {
+              "bypass": false,
+              "enqueued_ts_ms": 1797747837121,
+              "stop_filed_ts_ms": null,
+              "stop_present": false
+            },
+            "event": "stop_bypass_decision",
+            "since_pickup_ms": 560,
+            "ts_ms": 1797747837792
+          },
+          {
+            "detail": {
+              "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+              "program": "D:\\a\\bimo-pc-agent\\bimo-pc-agent\\target\\x86_64-pc-windows-msvc\\release\\bimo-hand-supervisor.exe",
+              "user_action": "an unacknowledged escape incident blocks mutating work — inspect the named incident, confirm its cleanup, and acknowledge it before retrying"
+            },
+            "event": "permit",
+            "since_pickup_ms": 560,
+            "ts_ms": 1797747837792
+          },
+          {
+            "detail": {
+              "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+              "present": true,
+              "status": "failed",
+              "stop_expected": false
+            },
+            "event": "result_observed",
+            "since_pickup_ms": 573,
+            "ts_ms": 1797747837805
+          },
+          {
+            "detail": {
+              "error": null,
+              "ms": 35
+            },
+            "event": "capture_after",
+            "since_pickup_ms": 609,
+            "ts_ms": 1797747837840
+          },
+          {
+            "detail": {
+              "error": null,
+              "incidents": [],
+              "recorded_incident_ids": []
+            },
+            "event": "persistence_scan",
+            "since_pickup_ms": 611,
+            "ts_ms": 1797747837843
+          }
+        ],
+        "id": "busy-stop-a",
+        "kind": "gate-wait",
+        "lifecycle_dropped_snapshots": 0,
+        "lifecycle_write_failures": 0,
+        "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+        "terminal": "never-started"
+      },
+      "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+      "pending_request_ids": [],
+      "result": {
+        "capture_after_ms": 35,
+        "capture_before_ms": 39,
+        "capture_over_budget": false,
+        "error": "escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+        "never_started_reason": "permit_refused:escape_debt_unacknowledged:esc-ttl-kills-install-1-0",
+        "stale_stop_cleared": null,
+        "status": "failed",
+        "supervisor_elevated": true,
+        "user_action": "an unacknowledged escape incident blocks mutating work — inspect the named incident, confirm its cleanup, and acknowledge it before retrying"
+      },
+      "started_present": false,
+      "stop_present": false,
+      "stopped_info": null
     },
-    "lifecycle_b": {
-      "events": [
-        {
-          "detail": {
-            "enqueued_ts_ms": 1797741352839,
-            "program": "gate-wait",
-            "queue_wait_ms": 260,
-            "stop_filed_ts_ms": 1797741352845,
-            "stop_present": true
-          },
-          "event": "picked_up",
-          "since_pickup_ms": 0,
-          "ts_ms": 1797741353099
-        },
-        {
-          "detail": {
-            "cleared": null,
-            "stop_filed_ts_ms": 1797741352845,
-            "stop_present_after": true
-          },
-          "event": "stale_stop_decision",
-          "since_pickup_ms": 0,
-          "ts_ms": 1797741353099
-        },
-        {
-          "detail": {
-            "error": null,
-            "ms": 0,
-            "reused_age_ms": 333
-          },
-          "event": "capture_before",
-          "since_pickup_ms": 209,
-          "ts_ms": 1797741353308
-        },
-        {
-          "detail": {
-            "bypass": true,
-            "enqueued_ts_ms": 1797741352839,
-            "stop_filed_ts_ms": 1797741352845,
-            "stop_present": true
-          },
-          "event": "stop_bypass_decision",
-          "since_pickup_ms": 209,
-          "ts_ms": 1797741353308
-        },
-        {
-          "detail": {
-            "reason": "urgent-busy-queue"
-          },
-          "event": "stop_bypass",
-          "since_pickup_ms": 209,
-          "ts_ms": 1797741353308
-        },
-        {
-          "detail": {
-            "error": "stop_filed_before_launch",
-            "present": true,
-            "status": "stopped",
-            "stop_expected": true
-          },
-          "event": "result_observed",
-          "since_pickup_ms": 233,
-          "ts_ms": 1797741353332
-        }
-      ],
-      "id": "busy-stop-b",
-      "kind": "gate-wait",
-      "lifecycle_dropped_snapshots": 0,
-      "lifecycle_write_failures": 0,
-      "never_started_reason": "stop_filed_before_launch:urgent-busy-queue",
-      "terminal": null
-    },
-    "recorded_stop_latency_ms": 10,
-    "status": "pass"
+    "reason": "request A never started",
+    "status": "fail"
   },
-  "verdict": "pass",
+  "verdict": "fail",
   "env_fingerprint": {
-    "os_version": "Microsoft Windows NT 10.0.26100.0",
-    "runner_image": "20261213.340.1",
-    "msiexec_before": [],
-    "msiserver_before": {
+    "flake_rule": "216-v1",
+    "msiserver_after": {
       "start_type": "Manual",
-      "status": "Stopped",
+      "status": "Running",
       "error": null
     },
-    "msiserver_precondition": "msiserver-stopped",
-    "msiserver_postcondition": "msiexec-present",
-    "flake_rule": "216-v1",
+    "msiexec_before": [],
     "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-    "msiserver_after": {
-      "status": "Running",
-      "error": null,
-      "start_type": "Manual"
+    "msiserver_postcondition": "msiexec-present",
+    "msiserver_before": {
+      "status": "Stopped",
+      "start_type": "Manual",
+      "error": null
     },
+    "runner_image": "20261213.340.1",
     "msiexec_after": [
       {
-        "Id": 6208,
-        "StartTime": "2026-12-20T04:35:24.5451123+00:00"
+        "Id": 2936,
+        "StartTime": "2026-12-20T06:23:38.9982223+00:00"
       }
     ],
+    "os_version": "Microsoft Windows NT 10.0.26100.0",
+    "runner_name": "GitHub Actions 1000002457",
     "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
-    "runner_name": "GitHub Actions 1000002443"
+    "msiserver_precondition": "msiserver-stopped"
   }
 }
