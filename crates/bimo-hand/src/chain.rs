@@ -1538,6 +1538,36 @@ pub fn replay_chain_checked(
                 last_ts = ts;
             }
         }
+        // A63 (cycle 542): verdict_ts shape and order on
+        // every verdict line. The writer always stamps a
+        // numeric verdict_ts; A49 binds only the governing
+        // verdict and skips precedence refusals, so a
+        // missing/non-numeric verdict_ts under
+        // hand_stopped, or verdict_ts running backwards
+        // across verdict lines (superseded after
+        // governing, later cycle before first), is
+        // spliced history the chain never produced.
+        let mut last_vts: Option<u64> = None;
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                != Some("chain.guardian_verdict")
+            {
+                continue;
+            }
+            let vts = e.get("verdict_ts").and_then(|x| x.as_u64());
+            let vts_ok = match (last_vts, vts) {
+                (None, Some(_)) => true,
+                (Some(prev), Some(now)) => now >= prev,
+                _ => false,
+            };
+            if !vts_ok {
+                return Err(
+                    "supervisor_journal_inconsistent_verdict_ts"
+                        .to_string(),
+                );
+            }
+            last_vts = vts;
+        }
     }
     Ok(events)
 }

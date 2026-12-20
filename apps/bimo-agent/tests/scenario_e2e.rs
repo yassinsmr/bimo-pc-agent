@@ -3021,5 +3021,40 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A63 (cycle 542): verdict_ts shape and order on
+        // every verdict line. The writer always stamps a
+        // numeric verdict_ts (A29 shape); A49 binds only
+        // the governing verdict and skips precedence
+        // refusals, so a missing verdict_ts under
+        // hand_stopped, or a superseded verdict_ts running
+        // backwards into its governing verdict, replayed
+        // as complete history the chain never produced.
+        {
+            use std::io::Write;
+            let mut f63 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            // Missing verdict_ts under a precedence refusal.
+            let tid = "trace-verdict-ts-missing-precedence";
+            writeln!(f63, "{{\"ts\":78000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f63, "{{\"ts\":78000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"hand_stopped\",\"named_neighbour\":\"hand\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f63, "{{\"ts\":78000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":150,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"hand_stopped\",\"title\":\"اليد متوقفة\",\"cause\":\"اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+            // Superseded verdict_ts after governing verdict_ts.
+            let tid = "trace-verdict-ts-backwards";
+            writeln!(f63, "{{\"ts\":78001,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":78001,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f63, "{{\"ts\":78002,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":77990,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f63, "{{\"ts\":78002,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f63, "{{\"ts\":78002,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":151,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+        }
+        for forged63 in ["trace-verdict-ts-missing-precedence",
+                         "trace-verdict-ts-backwards"] {
+            let err63 = replay_chain_checked(&d34, forged63).err().unwrap();
+            assert!(err63.starts_with("supervisor_journal_inconsistent_verdict_ts"),
+                "missing/backwards verdict_ts replayed as complete: {forged63} {err63}");
+            assert_eq!(replay_chain(&d34, forged63)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }
