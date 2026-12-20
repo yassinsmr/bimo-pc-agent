@@ -16,8 +16,12 @@ if (Test-Path $out) { $prev = Get-Content $out -Raw }
 $power = (powercfg /getactivescheme) -join " "
 $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue |
   Select-Object -First 1 EstimatedChargeRemaining, BatteryStatus
-$display = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-  Select-Object -First 1 Name, CurrentRefreshRate, CurrentHorizontalResolution, CurrentVerticalResolution
+# Record EVERY controller: on a dual-GPU laptop (iGPU + RTX) the
+# first Win32_VideoController is arbitrary and may report a null or
+# wrong refresh rate, which would poison the 300Hz/60Hz recipe's
+# before-state. The array keeps the panel-driving controller visible.
+$display = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+  Select-Object Name, CurrentRefreshRate, CurrentHorizontalResolution, CurrentVerticalResolution)
 $defender = $null
 try {
   $mp = Get-MpComputerStatus -ErrorAction Stop

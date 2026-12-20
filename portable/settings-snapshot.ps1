@@ -15,8 +15,12 @@ $guid = $null
 if ($powerRaw -match "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})") {
   $guid = $Matches[1].ToLower()
 }
-$display = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-  Select-Object -First 1 Name, CurrentRefreshRate, CurrentHorizontalResolution, CurrentVerticalResolution
+# Record EVERY controller: on a dual-GPU laptop (iGPU + RTX) the
+# first Win32_VideoController is arbitrary and may report a null or
+# wrong refresh rate, which would poison the 300Hz/60Hz recipe's
+# before-state. The array keeps the panel-driving controller visible.
+$display = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+  Select-Object Name, CurrentRefreshRate, CurrentHorizontalResolution, CurrentVerticalResolution)
 $defender = $null
 try {
   $mp = Get-MpComputerStatus -ErrorAction Stop
