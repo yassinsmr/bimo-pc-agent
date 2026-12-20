@@ -1241,6 +1241,50 @@ pub fn replay_chain_checked(
                 _ => {}
             }
         }
+        // A52 (cycle 531): verdict identity presence. The
+        // guardian records size+sha256 only when it read
+        // the whole file inside the bound (clear/block);
+        // every unknown verdict carries both-null (A29).
+        // A clear/block verdict with both-null identity
+        // covers no identifiable bytes, and an unknown
+        // verdict carrying an identity claims bytes the
+        // guardian never read — neither is complete
+        // history. (A40 binds the first decision to the
+        // governing verdict identity; A47 checks its
+        // shape; presence by verdict class is this bind.)
+        for e in &events {
+            if e.get("event").and_then(|x| x.as_str())
+                != Some("chain.guardian_verdict")
+            {
+                continue;
+            }
+            let present = matches!(
+                e.get("target_size"),
+                Some(v) if !v.is_null()
+            ) && matches!(
+                e.get("target_sha256"),
+                Some(v) if !v.is_null()
+            );
+            let absent = matches!(
+                e.get("target_size"),
+                Some(v) if v.is_null()
+            ) && matches!(
+                e.get("target_sha256"),
+                Some(v) if v.is_null()
+            );
+            let ok = match e.get("verdict").and_then(|x| x.as_str()) {
+                Some("clear") => present,
+                Some(v) if v.starts_with("block:") => present,
+                Some(v) if v.starts_with("unknown:") => absent,
+                _ => false,
+            };
+            if !ok {
+                return Err(
+                    "supervisor_journal_inconsistent_verdict_identity"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }

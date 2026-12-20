@@ -1735,7 +1735,7 @@ mod scenario {
         // mid-chain would leave it.
         fs::write(
             d34.join("hand.log.jsonl"),
-            "{\"ts\":1,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":1,\"trace_id\":\"trace-interrupted\",\"verdict\":\"clear\"}\n",
+            "{\"ts\":1,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":1,\"trace_id\":\"trace-interrupted\",\"verdict\":\"clear\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}\n",
         ).unwrap();
         let incomplete34 = replay_chain_checked(&d34, "trace-interrupted")
             .err().unwrap();
@@ -2337,8 +2337,15 @@ mod scenario {
                  "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.",
                  "إعادة المحاولة"),
             ] {
-                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":16,\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
-                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"named_neighbour\":\"{named}\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                // Writer shape (A52): unknown verdicts carry
+                // both-null identity, clear/block carry it.
+                let (sz48, sha48) = if verdict.starts_with("unknown:") {
+                    ("null", "null")
+                } else {
+                    ("5", "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"")
+                };
+                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.guardian_verdict\",\"verdict_ts\":16,\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"target_name\":\"clean.txt\",\"target_size\":{sz48},\"target_sha256\":{sha48}}}").unwrap();
+                writeln!(f48, "{{\"ts\":16,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"named_neighbour\":\"{named}\",\"target_name\":\"clean.txt\",\"target_size\":{sz48},\"target_sha256\":{sha48}}}").unwrap();
                 writeln!(f48, "{{\"ts\":16,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":97,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"{reason}\",\"title\":\"{title}\",\"cause\":\"{cause}\",\"fix_button\":\"{fix}\"}}").unwrap();
             }
         }
@@ -2540,6 +2547,67 @@ mod scenario {
                 "chain.journal_unavailable");
         }
         assert_eq!(replay_chain_checked(&d34, "trace-accept-fields-agree").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
+        // A52 (cycle 531): verdict identity presence. The
+        // guardian records size+sha256 only when it read
+        // the whole file inside the bound (clear/block);
+        // every unknown verdict carries both-null. A clear
+        // accept or block refusal with both-null identity
+        // covers no identifiable bytes, and an unknown
+        // refusal carrying an identity claims bytes the
+        // guardian never read — neither is complete
+        // history.
+        {
+            use std::io::Write;
+            let mut f52 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, size, sha, decision, reason,
+                 named, state, title, cause, fix) in [
+                ("trace-accept-null-identity", "clear",
+                 "null", "null",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "null", "done",
+                 "الفحص سليم",
+                 "الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.",
+                 "فهمت"),
+                ("trace-block-null-identity", "block:eicar",
+                 "null", "null", "refused", "blocked_eicar",
+                 "\"guardian\"", "alert", "توقف التنفيذ",
+                 "الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.",
+                 "عرض التفاصيل"),
+                ("trace-unknown-forged-identity",
+                 "unknown:file_not_found", "5",
+                 "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"",
+                 "refused", "file_not_found", "\"guardian\"",
+                 "alert", "الملف غير موجود",
+                 "الحارس لم يجد الملف المطلوب، فلا تنفيذ على شيء غير موجود.",
+                 "اختيار ملف آخر"),
+                ("trace-unknown-null-identity",
+                 "unknown:file_not_found", "null", "null",
+                 "refused", "file_not_found", "\"guardian\"",
+                 "alert", "الملف غير موجود",
+                 "الحارس لم يجد الملف المطلوب، فلا تنفيذ على شيء غير موجود.",
+                 "اختيار ملف آخر"),
+            ] {
+                writeln!(f52, "{{\"ts\":40000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"verdict_ts\":40000,\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f52, "{{\"ts\":40000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\",\"named_neighbour\":{named},\"target_name\":\"clean.txt\",\"target_size\":{size},\"target_sha256\":{sha}}}").unwrap();
+                writeln!(f52, "{{\"ts\":40000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":101,\"island_state\":\"{state}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\",\"title\":\"{title}\",\"cause\":\"{cause}\",\"fix_button\":\"{fix}\"}}").unwrap();
+            }
+        }
+        for contra52 in ["trace-accept-null-identity",
+                         "trace-block-null-identity",
+                         "trace-unknown-forged-identity"] {
+            let err52 = replay_chain_checked(&d34, contra52).err().unwrap();
+            assert!(err52.starts_with(
+                "supervisor_journal_inconsistent_verdict_identity"),
+                "verdict identity presence mismatch replayed as complete: {err52}");
+            assert_eq!(replay_chain(&d34, contra52)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-unknown-null-identity").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
