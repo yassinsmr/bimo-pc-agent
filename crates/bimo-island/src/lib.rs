@@ -16,6 +16,7 @@
 //! On non-Windows hosts this crate compiles to a stub so the core
 //! can be built, tested and measured on BIMO's Linux machine.
 
+use bimo_core::mailbox::MailboxState;
 use bimo_core::{Event, EyeSummary, IslandState, NeighbourSurface};
 
 /// Liquid Glass recipe, from Apple's HIG principles + the Windows
@@ -107,6 +108,59 @@ pub fn present_surface(surface: &NeighbourSurface) -> IslandGeometry {
     #[cfg(windows)]
     windows_impl::present(surface.state);
     IslandGeometry::for_state(surface.state)
+}
+
+/// Monday-entry step 2 (cycle 545): honest island surface derived
+/// ONLY from the in-PC mailbox ledger state. No fabricated content:
+/// Idle rests, an unreviewed proposal shows Working (the other
+/// agent owes a review), a reviewed proposal pops Alert because
+/// only Yassin's decision is missing. The surface carries no
+/// authority and executes nothing; execution stays disabled and
+/// the label says so on the surface itself. Glass unproven
+/// (Council 128); this proves mailbox-state consumption only.
+pub const MAILBOX_ISLAND_SCOPE: &str =
+    "mailbox-state-consumption-only; execution disabled; glass unproven council128";
+
+pub fn mailbox_surface(state: MailboxState, seq: u64) -> NeighbourSurface {
+    let (island, title, cause, fix) = match state {
+        MailboxState::Idle => (
+            IslandState::Resting,
+            "صندوق البريد خاوي",
+            "حتى اقتراح ما كيتسنى، والتنفيذ معطّل",
+            "شوف السجل",
+        ),
+        MailboxState::AwaitingReview { .. } => (
+            IslandState::Working,
+            "اقتراح كيتسنى المراجعة",
+            "الوكيل الآخر خاصو يراجع قبل قرارك، والتنفيذ معطّل",
+            "شوف الاقتراح",
+        ),
+        MailboxState::AwaitingYassin { .. } => (
+            IslandState::Alert,
+            "اقتراح واجد لقرارك",
+            "المراجعة سالات وبقى غير قرارك، والتنفيذ معطّل",
+            "قرر في الاقتراح",
+        ),
+    };
+    let proposal_seq = match state {
+        MailboxState::Idle => 0,
+        MailboxState::AwaitingReview { proposal_seq }
+        | MailboxState::AwaitingYassin { proposal_seq } => proposal_seq,
+    };
+    NeighbourSurface {
+        trace_id: format!("mailbox:{proposal_seq}"),
+        part: "mailbox".to_string(),
+        seq,
+        state: island,
+        title: title.to_string(),
+        cause: cause.to_string(),
+        fix_button: fix.to_string(),
+    }
+}
+
+/// Present the mailbox-derived surface; returns its geometry.
+pub fn present_mailbox(state: MailboxState, seq: u64) -> IslandGeometry {
+    present_surface(&mailbox_surface(state, seq))
 }
 
 /// Stub scope (council 290 condition 3): summary->island proves
@@ -1512,5 +1566,33 @@ mod reason_dictionary_storm_tests {
         for _ in 0..30 { g.decide_at(&surf(5), 1000); }
         assert_eq!(g.replay_storm_health(1000).total_suppressed, g.suppressed_total());
         assert_eq!(g.suppressed_total(), 30);
+    }
+}
+
+#[cfg(test)]
+mod mailbox_island_tests {
+    use super::*;
+
+    #[test]
+    fn mailbox_states_map_to_honest_island_states() {
+        let idle = mailbox_surface(MailboxState::Idle, 1);
+        assert_eq!(idle.state, IslandState::Resting);
+        assert_eq!(idle.trace_id, "mailbox:0");
+        let review = mailbox_surface(MailboxState::AwaitingReview { proposal_seq: 7 }, 2);
+        assert_eq!(review.state, IslandState::Working);
+        assert_eq!(review.trace_id, "mailbox:7");
+        let decide = mailbox_surface(MailboxState::AwaitingYassin { proposal_seq: 7 }, 3);
+        assert_eq!(decide.state, IslandState::Alert);
+        // Execution-disabled is stated on every surface, and the
+        // fix button names its action (never a vague OK).
+        for surf in [&idle, &review, &decide] {
+            assert!(surf.cause.contains("التنفيذ معطّل"), "{}", surf.cause);
+            assert!(!surf.fix_button.is_empty() && surf.fix_button != "موافق");
+            assert_eq!(surf.part, "mailbox");
+        }
+        // Geometry follows the derived state, nothing invented.
+        let geo = present_mailbox(MailboxState::AwaitingYassin { proposal_seq: 7 }, 4);
+        assert_eq!(geo.width, IslandGeometry::for_state(IslandState::Alert).width);
+        assert!(MAILBOX_ISLAND_SCOPE.contains("execution disabled"));
     }
 }

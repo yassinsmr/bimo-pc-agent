@@ -59,6 +59,19 @@ jobs:
           & "$env:PKG\settings-audit.ps1"
           if (-not (Test-Path "$env:PKG\data\settings-audit.json")) { throw "audit json missing" }
           Write-Host "settings audit proven (read-only)"
+      - name: Rehearse settings snapshot + rollback dry-run
+        shell: pwsh
+        run: |
+          & "$env:PKG\settings-snapshot.ps1"
+          if (-not (Test-Path "$env:PKG\data\settings-snapshot.json")) { throw "snapshot json missing" }
+          $before = (powercfg /getactivescheme) -join " "
+          & "$env:PKG\settings-rollback.ps1"
+          $after = (powercfg /getactivescheme) -join " "
+          if ($before -ne $after) { throw "dry-run changed the power scheme" }
+          $refused = $false
+          try { & "$env:PKG\settings-rollback.ps1" -Apply } catch { $refused = $true }
+          if (-not $refused) { throw "unattended apply was not refused" }
+          Write-Host "snapshot + dry-run rollback + unattended-apply refusal proven"
       - name: Rehearse one-step removal
         shell: pwsh
         run: |

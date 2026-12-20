@@ -31,3 +31,16 @@ Honest facts, no installer exists yet:
   Ganter proposes/reviews only, only Yassin decides, a decision
   without review is recorded as an override, and the ledger
   executes nothing.
+
+- `settings-snapshot.ps1` is read-only and records the reversible
+  state (power scheme GUID, display, Defender) to
+  `data\settings-snapshot.json`. `settings-rollback.ps1` is the
+  rollback button: dry-run by default (changes nothing), apply
+  needs `-Apply -IConfirmGate` in front of Yassin, and its only
+  writable class is restoring the power scheme. Recipes with
+  before/after/rollback and the day/night profile diff live in
+  `settings-recipes.md`; the Monday step-by-step pack with hard
+  gates and the rollback card is `monday-session.md`.
+- Island states are mailbox-driven (`mailbox_surface` in
+  bimo-island): Idle rests, awaiting-review works, awaiting-Yassin
+  alerts; every surface states execution is disabled.
