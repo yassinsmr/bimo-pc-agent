@@ -20,3 +20,14 @@ Honest facts, no installer exists yet:
   `.bimo-portable` marker and the exe.
 - Start/stop/remove are rehearsed on a clean Windows runner in CI
   (`.github/workflows/portable-rehearsal.yml`) before Monday.
+
+- `settings-audit.ps1` is read-only: it records power scheme,
+  battery, display refresh and Defender status to
+  `data\settings-audit.json` and diffs against the previous audit.
+  It changes no setting. Any settings recipe (before/after/
+  rollback) is applied only gate-by-gate in front of Yassin.
+- The in-PC mailbox ledger (`crates/bimo-core/src/mailbox.rs`) is
+  append-only and hash-chained with identities yassin/bimo/ganter;
+  Ganter proposes/reviews only, only Yassin decides, a decision
+  without review is recorded as an override, and the ledger
+  executes nothing.

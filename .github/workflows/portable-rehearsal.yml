@@ -53,6 +53,12 @@ jobs:
           Start-Sleep -Seconds 1
           if (Get-Process -Id $agentPid -ErrorAction SilentlyContinue) { throw "still alive after stop" }
           Write-Host "stop proven"
+      - name: Rehearse read-only settings audit
+        shell: pwsh
+        run: |
+          & "$env:PKG\settings-audit.ps1"
+          if (-not (Test-Path "$env:PKG\data\settings-audit.json")) { throw "audit json missing" }
+          Write-Host "settings audit proven (read-only)"
       - name: Rehearse one-step removal
         shell: pwsh
         run: |

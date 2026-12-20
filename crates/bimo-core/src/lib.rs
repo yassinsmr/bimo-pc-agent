@@ -9,6 +9,7 @@
 
 pub mod chain_dispatch;
 pub mod initiative;
+pub mod mailbox;
 pub mod shadow_journal;
 pub mod trace_capsule;
 

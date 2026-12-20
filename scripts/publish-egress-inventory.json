@@ -156,6 +156,11 @@
         "upload-artifact": 1
       }
     },
+    ".github/workflows/portable-rehearsal.yml": {
+      "classification": "e-free-no-hand-producer",
+      "rationale": "portable package rehearsal on clean windows runner; logs only, no artifact upload, no hand fingerprint producer",
+      "sinks": {}
+    },
     ".github/workflows/windows-watchdog.yml": {
       "classification": "e-free-no-hand-producer",
       "rationale": "watchdog evidence and Cargo.lock; no hand fingerprint producer",
