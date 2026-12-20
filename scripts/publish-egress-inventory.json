@@ -158,8 +158,10 @@
     },
     ".github/workflows/portable-rehearsal.yml": {
       "classification": "e-free-no-hand-producer",
-      "rationale": "portable package rehearsal on clean windows runner; logs only, no artifact upload, no hand fingerprint producer",
-      "sinks": {}
+      "rationale": "portable package rehearsal on clean windows runner; uploads pristine Monday package (exe+scripts+marker, assembled before any rehearsal creates data/) for Yassin download; no hand fingerprint producer",
+      "sinks": {
+        "upload-artifact": 1
+      }
     },
     ".github/workflows/windows-watchdog.yml": {
       "classification": "e-free-no-hand-producer",
