@@ -2799,5 +2799,45 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A57 (cycle 536): duplicate-trace prior-decision
+        // agreement. The live chain records duplicate_trace_id
+        // only when a hand decision already exists under that
+        // trace id (A28); as the first recorded decision it
+        // masks the governing verdict (clear would
+        // shadow-accept, block would refuse blocked).
+        {
+            use std::io::Write;
+            let mut f57 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict) in [
+                ("trace-duplicate-first-clear", "clear"),
+                ("trace-duplicate-first-block", "block:eicar"),
+            ] {
+                writeln!(f57, "{{\"ts\":72000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"verdict_ts\":72000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f57, "{{\"ts\":72000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"named_neighbour\":\"supervisor\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f57, "{{\"ts\":72000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":106,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"title\":\"معرف تتبع مكرر\",\"cause\":\"معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+            }
+            // Honest accept-then-duplicate under one trace.
+            let tid = "trace-accept-then-duplicate";
+            writeln!(f57, "{{\"ts\":72000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":72000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f57, "{{\"ts\":72000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f57, "{{\"ts\":72000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":106,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+            writeln!(f57, "{{\"ts\":72001,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"clear\",\"verdict_ts\":72001,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f57, "{{\"ts\":72001,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"named_neighbour\":\"supervisor\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f57, "{{\"ts\":72001,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":107,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"title\":\"معرف تتبع مكرر\",\"cause\":\"معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+        }
+        for contra57 in ["trace-duplicate-first-clear",
+                         "trace-duplicate-first-block"] {
+            let err57 = replay_chain_checked(&d34, contra57).err().unwrap();
+            assert!(err57.starts_with(
+                "supervisor_journal_inconsistent_duplicate_trace"),
+                "duplicate refusal with no prior decision replayed as complete: {err57}");
+            assert_eq!(replay_chain(&d34, contra57)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

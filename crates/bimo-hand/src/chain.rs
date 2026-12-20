@@ -1407,6 +1407,27 @@ pub fn replay_chain_checked(
                 }
             }
         }
+        // A57 (cycle 536): duplicate-trace prior-decision
+        // agreement. The live chain records
+        // duplicate_trace_id only when a hand decision
+        // already exists under that trace id in the
+        // journal (A28); as the first recorded decision
+        // it masks the governing verdict — clear would
+        // shadow-accept, block/unknown would keep their
+        // verdict reasons — or claims a prior decision
+        // the journal cannot show. Either way it is not
+        // complete history.
+        for (i, e) in decision_events.iter().enumerate() {
+            if i == 0
+                && e.get("reason").and_then(|x| x.as_str())
+                    == Some("duplicate_trace_id")
+            {
+                return Err(
+                    "supervisor_journal_inconsistent_duplicate_trace"
+                        .to_string(),
+                );
+            }
+        }
     }
     Ok(events)
 }
