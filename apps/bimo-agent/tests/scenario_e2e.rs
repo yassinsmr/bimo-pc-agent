@@ -2674,5 +2674,58 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-ordered-aux").unwrap().len(), 4);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A54 (cycle 533): trace identity agreement. The
+        // live chain refuses an unjoinable trace id by
+        // name before verdict use (A28), outranked only
+        // by hand_stopped and supervisor_silent, so a
+        // shadow-accept or verdict-driven refusal under
+        // an unjoinable trace is history the chain never
+        // produced.
+        {
+            use std::io::Write;
+            let mut f54 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            for (tid, verdict, decision, reason, named,
+                 state, title, cause, fix) in [
+                ("bad trace accept", "clear",
+                 "shadow_accepted_execution_disabled",
+                 "clear_shadow_only", "null", "done",
+                 "الفحص سليم",
+                 "الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.",
+                 "فهمت"),
+                ("bad|trace-block", "block:eicar", "refused",
+                 "blocked_eicar", "\"guardian\"", "alert",
+                 "توقف التنفيذ",
+                 "الحارس وجد بصمة ملف خطير معروف، فرفضت اليد التنفيذ.",
+                 "عرض التفاصيل"),
+                ("bad trace invalid", "clear", "refused",
+                 "invalid_trace_id", "\"supervisor\"", "alert",
+                 "معرف تتبع غير صالح",
+                 "معرف التتبع لا يمكن ربطه بالسجل، فلا قبول بلا هوية قابلة للتحقق.",
+                 "إعادة المحاولة"),
+                ("bad trace stopped", "clear", "refused",
+                 "hand_stopped", "\"hand\"", "alert",
+                 "اليد متوقفة",
+                 "اليد متوقفة بقرار الإيقاف، فلا قبول حتى تعود.",
+                 "إعادة المحاولة"),
+            ] {
+                writeln!(f54, "{{\"ts\":60000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"{tid}\",\"verdict\":\"{verdict}\",\"verdict_ts\":60000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f54, "{{\"ts\":60000,\"event\":\"chain.hand_decision\",\"trace_id\":\"{tid}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\",\"named_neighbour\":{named},\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+                writeln!(f54, "{{\"ts\":60000,\"event\":\"chain.island_surface\",\"trace_id\":\"{tid}\",\"part\":\"guardian\",\"seq\":103,\"island_state\":\"{state}\",\"decision\":\"{decision}\",\"reason\":\"{reason}\",\"title\":\"{title}\",\"cause\":\"{cause}\",\"fix_button\":\"{fix}\"}}").unwrap();
+            }
+        }
+        for contra54 in ["bad trace accept", "bad|trace-block"] {
+            let err54 = replay_chain_checked(&d34, contra54).err().unwrap();
+            assert!(err54.starts_with(
+                "supervisor_journal_inconsistent_trace_identity"),
+                "unjoinable trace decision replayed as complete: {err54}");
+            assert_eq!(replay_chain(&d34, contra54)[0]["event"],
+                "chain.journal_unavailable");
+        }
+        assert_eq!(replay_chain_checked(&d34, "bad trace invalid").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "bad trace stopped").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-block-refused").unwrap().len(), 3);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

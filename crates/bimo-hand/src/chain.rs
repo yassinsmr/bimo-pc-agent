@@ -1336,6 +1336,32 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A54 (cycle 533): trace identity agreement. The
+        // live chain refuses an unjoinable trace id by
+        // name before verdict use (A28), outranked only
+        // by hand_stopped and supervisor_silent. A
+        // shadow-accept or verdict-driven refusal under
+        // an unjoinable trace id is history the chain
+        // never produced; honest invalid_trace_id and
+        // precedence refusals under it still replay.
+        if !trace_id_joinable(trace_id) {
+            for e in &decision_events {
+                let ok = e.get("decision").and_then(|x| x.as_str())
+                    == Some("refused")
+                    && matches!(
+                        e.get("reason").and_then(|x| x.as_str()),
+                        Some("hand_stopped")
+                            | Some("supervisor_silent")
+                            | Some("invalid_trace_id")
+                    );
+                if !ok {
+                    return Err(
+                        "supervisor_journal_inconsistent_trace_identity"
+                            .to_string(),
+                    );
+                }
+            }
+        }
     }
     Ok(events)
 }
