@@ -5,12 +5,12 @@
     "run-self-test"
   ],
   "first_failed_step": "run-self-test",
-  "head_sha": "e38a8618dcca49d7cfada117fc9d5b37936f1b36",
+  "head_sha": "cb4bf301b389d451cfbba0275b64d697f1ec3de9",
   "job": "hand",
   "job_status": "failure",
   "ref": "refs/heads/main",
   "run_attempt": "1",
-  "run_id": "50570046244",
+  "run_id": "50575077056",
   "schema": "ci-failure-signature-v1",
   "signature_id": "1673e694468bce60",
   "workflow": "Windows Hand"
