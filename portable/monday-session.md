@@ -19,8 +19,16 @@
 
 1. قيّس ويفي الدار وصوّر النتيجة.
 2. نزّل الحزمة المحمولة من GitHub Actions (artifact سميتو
-   `bimo-portable-monday` في آخر تشغيل portable-rehearsal أخضر)،
-   تحقق من البصمة ضد اللي عطاك BIMO من سجل CI، صوّر.
+   `bimo-portable-monday` في آخر تشغيل portable-rehearsal أخضر —
+   التنزيل كيطلب تسجيل الدخول بحسابك yassinsmr)، فك الضغط في
+   مجلد جديد، وتحقق من بصمة `bimo-agent.exe` ضد البصمة اللي
+   عطاك BIMO في المحادثة من سجل CI — ماشي ضد `SHA256SUMS.txt`
+   اللي داخل نفس الحزمة (هاداك غير كيكشف تلف التنزيل). صوّر.
+   ملاحظة: ويندوز كيحبس سكريبتات PowerShell المنزّلة من
+   الإنترنت (سياسة التنفيذ + Mark of the Web) — ماشي عطل.
+   كل سكريبت تحت كيخدم من PowerShell بهاد الصيغة:
+   `powershell -ExecutionPolicy Bypass -File .\start.ps1`
+   (بدّل اسم السكريبت حسب الخطوة؛ بلا تغيير دائم في النظام).
 3. فحص Defender على المجلد، صوّر النتيجة. (تحذير SmartScreen
    متوقع حيت الملف غير موقّع — ماشي عطل.)
 4. `settings-snapshot.ps1` — لقطة قبل أي تبديل، صوّر.

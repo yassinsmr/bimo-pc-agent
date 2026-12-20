@@ -15,6 +15,14 @@ Honest facts, no installer exists yet:
   yields `shadow_accepted_execution_disabled`, never an execution.
 - Glass is unproven (Council 128 gate + Yassin's eye); the island
   renders its honest black form.
+- Downloaded scripts are blocked by Windows execution policy /
+  Mark of the Web (expected, not a fault). Run each script as
+  `powershell -ExecutionPolicy Bypass -File .\start.ps1` — no
+  permanent system change. The artifact download itself needs a
+  GitHub sign-in (account yassinsmr), and the exe hash is verified
+  against the value BIMO gives from the CI log, not against the
+  `SHA256SUMS.txt` inside the same zip (that only detects a
+  corrupted download).
 - Removal is one step: `remove.ps1` stops the agent and deletes
   this whole folder. It refuses to run in a folder without the
   `.bimo-portable` marker and the exe.
