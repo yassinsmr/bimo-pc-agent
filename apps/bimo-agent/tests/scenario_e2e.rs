@@ -2885,5 +2885,36 @@ mod scenario {
         assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
         assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
 
+        // A59 (cycle 538): later-cycle target identity.
+        // A40 binds only the first decision to its governing
+        // verdict; a later duplicate/precedence cycle whose
+        // decision carries a swapped target name/sha is
+        // history the chain never produced.
+        {
+            use std::io::Write;
+            let mut f59 = fs::OpenOptions::new()
+                .append(true).open(d34.join("hand.log.jsonl")).unwrap();
+            writeln!(f59, "{{\"ts\":74000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-later-target-name-swap\",\"verdict\":\"clear\",\"verdict_ts\":74000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74000,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-later-target-name-swap\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74000,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-later-target-name-swap\",\"part\":\"guardian\",\"seq\":110,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74001,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-later-target-name-swap\",\"verdict\":\"clear\",\"verdict_ts\":74001,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74001,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-later-target-name-swap\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"named_neighbour\":\"supervisor\",\"target_name\":\"other.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74001,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-later-target-name-swap\",\"part\":\"guardian\",\"seq\":111,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"title\":\"معرف تتبع مكرر\",\"cause\":\"معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74000,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-later-target-sha-swap\",\"verdict\":\"clear\",\"verdict_ts\":74000,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74000,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-later-target-sha-swap\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"named_neighbour\":null,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74000,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-later-target-sha-swap\",\"part\":\"guardian\",\"seq\":110,\"island_state\":\"done\",\"decision\":\"shadow_accepted_execution_disabled\",\"reason\":\"clear_shadow_only\",\"title\":\"الفحص سليم\",\"cause\":\"الحارس لم يجد خطرا، والتنفيذ معطل حاليا بقرار الأمان.\",\"fix_button\":\"فهمت\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74001,\"event\":\"chain.guardian_verdict\",\"trace_id\":\"trace-later-target-sha-swap\",\"verdict\":\"clear\",\"verdict_ts\":74001,\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74001,\"event\":\"chain.hand_decision\",\"trace_id\":\"trace-later-target-sha-swap\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"named_neighbour\":\"supervisor\",\"target_name\":\"clean.txt\",\"target_size\":5,\"target_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}").unwrap();
+            writeln!(f59, "{{\"ts\":74001,\"event\":\"chain.island_surface\",\"trace_id\":\"trace-later-target-sha-swap\",\"part\":\"guardian\",\"seq\":111,\"island_state\":\"alert\",\"decision\":\"refused\",\"reason\":\"duplicate_trace_id\",\"title\":\"معرف تتبع مكرر\",\"cause\":\"معرف التتبع مستعمل من قبل، فلا قبول ثانٍ لا يمكن تمييزه في السجل.\",\"fix_button\":\"إعادة المحاولة\"}}").unwrap();
+        }
+        for forged59 in ["trace-later-target-name-swap",
+                         "trace-later-target-sha-swap"] {
+            let err59 = replay_chain_checked(&d34, forged59).err().unwrap();
+            assert!(err59.starts_with("supervisor_journal_inconsistent_target"),
+                "later-cycle swapped target replayed as complete: {forged59} {err59}");
+        }
+        assert_eq!(replay_chain_checked(&d34, "trace-accept-then-duplicate").unwrap().len(), 6);
+        assert_eq!(replay_chain_checked(&d34, "trace-never-happened").unwrap().len(), 0);
+
     }
 }

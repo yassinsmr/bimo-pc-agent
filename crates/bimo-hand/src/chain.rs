@@ -1437,6 +1437,43 @@ pub fn replay_chain_checked(
                 );
             }
         }
+        // A59 (cycle 538): later-cycle target identity.
+        // A40 binds only the first decision to its governing
+        // verdict; every cycle's decision is bound to the
+        // exact target its own governing verdict read
+        // (A29), including honest duplicate/precedence
+        // cycles. A swapped target name/size/sha256 in a
+        // later decision is not complete history.
+        let mut gov59: Option<&Value> = None;
+        for e in &events {
+            match e.get("event").and_then(|x| x.as_str()) {
+                Some("chain.guardian_verdict") => gov59 = Some(e),
+                Some("chain.hand_decision") => {
+                    let bound = gov59.map(|v| {
+                        matches!(
+                            v.get("target_name")
+                                .and_then(|x| x.as_str()),
+                            Some(n) if !n.is_empty()
+                        ) && ["target_name", "target_size",
+                              "target_sha256"]
+                            .iter()
+                            .all(|k| {
+                                v.get(k).cloned()
+                                    .unwrap_or(Value::Null)
+                                    == e.get(k).cloned()
+                                        .unwrap_or(Value::Null)
+                            })
+                    }).unwrap_or(false);
+                    if !bound {
+                        return Err(
+                            "supervisor_journal_inconsistent_target"
+                                .to_string(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     Ok(events)
 }
