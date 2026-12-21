@@ -284,6 +284,9 @@ pub enum BootMailbox {
 
 pub fn read_boot_state(path: Option<&Path>, now_secs: u64) -> BootMailbox {
     let Some(path) = path else { return BootMailbox::Unconfigured };
+    // An empty configured value (BIMO_MAILBOX_LEDGER="") is
+    // unconfigured, not a missing file at an empty path.
+    if path.as_os_str().is_empty() { return BootMailbox::Unconfigured; }
     if !path.exists() { return BootMailbox::Missing; }
     match replay(path) {
         Ok(entries) => BootMailbox::State {
@@ -388,6 +391,7 @@ mod tests {
     #[test]
     fn boot_read_distinguishes_unconfigured_missing_corrupt_empty() {
         assert_eq!(read_boot_state(None, 100), BootMailbox::Unconfigured);
+        assert_eq!(read_boot_state(Some(Path::new("")), 100), BootMailbox::Unconfigured);
         let missing = std::env::temp_dir().join(format!("bimo-mailbox-absent-{}.log", std::process::id()));
         let _ = std::fs::remove_file(&missing);
         assert_eq!(read_boot_state(Some(&missing), 100), BootMailbox::Missing);

@@ -152,10 +152,13 @@ pub fn state_surface_text(state: IslandState) -> (&'static str, &'static str) {
 
 pub fn mailbox_surface(state: MailboxState, seq: u64) -> NeighbourSurface {
     let (island, title, cause, fix) = match state {
+        // Idle means no proposal is pending, NOT that the ledger
+        // is empty: decided/expired proposals and messages still
+        // derive Idle (cycle 605). Never claim "mailbox empty".
         MailboxState::Idle => (
             IslandState::Resting,
-            "صندوق البريد خاوي",
-            "حتى اقتراح ما كيتسنى، والتنفيذ معطّل",
+            "حتى اقتراح ما كيتسنى",
+            "السجل تقرا وما كاين حتى قرار معلق، والتنفيذ معطّل",
             "شوف السجل",
         ),
         MailboxState::AwaitingReview { .. } => (
@@ -192,11 +195,11 @@ pub fn present_mailbox(state: MailboxState, seq: u64) -> IslandGeometry {
     present_surface(&mailbox_surface(state, seq))
 }
 
-/// Boot surface: generic Resting, NOT mailbox Idle. No mailbox
-/// producer/reader is wired in production yet and the visible
-/// ledger lives outside the tool folder (spec 558), so the boot
-/// island must not claim "mailbox empty" about a ledger it never
-/// read (cycle 601 honesty fix).
+/// Boot surface: generic Resting, NOT mailbox Idle. Shown when
+/// the configured machine ledger is unconfigured/missing/corrupt
+/// (cycle 603 reader); the visible human ledger lives outside
+/// the tool folder (spec 558) and is never parsed, so this
+/// surface must not claim anything about mailbox contents.
 pub fn boot_surface() -> NeighbourSurface {
     let (title, cause) = state_surface_text(IslandState::Resting);
     NeighbourSurface {
@@ -1739,6 +1742,9 @@ mod mailbox_island_tests {
     fn mailbox_states_map_to_honest_island_states() {
         let idle = mailbox_surface(MailboxState::Idle, 1);
         assert_eq!(idle.state, IslandState::Resting);
+        // Idle != empty ledger (decided/expired/message entries
+        // derive Idle): the surface must never claim emptiness.
+        assert!(!idle.title.contains("خاوي"), "{}", idle.title);
         assert_eq!(idle.trace_id, "mailbox:0");
         let review = mailbox_surface(MailboxState::AwaitingReview { proposal_seq: 7 }, 2);
         assert_eq!(review.state, IslandState::Working);
@@ -1789,8 +1795,8 @@ mod mailbox_island_tests {
     fn boot_present_shows_honest_resting_surface() {
         // Boot path must produce the Resting geometry (the
         // renderer-creating present call), stating execution
-        // disabled — and must NOT claim the mailbox is empty:
-        // no mailbox reader is wired in production (cycle 601).
+        // disabled — and must NOT claim anything about mailbox
+        // contents: it is the unread-ledger surface (cycle 603).
         let geo = present_boot();
         let resting = IslandGeometry::for_state(IslandState::Resting);
         assert_eq!((geo.width, geo.height), (resting.width, resting.height));
