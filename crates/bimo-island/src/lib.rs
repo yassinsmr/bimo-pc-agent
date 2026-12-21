@@ -91,7 +91,10 @@ impl IslandGeometry {
 /// keeps the core measurable.
 pub fn present(state: IslandState, _ev: &Event) {
     #[cfg(windows)]
-    windows_impl::present(state);
+    {
+        let (title, cause) = state_surface_text(state);
+        windows_impl::present_surface(state, title, cause);
+    }
     #[cfg(not(windows))]
     {
         let _ = state;
@@ -133,6 +136,19 @@ pub const ISLAND_MIN_PILL_H: f32 = 56.0;
 /// (Council 128); this proves mailbox-state consumption only.
 pub const MAILBOX_ISLAND_SCOPE: &str =
     "mailbox-state-consumption-only; execution disabled; glass unproven council128";
+
+/// Honest text for a bare state present: a state change must never
+/// erase the readable surface into a blank pill (cycle 598 defect).
+/// Display only; execution stays disabled and the cause says so.
+pub fn state_surface_text(state: IslandState) -> (&'static str, &'static str) {
+    match state {
+        IslandState::Resting => ("BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل"),
+        IslandState::Working => ("BIMO خدام", "خدمة جارية، والتنفيذ معطّل"),
+        IslandState::Speaking => ("BIMO كيهضر", "صوت جاري، والتنفيذ معطّل"),
+        IslandState::Done => ("سالات الخدمة", "الحدث سالا، والتنفيذ معطّل"),
+        IslandState::Alert => ("تنبيه", "خاصك تشوف شنو وقع، والتنفيذ معطّل"),
+    }
+}
 
 pub fn mailbox_surface(state: MailboxState, seq: u64) -> NeighbourSurface {
     let (island, title, cause, fix) = match state {
@@ -536,13 +552,16 @@ impl SummaryGate {
             Ok(geo) => {
                 let state = summary.island_state();
                 #[cfg(windows)]
-                windows_impl::present(state);
+                {
+                    let (title, cause) = state_surface_text(state);
+                    windows_impl::present_surface(state, title, cause);
+                }
                 Ok((geo, state))
             }
             Err(refusal) => {
                 if self.refusal_alert_decision(refusal) {
                     #[cfg(windows)]
-                    windows_impl::present(IslandState::Alert);
+                    windows_impl::present_surface(IslandState::Alert, "ملخص ترفض", refusal);
                 }
                 Err(refusal)
             }
@@ -896,10 +915,6 @@ mod windows_impl {
 
     fn renderer() -> &'static Mutex<Option<Renderer>> {
         RENDERER.get_or_init(|| Mutex::new(None))
-    }
-
-    pub fn present(state: IslandState) {
-        present_inner(state, None);
     }
 
     pub fn present_surface(state: IslandState, title: &str, cause: &str) {
@@ -1736,6 +1751,21 @@ mod mailbox_island_tests {
         assert!(r < 0.1 && g < 0.1 && b < 0.1);
         assert_eq!(ISLAND_TEXT_RGBA, (1.0, 1.0, 1.0, 1.0));
         assert!(ISLAND_MIN_PILL_W >= 320.0 && ISLAND_MIN_PILL_H >= 52.0);
+    }
+
+    #[test]
+    fn state_surface_text_never_blank_and_states_execution_disabled() {
+        for state in [
+            IslandState::Resting,
+            IslandState::Working,
+            IslandState::Speaking,
+            IslandState::Done,
+            IslandState::Alert,
+        ] {
+            let (title, cause) = state_surface_text(state);
+            assert!(!title.is_empty() && !cause.is_empty());
+            assert!(cause.contains("التنفيذ معطّل"));
+        }
     }
 
     #[test]
