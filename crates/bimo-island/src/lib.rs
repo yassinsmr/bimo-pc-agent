@@ -163,6 +163,18 @@ pub fn present_mailbox(state: MailboxState, seq: u64) -> IslandGeometry {
     present_surface(&mailbox_surface(state, seq))
 }
 
+/// Boot present (2026-12-21 island witness failure): the agent
+/// loop blocks on the event bus and present() only ran inside
+/// per-event handling, so with no production event producer the
+/// renderer was never created and no island ever appeared.
+/// Present the honest resting surface once at boot, before the
+/// loop blocks. No proposal producer is wired in production, so
+/// mailbox Idle is the true state; the surface itself states
+/// execution is disabled. Display only, grants no authority.
+pub fn present_boot() -> IslandGeometry {
+    present_mailbox(MailboxState::Idle, 0)
+}
+
 /// Stub scope (council 290 condition 3): summary->island proves
 /// state consumption only. Not Windows-visual, not glass
 /// (Council 128 gate + Yassin blind judgment), not integration
@@ -801,6 +813,10 @@ mod windows_impl {
                 eprintln!("[island] draw failed: {e}");
             }
         }
+        // Settle the window (show/paint messages) before the
+        // caller blocks on the bus again; without a pump the
+        // boot frame can sit unpainted.
+        pump_messages();
     }
 
     /// Renders the same capsule offscreen (WIC bitmap target) and
@@ -1594,5 +1610,19 @@ mod mailbox_island_tests {
         let geo = present_mailbox(MailboxState::AwaitingYassin { proposal_seq: 7 }, 4);
         assert_eq!(geo.width, IslandGeometry::for_state(IslandState::Alert).width);
         assert!(MAILBOX_ISLAND_SCOPE.contains("execution disabled"));
+    }
+
+    #[test]
+    fn boot_present_shows_honest_resting_surface() {
+        // Boot path must produce the Resting geometry (the
+        // renderer-creating present call), with the mailbox-idle
+        // surface stating execution disabled — never fake calm
+        // about work that is not happening.
+        let geo = present_boot();
+        let resting = IslandGeometry::for_state(IslandState::Resting);
+        assert_eq!((geo.width, geo.height), (resting.width, resting.height));
+        let surf = mailbox_surface(MailboxState::Idle, 0);
+        assert_eq!(surf.state, IslandState::Resting);
+        assert!(surf.cause.contains("التنفيذ معطّل"));
     }
 }

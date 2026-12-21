@@ -18,6 +18,12 @@ fn summary_island_caller_production_wiring_and_presentation() {
     assert!(main_rs.contains("accept_and_present"));
     assert!(main_rs.contains("summary_alert"));
     assert!(main_rs.contains("arbitrate_generic_present(summary_alert, surface_presented, state)"));
+    // Boot present (2026-12-21 witness failure): the resting
+    // island is presented once BEFORE run() blocks on the bus,
+    // otherwise no event means no renderer and no island.
+    let boot = main_rs.find("bimo_island::present_boot()").expect("boot present call");
+    let run_loop = main_rs.find("run(bus.rx").expect("run loop");
+    assert!(boot < run_loop, "boot present must precede run(bus.rx)");
 
     let mut eye = EyeProducer::new(1);
     let mut gate = bimo_island::SummaryGate::new();

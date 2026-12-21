@@ -448,6 +448,12 @@ fn main() {
     let mut settled_guard = bimo_core::shadow_journal::SettledGuard::default();
     let mut journal_failure_logged = false;
     let chain_data_dir = data_dir.clone();
+    // Boot present: show the honest resting island once before
+    // run() blocks on the bus. Without this, no event = no
+    // present = renderer never created = no island (witnessed
+    // 2026-12-21 on the ASUS, MainWindowHandle=0). Execution
+    // stays disabled; the surface says so.
+    let _ = bimo_island::present_boot();
     run(bus.rx, move |state, ev| {
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
