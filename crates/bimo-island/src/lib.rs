@@ -106,9 +106,22 @@ pub fn present(state: IslandState, _ev: &Event) {
 /// unproven (Council 128 gate); this proves state consumption only.
 pub fn present_surface(surface: &NeighbourSurface) -> IslandGeometry {
     #[cfg(windows)]
-    windows_impl::present(surface.state);
+    windows_impl::present_surface(surface.state, &surface.title, &surface.cause);
     IslandGeometry::for_state(surface.state)
 }
+
+/// Black-island fallback (Council 128: glass unproven -> black
+/// island). Witnessed 2026-12-21: the translucent glass fill
+/// (white at 16% alpha, no text drawn) was unreadable against a
+/// light Chrome bar. Until glass passes its proof gate the live
+/// surface is opaque black with white text — contrast does not
+/// depend on whatever is behind the window.
+pub const ISLAND_FILL_RGBA: (f32, f32, f32, f32) = (0.02, 0.02, 0.02, 1.0);
+pub const ISLAND_TEXT_RGBA: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 1.0);
+/// Minimum painted pill size so title + cause stay readable even
+/// in the small Resting geometry (120x36 logical state size).
+pub const ISLAND_MIN_PILL_W: f32 = 360.0;
+pub const ISLAND_MIN_PILL_H: f32 = 56.0;
 
 /// Monday-entry step 2 (cycle 545): honest island surface derived
 /// ONLY from the in-PC mailbox ledger state. No fabricated content:
@@ -554,13 +567,17 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 
 #[cfg(windows)]
 mod windows_impl {
-    use super::{GlassSpec, IslandGeometry, IslandState};
+    use super::{
+        GlassSpec, IslandGeometry, IslandState, ISLAND_FILL_RGBA, ISLAND_MIN_PILL_H,
+        ISLAND_MIN_PILL_W, ISLAND_TEXT_RGBA,
+    };
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
     use windows::core::{w, HSTRING};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Direct2D::Common::*;
     use windows::Win32::Graphics::Direct2D::*;
+    use windows::Win32::Graphics::DirectWrite::*;
     use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN};
     use windows::Win32::Graphics::Gdi::UpdateWindow;
@@ -594,20 +611,48 @@ mod windows_impl {
         fill_brush: ID2D1SolidColorBrush,
         rim_brush: ID2D1SolidColorBrush,
         avatar_brush: ID2D1SolidColorBrush,
+        text_brush: ID2D1SolidColorBrush,
+        title_format: IDWriteTextFormat,
+        cause_format: IDWriteTextFormat,
+    }
+
+    fn text_format(
+        factory: &IDWriteFactory,
+        size: f32,
+        weight: DWRITE_FONT_WEIGHT,
+    ) -> Result<IDWriteTextFormat, String> {
+        unsafe {
+            let fmt = factory
+                .CreateTextFormat(
+                    w!("Segoe UI"),
+                    None,
+                    weight,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size,
+                    w!("ar"),
+                )
+                .map_err(|e| format!("text format: {e}"))?;
+            let _ = fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = fmt.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+            Ok(fmt)
+        }
     }
 
     impl CapsulePainter {
         fn new(target: &ID2D1RenderTarget, spec: &GlassSpec) -> Result<Self, String> {
             unsafe {
+                // Black-island fallback: opaque fill, never the
+                // translucent glass tint (unreadable when witnessed
+                // on a light backdrop, 2026-12-21).
+                let (r, g, b, a) = ISLAND_FILL_RGBA;
                 let fill_brush = target
-                    .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.16 },
-                        None,
-                    )
+                    .CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None)
                     .map_err(|e| format!("fill brush: {e}"))?;
                 let rim_brush = target
                     .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: spec.rim_brightness },
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: spec.rim_brightness * 0.6 },
                         None,
                     )
                     .map_err(|e| format!("rim brush: {e}"))?;
@@ -617,7 +662,23 @@ mod windows_impl {
                         None,
                     )
                     .map_err(|e| format!("avatar brush: {e}"))?;
-                Ok(CapsulePainter { fill_brush, rim_brush, avatar_brush })
+                let (r, g, b, a) = ISLAND_TEXT_RGBA;
+                let text_brush = target
+                    .CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None)
+                    .map_err(|e| format!("text brush: {e}"))?;
+                let dw_factory: IDWriteFactory =
+                    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
+                        .map_err(|e| format!("DWrite factory: {e}"))?;
+                let title_format = text_format(&dw_factory, 16.0, DWRITE_FONT_WEIGHT_BOLD)?;
+                let cause_format = text_format(&dw_factory, 12.0, DWRITE_FONT_WEIGHT_NORMAL)?;
+                Ok(CapsulePainter {
+                    fill_brush,
+                    rim_brush,
+                    avatar_brush,
+                    text_brush,
+                    title_format,
+                    cause_format,
+                })
             }
         }
 
@@ -626,6 +687,7 @@ mod windows_impl {
             target: &ID2D1RenderTarget,
             geo: IslandGeometry,
             bg: Option<D2D1_COLOR_F>,
+            text: Option<(&str, &str)>,
         ) -> Result<(), String> {
             unsafe {
                 target.BeginDraw();
@@ -636,28 +698,67 @@ mod windows_impl {
                     }
                 }
                 // Pill: bottom-anchored, centered, capsule radius.
-                let left = (WIN_W as f32 - geo.width) / 2.0;
-                let top = WIN_H as f32 - 10.0 - geo.height;
+                // Painted at least ISLAND_MIN_PILL_* so the text
+                // stays readable in the small Resting geometry.
+                let pill_w = geo.width.max(ISLAND_MIN_PILL_W);
+                let pill_h = geo.height.max(ISLAND_MIN_PILL_H);
+                let left = (WIN_W as f32 - pill_w) / 2.0;
+                let top = WIN_H as f32 - 10.0 - pill_h;
                 let pill = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
                         left,
                         top,
-                        right: left + geo.width,
-                        bottom: top + geo.height,
+                        right: left + pill_w,
+                        bottom: top + pill_h,
                     },
-                    radiusX: geo.height / 2.0,
-                    radiusY: geo.height / 2.0,
+                    radiusX: pill_h / 2.0,
+                    radiusY: pill_h / 2.0,
                 };
                 target.FillRoundedRectangle(&pill, &self.fill_brush);
                 target.DrawRoundedRectangle(&pill, &self.rim_brush, 1.0, None);
-                // Avatar circle above the pill (reference screenshot).
-                let d = geo.avatar_diameter;
+                // Avatar circle above the pill (reference screenshot),
+                // capped so it never covers the text lines.
+                let d = geo.avatar_diameter.min(36.0);
                 let mut avatar = D2D1_ELLIPSE::default();
                 avatar.point.X = WIN_W as f32 / 2.0;
                 avatar.point.Y = d / 2.0 + 6.0;
                 avatar.radiusX = d / 2.0;
                 avatar.radiusY = d / 2.0;
                 target.FillEllipse(&avatar, &self.avatar_brush);
+                // Title + cause, white on opaque black. DirectWrite
+                // shapes the Arabic and lays it out right-to-left.
+                if let Some((title, cause)) = text {
+                    let title_rect = D2D_RECT_F {
+                        left: left + 16.0,
+                        top,
+                        right: left + pill_w - 16.0,
+                        bottom: top + pill_h * 0.55,
+                    };
+                    let title_w: Vec<u16> = title.encode_utf16().collect();
+                    target.DrawText(
+                        &title_w,
+                        &self.title_format,
+                        &title_rect,
+                        &self.text_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    let cause_rect = D2D_RECT_F {
+                        left: left + 16.0,
+                        top: top + pill_h * 0.52,
+                        right: left + pill_w - 16.0,
+                        bottom: top + pill_h,
+                    };
+                    let cause_w: Vec<u16> = cause.encode_utf16().collect();
+                    target.DrawText(
+                        &cause_w,
+                        &self.cause_format,
+                        &cause_rect,
+                        &self.text_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                }
                 target
                     .EndDraw(None, None)
                     .map_err(|e| format!("EndDraw: {e}"))?;
@@ -784,8 +885,12 @@ mod windows_impl {
             }
         }
 
-        fn draw(&self, geo: IslandGeometry) -> Result<(), String> {
-            self.painter.draw(&self.target, geo, None)
+        fn draw(
+            &self,
+            geo: IslandGeometry,
+            text: Option<(&str, &str)>,
+        ) -> Result<(), String> {
+            self.painter.draw(&self.target, geo, None, text)
         }
     }
 
@@ -794,6 +899,14 @@ mod windows_impl {
     }
 
     pub fn present(state: IslandState) {
+        present_inner(state, None);
+    }
+
+    pub fn present_surface(state: IslandState, title: &str, cause: &str) {
+        present_inner(state, Some((title, cause)));
+    }
+
+    fn present_inner(state: IslandState, text: Option<(&str, &str)>) {
         let mut slot = match renderer().lock() {
             Ok(g) => g,
             Err(_) => return,
@@ -809,7 +922,7 @@ mod windows_impl {
         }
         if let Some(r) = slot.as_ref() {
             let geo = IslandGeometry::for_state(state);
-            if let Err(e) = r.draw(geo) {
+            if let Err(e) = r.draw(geo, text) {
                 eprintln!("[island] draw failed: {e}");
             }
         }
@@ -873,6 +986,7 @@ mod windows_impl {
                 &wic_target,
                 geo,
                 Some(D2D1_COLOR_F { r: 0.07, g: 0.08, b: 0.14, a: 1.0 }),
+                None,
             )?;
 
             let stream = wic
@@ -977,7 +1091,7 @@ mod windows_impl {
             }
         };
         let dwm_glass = renderer.dwm_glass;
-        if renderer.draw(resting).is_err() {
+        if renderer.draw(resting, None).is_err() {
             println!("{{\"gate\":\"error\",\"reason\":\"first draw failed\"}}");
             return 2;
         }
@@ -1045,7 +1159,7 @@ mod windows_impl {
             vel += accel * dt;
             v += vel * dt;
             let geo = IslandGeometry::lerp(resting, working, v.clamp(0.0, 1.0));
-            match renderer.draw(geo) {
+            match renderer.draw(geo, None) {
                 Ok(()) => frames += 1,
                 Err(e) => {
                     draw_error = Some(e);
@@ -1610,6 +1724,18 @@ mod mailbox_island_tests {
         let geo = present_mailbox(MailboxState::AwaitingYassin { proposal_seq: 7 }, 4);
         assert_eq!(geo.width, IslandGeometry::for_state(IslandState::Alert).width);
         assert!(MAILBOX_ISLAND_SCOPE.contains("execution disabled"));
+    }
+
+    #[test]
+    fn black_island_fallback_is_opaque_with_white_text() {
+        // Council 128 fallback, witnessed unreadable 2026-12-21:
+        // fill must be fully opaque and near-black, text white,
+        // painted pill big enough for title + cause.
+        let (r, g, b, a) = ISLAND_FILL_RGBA;
+        assert_eq!(a, 1.0);
+        assert!(r < 0.1 && g < 0.1 && b < 0.1);
+        assert_eq!(ISLAND_TEXT_RGBA, (1.0, 1.0, 1.0, 1.0));
+        assert!(ISLAND_MIN_PILL_W >= 320.0 && ISLAND_MIN_PILL_H >= 52.0);
     }
 
     #[test]
