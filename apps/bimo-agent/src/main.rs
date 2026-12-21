@@ -453,7 +453,41 @@ fn main() {
     // present = renderer never created = no island (witnessed
     // 2026-12-21 on the ASUS, MainWindowHandle=0). Execution
     // stays disabled; the surface says so.
-    let _ = bimo_island::present_boot();
+    // Mailbox boot reader (cycle 603): only an explicitly
+    // configured machine-format ledger is read; the human-visible
+    // session ledger (spec 558, outside the tool folder) is never
+    // parsed. Unconfigured/missing/corrupt present the generic
+    // boot surface and log the named reason — never "empty".
+    {
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs()).unwrap_or(0);
+        let ledger = std::env::var_os("BIMO_MAILBOX_LEDGER")
+            .map(std::path::PathBuf::from);
+        match bimo_core::mailbox::read_boot_state(ledger.as_deref(), now_secs) {
+            bimo_core::mailbox::BootMailbox::State { state, entries } => {
+                let _ = bimo_island::present_mailbox(state, entries);
+                bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "mailbox.boot", "entries": entries,
+                        "state": format!("{state:?}"),
+                        "execution_disabled": true}));
+            }
+            other => {
+                let reason = match &other {
+                    bimo_core::mailbox::BootMailbox::Unconfigured => "unconfigured".to_string(),
+                    bimo_core::mailbox::BootMailbox::Missing => "missing".to_string(),
+                    bimo_core::mailbox::BootMailbox::Corrupt(name) => name.clone(),
+                    bimo_core::mailbox::BootMailbox::State { .. } => unreachable!(),
+                };
+                let _ = bimo_island::present_boot();
+                bimo_hand::append_log_line(&data_dir, "hand.log.jsonl",
+                    &serde_json::json!({"ts": now_secs,
+                        "event": "mailbox.boot_unread", "reason": reason,
+                        "execution_disabled": true}));
+            }
+        }
+    }
     run(bus.rx, move |state, ev| {
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

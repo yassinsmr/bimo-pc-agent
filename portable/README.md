@@ -52,6 +52,9 @@ Honest facts, no installer exists yet:
 - Island boot/event states are presented with honest Arabic text
   stating execution is disabled. `mailbox_surface` in bimo-island
   maps ledger states (Idle rests, awaiting-review works,
-  awaiting-Yassin alerts) but no mailbox reader is wired in
-  production yet, so the boot surface is generic Resting and
-  never claims the mailbox is empty.
+  awaiting-Yassin alerts). The boot reader (cycle 603) reads
+  only an explicitly configured machine-format ledger
+  (`BIMO_MAILBOX_LEDGER`); the human-visible session ledger is
+  free text and is never parsed. Unconfigured, missing or
+  corrupt presents generic Resting with the named reason logged
+  — never a claim that the mailbox is empty.

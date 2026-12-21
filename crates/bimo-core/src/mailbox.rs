@@ -268,6 +268,32 @@ pub fn replay(path: &Path) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
+/// Boot-time read outcome (cycle 603). The human-visible session
+/// ledger (spec 558) is free text outside the tool folder and is
+/// NEVER parsed here; only an explicitly configured machine-format
+/// ledger (BIMO_MAILBOX_LEDGER) is read. Unconfigured, missing and
+/// corrupt are distinct from a verified empty ledger: none of them
+/// may be rendered as "mailbox empty".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BootMailbox {
+    Unconfigured,
+    Missing,
+    Corrupt(String),
+    State { state: MailboxState, entries: u64 },
+}
+
+pub fn read_boot_state(path: Option<&Path>, now_secs: u64) -> BootMailbox {
+    let Some(path) = path else { return BootMailbox::Unconfigured };
+    if !path.exists() { return BootMailbox::Missing; }
+    match replay(path) {
+        Ok(entries) => BootMailbox::State {
+            state: derive_state(&entries, now_secs),
+            entries: entries.len() as u64,
+        },
+        Err(name) => BootMailbox::Corrupt(name),
+    }
+}
+
 /// Append one entry after verifying the existing chain. Returns
 /// the stored entry. Records only; never executes anything.
 pub fn append(
@@ -357,5 +383,20 @@ mod tests {
         assert!(replay(&p).unwrap_err().contains("hash_mismatch"));
         // append on corrupt ledger fails closed
         assert!(append(&p, 110, Author::Bimo, Kind::Message, 0, 0, "hi").is_err());
+    }
+
+    #[test]
+    fn boot_read_distinguishes_unconfigured_missing_corrupt_empty() {
+        assert_eq!(read_boot_state(None, 100), BootMailbox::Unconfigured);
+        let missing = std::env::temp_dir().join(format!("bimo-mailbox-absent-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&missing);
+        assert_eq!(read_boot_state(Some(&missing), 100), BootMailbox::Missing);
+        let p = tmp("boot");
+        std::fs::write(&p, "").unwrap();
+        assert_eq!(read_boot_state(Some(&p), 100),
+            BootMailbox::State { state: MailboxState::Idle, entries: 0 });
+        std::fs::write(&p, "human ledger line, not machine format\n").unwrap();
+        assert!(matches!(read_boot_state(Some(&p), 100), BootMailbox::Corrupt(_)));
+        let _ = std::fs::remove_file(&p);
     }
 }
