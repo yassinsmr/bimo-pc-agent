@@ -192,16 +192,33 @@ pub fn present_mailbox(state: MailboxState, seq: u64) -> IslandGeometry {
     present_surface(&mailbox_surface(state, seq))
 }
 
+/// Boot surface: generic Resting, NOT mailbox Idle. No mailbox
+/// producer/reader is wired in production yet and the visible
+/// ledger lives outside the tool folder (spec 558), so the boot
+/// island must not claim "mailbox empty" about a ledger it never
+/// read (cycle 601 honesty fix).
+pub fn boot_surface() -> NeighbourSurface {
+    let (title, cause) = state_surface_text(IslandState::Resting);
+    NeighbourSurface {
+        trace_id: "boot".to_string(),
+        part: "boot".to_string(),
+        seq: 0,
+        state: IslandState::Resting,
+        title: title.to_string(),
+        cause: cause.to_string(),
+        fix_button: "شوف السجل".to_string(),
+    }
+}
+
 /// Boot present (2026-12-21 island witness failure): the agent
 /// loop blocks on the event bus and present() only ran inside
 /// per-event handling, so with no production event producer the
 /// renderer was never created and no island ever appeared.
 /// Present the honest resting surface once at boot, before the
-/// loop blocks. No proposal producer is wired in production, so
-/// mailbox Idle is the true state; the surface itself states
-/// execution is disabled. Display only, grants no authority.
+/// loop blocks. The surface itself states execution is
+/// disabled. Display only, grants no authority.
 pub fn present_boot() -> IslandGeometry {
-    present_mailbox(MailboxState::Idle, 0)
+    present_surface(&boot_surface())
 }
 
 /// Stub scope (council 290 condition 3): summary->island proves
@@ -1771,14 +1788,17 @@ mod mailbox_island_tests {
     #[test]
     fn boot_present_shows_honest_resting_surface() {
         // Boot path must produce the Resting geometry (the
-        // renderer-creating present call), with the mailbox-idle
-        // surface stating execution disabled — never fake calm
-        // about work that is not happening.
+        // renderer-creating present call), stating execution
+        // disabled — and must NOT claim the mailbox is empty:
+        // no mailbox reader is wired in production (cycle 601).
         let geo = present_boot();
         let resting = IslandGeometry::for_state(IslandState::Resting);
         assert_eq!((geo.width, geo.height), (resting.width, resting.height));
-        let surf = mailbox_surface(MailboxState::Idle, 0);
+        let surf = boot_surface();
         assert_eq!(surf.state, IslandState::Resting);
+        assert_eq!(surf.part, "boot");
         assert!(surf.cause.contains("التنفيذ معطّل"));
+        assert!(!surf.title.contains("صندوق البريد"), "{}", surf.title);
+        assert!(!surf.cause.contains("اقتراح"), "{}", surf.cause);
     }
 }

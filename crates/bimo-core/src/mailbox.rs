@@ -208,10 +208,14 @@ pub fn is_override(entries: &[Entry], decision: &Entry) -> bool {
             .any(|x| x.kind == Kind::Review && x.ref_seq == decision.ref_seq && x.seq < decision.seq)
 }
 
-pub fn derive_state(entries: &[Entry]) -> MailboxState {
+/// State at `now_secs`: an undecided proposal past its expiry is
+/// not awaiting anything — review/decision after expiry are
+/// rejected at append, so showing it as awaiting forever would
+/// latch the island on an impossible action (cycle 601).
+pub fn derive_state(entries: &[Entry], now_secs: u64) -> MailboxState {
     for p in entries.iter().rev().filter(|e| e.kind == Kind::Proposal) {
         let decided = entries.iter().any(|x| x.kind == Kind::Decision && x.ref_seq == p.seq);
-        if decided {
+        if decided || now_secs > p.expires_ts {
             continue;
         }
         let reviewed = entries.iter().any(|x| x.kind == Kind::Review && x.ref_seq == p.seq);
@@ -308,19 +312,19 @@ mod tests {
     fn two_key_flow_and_state() {
         let p = tmp("twokey");
         append(&p, 100, Author::Bimo, Kind::Proposal, 0, 1000, "settings: night profile").unwrap();
-        assert_eq!(derive_state(&replay(&p).unwrap()), MailboxState::AwaitingReview { proposal_seq: 1 });
+        assert_eq!(derive_state(&replay(&p).unwrap(), 110), MailboxState::AwaitingReview { proposal_seq: 1 });
         // proposer cannot review own proposal; yassin cannot review
         assert!(append(&p, 110, Author::Bimo, Kind::Review, 1, 0, "ok").is_err());
         assert!(append(&p, 110, Author::Yassin, Kind::Review, 1, 0, "ok").is_err());
         append(&p, 120, Author::Ganter, Kind::Review, 1, 0, "checked, reversible").unwrap();
-        assert_eq!(derive_state(&replay(&p).unwrap()), MailboxState::AwaitingYassin { proposal_seq: 1 });
+        assert_eq!(derive_state(&replay(&p).unwrap(), 130), MailboxState::AwaitingYassin { proposal_seq: 1 });
         // ganter/bimo can never decide
         assert!(append(&p, 130, Author::Ganter, Kind::Decision, 1, 0, "approve").is_err());
         assert!(append(&p, 130, Author::Bimo, Kind::Decision, 1, 0, "approve").is_err());
         let d = append(&p, 140, Author::Yassin, Kind::Decision, 1, 0, "approve").unwrap();
         let entries = replay(&p).unwrap();
         assert!(!is_override(&entries, &d));
-        assert_eq!(derive_state(&entries), MailboxState::Idle);
+        assert_eq!(derive_state(&entries, 150), MailboxState::Idle);
         // duplicate decision rejected
         assert!(append(&p, 150, Author::Yassin, Kind::Decision, 1, 0, "again").is_err());
     }
@@ -334,6 +338,12 @@ mod tests {
         append(&p, 160, Author::Bimo, Kind::Proposal, 0, 170, "late").unwrap();
         assert!(append(&p, 180, Author::Ganter, Kind::Review, 3, 0, "ok").is_err());
         assert!(append(&p, 180, Author::Yassin, Kind::Decision, 3, 0, "approve").is_err());
+        // Expired undecided proposal awaits nothing (cycle 601):
+        // before expiry it awaits review, after it the state is
+        // Idle, never a latched impossible action.
+        let entries = replay(&p).unwrap();
+        assert_eq!(derive_state(&entries, 170), MailboxState::AwaitingReview { proposal_seq: 3 });
+        assert_eq!(derive_state(&entries, 180), MailboxState::Idle);
     }
 
     #[test]

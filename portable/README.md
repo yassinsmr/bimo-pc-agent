@@ -49,6 +49,9 @@ Honest facts, no installer exists yet:
   before/after/rollback and the day/night profile diff live in
   `settings-recipes.md`; the Monday step-by-step pack with hard
   gates and the rollback card is `monday-session.md`.
-- Island states are mailbox-driven (`mailbox_surface` in
-  bimo-island): Idle rests, awaiting-review works, awaiting-Yassin
-  alerts; every surface states execution is disabled.
+- Island boot/event states are presented with honest Arabic text
+  stating execution is disabled. `mailbox_surface` in bimo-island
+  maps ledger states (Idle rests, awaiting-review works,
+  awaiting-Yassin alerts) but no mailbox reader is wired in
+  production yet, so the boot surface is generic Resting and
+  never claims the mailbox is empty.
