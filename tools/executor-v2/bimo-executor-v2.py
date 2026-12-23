@@ -228,7 +228,14 @@ class PlanError(ValueError):
 
 # Cycle 681 + council 3/3: vacuity is measured on visible content --
 # zero-width characters are not payload and not identity.
-_ZERO_WIDTH = "\u200b\u200c\u200d\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+_ZERO_WIDTH = ("\u200b\u200c\u200d\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c"
+               "\u202d\u202e\u2066\u2067\u2068\u2069"
+               # Cycle 689 council: rendered-blank format chars the
+               # first list missed -- word joiner, Arabic letter mark,
+               # combining grapheme joiner, Mongolian vowel separator,
+               # braille blank, hangul fillers. None is payload or
+               # identity; a needle of only these is blank.
+               "\u2060\u061c\u034f\u180e\u2800\u3164\uffa0")
 
 
 def _visible(text):
@@ -1283,7 +1290,10 @@ class Executor:
         if not isinstance(limit, int) or isinstance(limit, bool) \
                 or not (1 <= limit <= 300):
             raise PlanError("limit_invalid")
-        if "scope" in plan and (not isinstance(plan["scope"], str) or not plan["scope"]):
+        if "scope" in plan and (not isinstance(plan["scope"], str)
+                                or not _visible(plan["scope"])):
+            # Cycle 689: scope=" " substring-matches any spaced title
+            # -- a wildcard wearing a scope's clothes (step site too).
             raise PlanError("scope_invalid")
         deadline = plan.get("deadline_s", DEFAULT_DEADLINE_S)
         if not isinstance(deadline, (int, float)) or isinstance(deadline, bool) \
@@ -1302,7 +1312,8 @@ class Executor:
         verb = s.get("verb")
         if verb not in ALLOWED_VERBS:
             raise PlanError(f"step_{i}_verb_not_allowed")
-        if "scope" in s and (not isinstance(s["scope"], str) or not s["scope"]):
+        if "scope" in s and (not isinstance(s["scope"], str)
+                             or not _visible(s["scope"])):
             raise PlanError(f"step_{i}_scope_invalid")
         # Cycle 672: same truthiness class at step level --
         # first="false" bypassed click_text's ambiguity guard and
@@ -1354,11 +1365,26 @@ class Executor:
         # caller replaying with a new plan_id would click twice). Any
         # cache_key present must be a non-empty string, before any step.
         if "cache_key" in s and (not isinstance(s["cache_key"], str)
-                                 or not s["cache_key"]):
+                                 or not _visible(s["cache_key"])):
+            # Cycle 689 council: blank cache key = collision-prone
+            # identity; same visible-blank rule as text/scope.
             raise PlanError(f"step_{i}_bad_cache_key")
         if verb in ("wait_for_text", "assert_text", "assert_absent", "click_text", "if_text"):
             if not isinstance(s.get("text"), str) or not s["text"] or len(s["text"]) > 500:
                 raise PlanError(f"step_{i}_missing_text")
+            if not _visible(s["text"]):
+                # Cycle 689 + council 3/3: visible-blank needle was a
+                # universal match -- wait_for_text " " passed instantly
+                # as a gate, if_text " " took the then-branch,
+                # assert_text " " probe-failed so on_fail="skip"
+                # laundered it, assert_absent " " could never pass,
+                # click_text " " refused only incidentally via label
+                # identity (proven all). send/type_paste closed this
+                # class in 681/682; the probe/click verbs had not.
+                # Validation refusal, never a skippable probe. Floor
+                # is visible>=1: "7"/"+"/"OK" stay legit needles;
+                # short-needle specificity ("e") is a named residual.
+                raise PlanError(f"step_{i}_blank_text_forbidden")
         if verb in ("type_paste", "send", "submit", "cdp_type"):
             if not isinstance(s.get("text"), str) or len(s["text"]) > MAX_TEXT:
                 raise PlanError(f"step_{i}_bad_text")
@@ -1495,7 +1521,7 @@ class Executor:
             # an author believing it applied re-creates the defect.
             raise PlanError(f"step_{i}_first_not_supported_for_cdp")
         if verb in ("cdp_click", "cdp_type"):
-            if not isinstance(s.get("selector"), str) or not s["selector"] or len(s["selector"]) > 500:
+            if not isinstance(s.get("selector"), str) or not _visible(s["selector"]) or len(s["selector"]) > 500:
                 raise PlanError(f"step_{i}_bad_selector")
             if not isinstance(s.get("expect_url"), str) or not s["expect_url"]:
                 raise PlanError(f"step_{i}_cdp_needs_expect_url")
@@ -1507,7 +1533,7 @@ class Executor:
                     or CdpRoute._parse_needle(s["expect_url"]) is None:
                 raise PlanError(f"step_{i}_cdp_bad_expect_url")
         if verb in ("read_file", "list_dir"):
-            if not isinstance(s.get("name"), str) or not s["name"]:
+            if not isinstance(s.get("name"), str) or not _visible(s["name"]):
                 raise PlanError(f"step_{i}_missing_name")
             self._scoped_path(s["name"])  # raises if escaping base
         if verb == "if_text":
@@ -2027,7 +2053,11 @@ class Executor:
             lines, truncated = b.texts_ex(s.get("scope", scope), limit)
             if truncated:
                 raise PlanError("assert_absent_truncated_scan")
-            if any(s["text"] in t for t in lines):
+            # Cycle 689 council: assert_text matches the visible
+            # needle (_expect strips), assert_absent matched raw --
+            # " Calculator " passed BOTH assert_text and
+            # assert_absent (proven). One needle semantics.
+            if any(_visible(s["text"]) in t for t in lines):
                 raise PlanError("assert_absent_failed", category="probe")
         elif verb == "snapshot_text":
             return {"lines": b.texts(s.get("scope", scope), limit)}

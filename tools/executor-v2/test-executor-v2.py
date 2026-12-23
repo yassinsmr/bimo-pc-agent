@@ -2959,6 +2959,105 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
         self.assertFalse(out["ok"], out)
         self.assertIn("expect_text_too_weak", out["error"])
 
+    # Cycle 689 + council 3/3: visible-blank needle was a universal
+    # match (wait/if passed vacuously, assert_text laundered by
+    # on_fail=skip, assert_absent never passed, click_text refused
+    # only incidentally). Validation refusal for all five text verbs.
+    def test_blank_probe_text_refused_all_verbs(self):
+        W = {"foreground": ["Untitled - Notepad", "Save changes",
+                            "Delete account"]}
+        for verb in ("wait_for_text", "assert_text", "assert_absent",
+                     "click_text", "if_text"):
+            for text in (" ", "\t", "\u00a0", "\u200b", " \u202e ",
+                         "\u2060", "\u2800"):
+                ex, b = make(W)
+                step = {"verb": verb, "text": text}
+                if verb == "click_text":
+                    step["first"] = True
+                out = ex.run_plan({"plan_id": "c689", "steps": [step]})
+                self.assertFalse(out["ok"], (verb, repr(text), out))
+                self.assertEqual(out["error"],
+                                 "step_0_blank_text_forbidden",
+                                 (verb, repr(text)))
+                self.assertEqual(out["steps"], [])
+                self.assertEqual(b.clicks + b.typed + b.keys, [])
+
+    def test_blank_text_not_laundered_by_skip_or_late_step(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "c689s", "steps": [
+            {"verb": "assert_text", "text": " ", "on_fail": "skip"},
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200}]})
+        self.assertFalse(out["ok"], out); self.assertEqual(b.clicks, [])
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "c689l", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200},
+            {"verb": "wait_for_text", "text": "\u200b"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "step_1_blank_text_forbidden")
+        self.assertEqual(b.clicks, [])  # whole-plan validation first
+        # blank inside if_text branches refused too
+        ex, b = make()
+        out = ex.run_plan({"steps": [
+            {"verb": "if_text", "text": "Calculator",
+             "then": [{"verb": "assert_text", "text": " "}]}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("blank_text_forbidden", out["error"])
+        # "" keeps its precise earlier error
+        ex, b = make()
+        out = ex.run_plan({"steps": [{"verb": "assert_text", "text": ""}]})
+        self.assertEqual(out["error"], "step_0_missing_text")
+
+    def test_blank_scope_cache_selector_name_refused(self):
+        for scope in (" ", "\u200b", 123):
+            ex, b = make()
+            out = ex.run_plan({"scope": scope, "steps": [
+                {"verb": "assert_text", "text": "Calculator"}]})
+            self.assertFalse(out["ok"], scope)
+            self.assertEqual(out["error"], "scope_invalid")
+            ex, b = make()
+            out = ex.run_plan({"steps": [
+                {"verb": "assert_text", "text": "Calculator",
+                 "scope": scope}]})
+            self.assertFalse(out["ok"], scope)
+            self.assertEqual(out["error"], "step_0_scope_invalid")
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "c689c", "steps": [
+            {"verb": "cache_selector", "cache_key": " ", "x": 100,
+             "y": 200, "expect_text": "Calculator"}]})
+        self.assertEqual(out["error"], "step_0_bad_cache_key")
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "c689d", "steps": [
+            {"verb": "cdp_click", "selector": " ",
+             "expect_url": "https://example.com"}]})
+        self.assertEqual(out["error"], "step_0_bad_selector")
+        ex, b = make()
+        out = ex.run_plan({"steps": [
+            {"verb": "read_file", "name": "\u200b"}]})
+        self.assertEqual(out["error"], "step_0_missing_name")
+
+    def test_padded_assert_absent_matches_visible_needle(self):
+        # " Calculator " passed BOTH assert_text and assert_absent
+        # pre-689 (raw vs stripped needle). One semantics now.
+        ex, b = make()
+        out = ex.run_plan({"steps": [
+            {"verb": "assert_absent", "text": " Calculator "}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("assert_absent_failed", out["error"])
+        ex, b = make()
+        out = ex.run_plan({"steps": [
+            {"verb": "assert_absent", "text": " Notepad "}]})
+        self.assertTrue(out["ok"], out)
+
+    def test_short_visible_needles_still_legit(self):
+        for text in ("7", "+", "OK"):
+            ex, b = make({"foreground": ["Calculator", "7", "+", "OK"]})
+            out = ex.run_plan({"steps": [
+                {"verb": "wait_for_text", "text": text, "timeout_s": 1},
+                {"verb": "assert_text", "text": text}]})
+            self.assertTrue(out["ok"], (text, out))
+
     def test_step_key_table_drift_guard(self):
         # Council 688: table, STEP_KEYS and verb set must agree, so a
         # new verb/key cannot reintroduce silent-ignore by omission.
