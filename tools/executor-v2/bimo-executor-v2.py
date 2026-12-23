@@ -576,16 +576,31 @@ def _ordered_tokens(text, absent=False):
                 val = Fraction(coef)
             power = "KMGT".index(unit[0].upper()) + 1
             low = unit.casefold()
+            is_bits = low.endswith("bit") or unit[-1] == "b"
             if "ibi" in low:        # KiB/kibibyte/Kibit
                 mults = [1024 ** power]
-            elif low.endswith("bit") or unit[-1] == "b":
+            elif is_bits:
                 # kbit native bits; kb common denominator.
                 mults = [1000 ** power]
             else:                   # KB/kilobyte dual
                 mults = [1000 ** power, 1024 ** power]
-            toks = []
+            # Cycle 710 + council 2-1 (A2 park dissent
+            # recorded): cross-dimension bits<->bytes was
+            # parked 709 and laundered assert_absent --
+            # 8000 vs 1kb, 125 vs 1kbit, 8192 vs 1KiB,
+            # 128 vs 1Kibit (proven). One exact step only
+            # (bytes x8, bits /8 Fraction, never rounded),
+            # same prefix system, sign preserved, percent-
+            # bound ratio emits no cross value. Absent-only.
+            results = []
             for mult in mults:
-                res = val * mult
+                native = val * mult
+                results.append(native)
+                if not m.group(4):
+                    results.append(native / 8 if is_bits
+                                   else native * 8)
+            toks = []
+            for res in results:
                 if res >= 10 ** 18:
                     continue
                 if res.denominator == 1:
@@ -607,7 +622,7 @@ def _ordered_tokens(text, absent=False):
             r"(?<![\w.])([-+])?(\d+(?:[.,]\d+)?)[ \t-]?"
             r"(KiB|MiB|GiB|TiB|kB|KB|MB|GB|TB|Kibit|Mibit|"
             r"Gibit|Tibit|kbit|Kbit|Mbit|Gbit|Tbit|kb|Mb|Gb|Tb)"
-            r"(?![A-Za-z/])", _byte_unit, raw)
+            r"(%?)(?![A-Za-z/])", _byte_unit, raw)
         raw = re.sub(
             r"(?<![\w.])([-+])?(\d+(?:[.,]\d+)?|(?i:a|an|one|"
             r"two|three|four|five|six|seven|eight|nine|ten))"
@@ -615,7 +630,7 @@ def _ordered_tokens(text, absent=False):
             r"tebibytes?|kilobytes?|megabytes?|gigabytes?|"
             r"terabytes?|kibibits?|mebibits?|gibibits?|"
             r"tebibits?|kilobits?|megabits?|gigabits?|"
-            r"terabits?))(?![A-Za-z])", _byte_unit, raw)
+            r"terabits?))(%?)(?![A-Za-z])", _byte_unit, raw)
         # Cycle 706: OCR-confusable tokens (5OO/S00/SOO/l00)
         # laundered assert_absent (proven). Pre-casefold:
         # case is evidence (SOO numeric, soo a word).
@@ -2102,6 +2117,51 @@ def _absent_spaced_glued(t):
             if t2 == t:
                 break
             t = t2
+    # Cycle 710 + council 3/3 adopt-with-conditions:
+    # marker-prefixed vertical digit-word lists laundered
+    # assert_absent ("- five\n- zero\n- zero", numbered,
+    # */bullet/> forms vs 500, proven). Closed marker
+    # set, line-anchored, whitespace after marker (so
+    # -five/-5/1.5 never strip), each line marker + one
+    # digit word only, consistent marker family,
+    # numbered markers strictly sequential (A1 evasion
+    # dissent recorded; non-sequential = residual),
+    # >=3 lines for hyphen (negative ambiguity), >=2
+    # for other markers; two-line hyphen residual named.
+    _marker_re = re.compile(
+        r"^[ \t]*([-*\u2022>]|\d{1,3}[.)])[ \t]+(" +
+        _dw_elem + r")[ \t]*$")
+    _lines = t.split("\n")
+    _out, _i = [], 0
+    while _i < len(_lines):
+        _m = _marker_re.match(_lines[_i].rstrip("\r"))
+        if not _m:
+            _out.append(_lines[_i]); _i += 1; continue
+        _fam = "num" if _m.group(1)[0].isdigit() \
+            else _m.group(1)
+        _grp = [_m]; _j = _i + 1
+        while _j < len(_lines):
+            _m2 = _marker_re.match(_lines[_j].rstrip("\r"))
+            if not _m2:
+                break
+            _fam2 = "num" if _m2.group(1)[0].isdigit() \
+                else _m2.group(1)
+            if _fam2 != _fam:
+                break
+            _grp.append(_m2); _j += 1
+        _need = 3 if _fam == "-" else 2
+        _seq = True
+        if _fam == "num":
+            _nums = [int(re.match(r"\d+", g.group(1))
+                         .group(0)) for g in _grp]
+            _seq = all(b == a + 1 for a, b in
+                       zip(_nums, _nums[1:]))
+        if len(_grp) >= _need and _seq:
+            _out.append(" ".join(g.group(2) for g in _grp))
+        else:
+            _out.extend(_lines[_i:_j])
+        _i = _j
+    t = "\n".join(_out)
     t = re.sub(r"(?m)^[ \t]*" + _dw_elem +
                r"(?:[ \t]*\n[ \t]*" + _dw_elem + r"){2,}[ \t]*$",
                lambda m: m.group(0).replace("\n", " "), t)

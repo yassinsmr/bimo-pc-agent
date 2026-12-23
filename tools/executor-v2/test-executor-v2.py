@@ -4388,7 +4388,7 @@ console.log(JSON.stringify(out));
             self.assertTrue(exv2._absent_identity(needle, line),
                             (needle, line))
         for needle, line in [
-                ("8000", "total 1kb"), ("125", "total 1kbit"),
+                ("8000", "total 1kb"),  # kb=bits: cross is 125 (710)
                 ("102", "total 0.1KiB"),
                 ("103", "total 0.1KiB"),
                 ("500", "total version 5.0.0"),
@@ -4405,6 +4405,50 @@ console.log(JSON.stringify(out));
         ex, b = make({"foreground": ["Total five, zero, zero"]})
         out = ex.run_plan({"plan_id": "c709abs", "steps": [
             {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+    def test_cycle710_cross_dimension_markers(self):
+        # Cycle 710 + council 2-1 cross-dimension (A2 park
+        # dissent), 3/3 markers. Pre-fix proven: 125 vs
+        # 1kbit, 8192 vs 1KiB, 128 vs 1Kibit, 8000 vs
+        # 1 kilobyte, marker lists vs 500. Correction:
+        # 8000 vs 1kb is NOT equality (kb=1000 bits,
+        # cross=125 bytes); ambiguous kb-as-byte residual.
+        for needle, line in [
+                ("125", "total 1kbit"), ("125", "total 1kb"),
+                ("8000", "total 1KB"), ("8192", "total 1KB"),
+                ("8192", "total 1KiB"), ("128", "total 1Kibit"),
+                ("8000", "total 1 kilobyte"),
+                ("1000000", "total 125KB"),
+                ("125000", "total 1Mbit"),
+                ("-8000", "total -1KB"),
+                ("12000", "total 1.5KB"),
+                ("0.125", "total 0.001kbit"),
+                ("500", "- five\n- zero\n- zero"),
+                ("500", "1. five\n2. zero\n3. zero"),
+                ("500", "* five\n* zero\n* zero"),
+                ("500", "\u2022 five\n\u2022 zero\n\u2022 zero"),
+                ("500", "> five\n> zero\n> zero"),
+                ("50", "\u2022 five\n\u2022 zero")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("8000", "total 1kb"), ("8001", "total 1KB"),
+                ("-8000", "total 1KB"),
+                ("8000", "total 1KB%"),
+                ("50", "- five\n- zero"),
+                ("500", "1. five\n3. zero\n4. zero"),
+                ("500", "- five apples\n- zero oranges\n"
+                        "- zero returns"),
+                ("500", "-five\n-zero\n-zero")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        self.assertFalse(exv2._text_identity("8000", "1KB"))
+        self.assertFalse(exv2._text_identity(
+            "500", "- five\n- zero\n- zero"))
+        ex, b = make({"foreground": ["Total 1kbit"]})
+        out = ex.run_plan({"plan_id": "c710abs", "steps": [
+            {"verb": "assert_absent", "text": "125"}]})
         self.assertFalse(out["ok"], out)
 
 
