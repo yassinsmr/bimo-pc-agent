@@ -270,10 +270,26 @@ def _strip_marks(text):
     while legit expect "حَفْظ" mismatched label "حفظ". NFKD folds
     precomposed/presentation forms before marks are stripped, so
     été tokenizes as ete instead of collapsing to {t}."""
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", str(text))
-        if c not in _ZERO_WIDTH and c != "\u0640"  # tatweel: elongation, never identity
-        and unicodedata.category(c) not in ("Mn", "Me"))
+    # Cycle 695: decimal-digit script is presentation, not numeric
+    # identity -- "123" did not match "١٢٣" (proven), so
+    # assert_absent("123") passed with ١٢٣ on screen (false-absent
+    # laundering) and expect "123" failed against it. Fold every
+    # Nd digit to ASCII here, the one normalization all identity
+    # routes share (council 695 3/3). Digit-by-digit, never value:
+    # 007 stays != 7. This adds no No/Nl folding (Ⅻ stays Ⅻ);
+    # NFKD compat forms (², ①) were already folded before 695.
+    # Distinct-object risk (Report123 vs Report١٢٣ coexisting) is
+    # carried by click_text ambiguity refusal + exact precedence
+    # under first=true, not by keeping scripts apart here.
+    out = []
+    for c in unicodedata.normalize("NFKD", str(text)):
+        cat = unicodedata.category(c)
+        if c in _ZERO_WIDTH or c == "\u0640" or cat in ("Mn", "Me"):
+            continue
+        if cat == "Nd":
+            c = str(unicodedata.decimal(c))
+        out.append(c)
+    return "".join(out)
 
 
 # Cycle 690 + council 3/3: one text-hygiene predicate for every
@@ -1913,14 +1929,18 @@ class Executor:
                 return "label_mismatch"
             # Council 686: digits vanish from tokenization, so
             # "Save 7" matched "Save 17". Digit runs are identity too.
-            if not set(re.findall(r"\d+", str(needle))) <= \
-                    set(re.findall(r"\d+", str(label))):
+            # Cycle 695: digit runs compared folded -- raw \d+ kept
+            # "Save 123" != "Save ١٢٣" after _strip_marks folded.
+            if not set(re.findall(r"\d+", _folded(needle))) <= \
+                    set(re.findall(r"\d+", _folded(label))):
                 return "label_mismatch"
         else:
             # Tokenless needle ("7", "+"): substring fallback, but the
             # occurrence must not sit inside a longer alphanumeric run
             # -- "7" must not click "17", "+" must not click "+18".
-            n, lab = str(needle), str(label)
+            # Cycle 695: tokenless fallback on folded text too --
+            # raw substring kept "١٢٣" from binding label "123".
+            n, lab = _folded(_visible(needle)), _folded(label)
             pos = lab.find(n)
             while pos >= 0:
                 before = lab[pos - 1] if pos > 0 else ""
@@ -2174,6 +2194,15 @@ class Executor:
                                 else "click_text_label_mismatch")
             if len(eligible) > 1 and s.get("first") is not True:
                 raise PlanError("click_text_ambiguous")
+            if len(eligible) > 1:
+                # Council 695: first=true waives ambiguity, but an
+                # exact raw-label match outranks a folded-only one
+                # (123 vs ١٢٣ both eligible after digit folding --
+                # scan order must not pick the folded twin).
+                exact = [e for e in eligible
+                         if _visible(e["text"]) == _visible(s["text"])]
+                if exact:
+                    eligible = exact
             # Council 673: the matched element's label is the
             # evidence; identity refusals above precede this gate so
             # "Do not delete" + confirmed still refuses.

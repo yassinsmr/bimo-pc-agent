@@ -3485,6 +3485,76 @@ console.log(JSON.stringify(out));
             self.assertEqual(json.loads(r.stdout),
                              [["dangerous", 0]] * 3 + [["clicked", 1]])
 
+    # ---- cycle 695: decimal-digit script folding (Nd -> ASCII)
+    def test_digit_script_identity_both_directions(self):
+        # Pre-fix proven: "123" vs "١٢٣" False both ways, so
+        # assert_absent("123") passed with ١٢٣ on screen.
+        cases = [
+            ("123", "المجموع ١٢٣", True),
+            ("١٢٣", "Total 123", True),
+            ("123", "Total ۱۲۳", True),      # Extended Arabic-Indic
+            ("123", "Total १२३", True),      # Devanagari
+            ("1٢3", "Total 123", True),      # mixed scripts, one run
+            ("123", "Total 124", False),
+            ("123", "Total 1234", False),    # longer run is not identity
+            ("007", "Total ٧", False),       # script fold, not value fold
+            ("Save 123", "Save ١٢٣", True),
+        ]
+        for n, (needle, line, want) in enumerate(cases):
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": f"c695a{n}", "steps": [
+                {"verb": "assert_text", "text": needle}]})
+            self.assertEqual(out["ok"], want, (needle, line, out))
+
+    def test_assert_absent_digit_script_not_laundered(self):
+        ex, b = make({"foreground": ["المجموع ١٢٣"]})
+        out = ex.run_plan({"plan_id": "c695abs", "steps": [
+            {"verb": "assert_absent", "text": "123"}]})
+        self.assertFalse(out["ok"], out)
+        ex, b = make({"foreground": ["المجموع ١٢٤"]})
+        out = ex.run_plan({"plan_id": "c695absok", "steps": [
+            {"verb": "assert_absent", "text": "123"}]})
+        self.assertTrue(out["ok"], out)
+
+    def test_label_identity_digit_script(self):
+        ex, b = make({"foreground": ["Save"]})
+        self.assertIsNone(ex._label_identity("Save 123", "Save ١٢٣"))
+        self.assertIsNone(ex._label_identity("Save ١٢٣", "Save 123"))
+        self.assertEqual(ex._label_identity("Save 123", "Save ١٢٤"),
+                         "label_mismatch")
+        # Tokenless digit needle binds across scripts, bounded.
+        self.assertIsNone(ex._label_identity("١٢٣", "123"))
+        self.assertEqual(ex._label_identity("١٢٣", "1234"),
+                         "label_mismatch")
+        self.assertEqual(ex._label_identity("123", "١٢٣٤"),
+                         "label_mismatch")
+
+
+
+    def test_click_text_digit_twin_ambiguous_exact_wins_first(self):
+        # Council 695: Report123/Report١٢٣-style twins both eligible
+        # after folding -> ambiguous without first; with first, the
+        # exact raw label wins over scan order (folded twin first).
+        ex, b = make({"foreground": ["Room ١٢٣", "Room 123"]})
+        out = ex.run_plan({"plan_id": "c695amb", "steps": [
+            {"verb": "click_text", "text": "Room 123"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("ambiguous", out["error"])
+        self.assertEqual(b.clicks, [])
+        out = ex.run_plan({"plan_id": "c695first", "steps": [
+            {"verb": "click_text", "text": "Room 123", "first": True}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(110, 200)])  # exact twin, 2nd element
+        # No/Nl boundary: Roman numeral is not folded to digits.
+        ex, b = make({"foreground": ["Chapter Ⅻ"]})
+        out = ex.run_plan({"plan_id": "c695nl", "steps": [
+            {"verb": "assert_text", "text": "12"}]})
+        self.assertFalse(out["ok"], out)
+        # JS dangerous mirror: token set carries no digits, so the
+        # Python-only digit fold cannot drift it (council 695).
+        self.assertFalse(any(any(ch.isdigit() for ch in t)
+                             for t in exv2.CdpRoute._dangerous_tokens()))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
