@@ -2726,5 +2726,79 @@ class TestActivityRecheck685(unittest.TestCase):
         self.assertEqual(len(b.clicks), 2)
 
 
+class TestCycle686ClickTextIdentity(unittest.TestCase):
+    """Council 686: click_text substring recall clicked negated /
+    derived labels; identity filtering precedes ambiguity."""
+
+    def run1(self, win, step, pid="c686"):
+        ex, b = make({"foreground": win})
+        return ex.run_plan({"plan_id": pid, "steps": [step]}), b
+
+    def test_proven_defects_refuse(self):
+        cases = [(["Chat", "Do not save"], "save", "negated"),
+                 (["Doc", "Unsaved changes"], "saved", "mismatch"),
+                 (["Doc", "Ne pas enregistrer"], "enregistrer", "negated"),
+                 (["Doc", "Don't save"], "save", "negated"),
+                 (["Doc", "Do-not-save"], "save", "negated"),
+                 (["Calc", "17"], "7", "mismatch"),
+                 (["Doc", "Save 17"], "Save 1", "mismatch"),
+                 (["Doc", "+18"], "+", "mismatch")]
+        for i, (win, needle, kind) in enumerate(cases):
+            out, b = self.run1(win, {"verb": "click_text", "text": needle},
+                               pid=f"c686d{i}")
+            self.assertFalse(out["ok"], (win, needle, out))
+            self.assertIn(kind, out["error"], (win, needle, out))
+            self.assertEqual(b.clicks, [])
+
+    def test_legit_clicks_still_click(self):
+        cases = [(["App", "Save"], "Save"), (["App", "Save draft"], "Save"),
+                 (["Calc", "7"], "7"), (["Calc", "+"], "+"),
+                 (["App", "حفظ"], "حفظ"),
+                 (["App", "Do not save"], "Do not save")]
+        for i, (win, needle) in enumerate(cases):
+            out, b = self.run1(win, {"verb": "click_text", "text": needle},
+                               pid=f"c686l{i}")
+            self.assertTrue(out["ok"], (win, needle, out))
+            self.assertEqual(len(b.clicks), 1)
+
+    def test_identity_filter_before_ambiguity(self):
+        # Negated sibling must not make the eligible target ambiguous,
+        # and first=true selects among eligible only.
+        out, b = self.run1(["App", "Do not save", "Save"],
+                           {"verb": "click_text", "text": "Save"})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(120, 200)])  # the "Save" element
+        out, b = self.run1(["App", "Unsaved changes", "Save"],
+                           {"verb": "click_text", "text": "Save"},
+                           pid="c686amb2")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(b.clicks), 1)
+
+    def test_waivers_do_not_waive_identity(self):
+        for i, extra in enumerate(({"confirmed": True}, {"first": True})):
+            out, b = self.run1(["App", "Do not save"],
+                               {"verb": "click_text", "text": "save",
+                                **extra}, pid=f"c686w{i}")
+            self.assertFalse(out["ok"], out)
+            self.assertIn("negated", out["error"])
+            self.assertEqual(b.clicks, [])
+        # Full-label negated dangerous still needs confirmed.
+        out, b = self.run1(["App", "Do not delete"],
+                           {"verb": "click_text", "text": "Do not delete"},
+                           pid="c686w9")
+        self.assertFalse(out["ok"], out)
+        self.assertIn("dangerous", out["error"])
+        self.assertEqual(b.clicks, [])
+
+    def test_identity_refusal_not_on_fail_skipped(self):
+        ex, b = make({"foreground": ["App", "Do not save"]})
+        out = ex.run_plan({"plan_id": "c686skip", "steps": [
+            {"verb": "click_text", "text": "save", "on_fail": "skip"},
+            {"verb": "assert_text", "text": "App"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(len(out["steps"]), 1)  # plan aborted
+        self.assertEqual(b.clicks, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

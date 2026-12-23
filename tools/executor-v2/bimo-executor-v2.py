@@ -1001,8 +1001,14 @@ class CdpRoute:
     def _label_tokens(text):
         # Council 673: token-boundary matching -- substring tripped on
         # "Sender settings" (send) and trains reflexive confirmed=true.
-        return set(re.split(r"[^a-z\u0600-\u06ff]+",
-                            str(text).lower().replace("\u200b", ""))) - {""}
+        # Council 686: "Don't save" split into don/t/save, so the
+        # negation token "dont" could never occur and the negated
+        # label walked through. Expand n't (straight/curly) to "not"
+        # before splitting -- covers don't/can't/won't in every verb
+        # sharing this tokenizer.
+        t = str(text).lower().replace("\u200b", "")
+        t = t.replace("n't", " not").replace("n\u2019t", " not")
+        return set(re.split(r"[^a-z\u0600-\u06ff]+", t)) - {""}
 
     @classmethod
     def _dangerous_label(cls, text):
@@ -1582,22 +1588,51 @@ class Executor:
         if len(near) > 1:
             raise PlanError(f"{prefix}_ambiguous_element")
         label = near[0]["text"]
-        # Council 679: substring binds "saved" to "Unsaved changes";
-        # expect tokens must appear as label tokens (fallback substring
-        # only when expect carries no letter tokens, e.g. digits).
-        exp_tokens = CdpRoute._label_tokens(expect_text)
+        err = self._label_identity(expect_text, label)
+        if err:
+            raise PlanError(f"{prefix}_{err}")
+        return near[0]
+
+    def _label_identity(self, needle, label):
+        """One label-identity predicate for every click path (council
+        686): return None if `needle` denotes `label`, else
+        "label_mismatch" / "negated_label". Substring containment is
+        recall, never identity -- click_text was the one path checking
+        neither rule, so "save" clicked "Do not save" and "saved"
+        clicked "Unsaved changes" (proven)."""
+        # Council 679: needle tokens must appear as label tokens.
+        exp_tokens = CdpRoute._label_tokens(needle)
         if exp_tokens:
             if not exp_tokens <= CdpRoute._label_tokens(label):
-                raise PlanError(f"{prefix}_label_mismatch")
-        elif expect_text not in label:
-            raise PlanError(f"{prefix}_label_mismatch")
-        if self._norm_label(label) != self._norm_label(expect_text) and \
+                return "label_mismatch"
+            # Council 686: digits vanish from tokenization, so
+            # "Save 7" matched "Save 17". Digit runs are identity too.
+            if not set(re.findall(r"\d+", str(needle))) <= \
+                    set(re.findall(r"\d+", str(label))):
+                return "label_mismatch"
+        else:
+            # Tokenless needle ("7", "+"): substring fallback, but the
+            # occurrence must not sit inside a longer alphanumeric run
+            # -- "7" must not click "17", "+" must not click "+18".
+            n, lab = str(needle), str(label)
+            pos = lab.find(n)
+            while pos >= 0:
+                before = lab[pos - 1] if pos > 0 else ""
+                after = lab[pos + len(n)] if pos + len(n) < len(lab) else ""
+                if not before.isalnum() and not after.isalnum():
+                    break
+                pos = lab.find(n, pos + 1)
+            if pos < 0:
+                return "label_mismatch"
+        # A negated label names the opposite act; only naming the
+        # whole label expresses intent to perform it.
+        if self._norm_label(label) != self._norm_label(needle) and \
                 CdpRoute._label_tokens(label) & \
                 {"not", "no", "never", "dont", "don", "without",
                  "pas", "ne", "non", "jamais", "sans",
                  "لا", "لن", "لم", "عدم", "بدون"}:
-            raise PlanError(f"{prefix}_negated_label")
-        return near[0]
+            return "negated_label"
+        return None
 
     def _expect(self, text, scope, limit):
         # Council 681: match the visible identity (" Calculator "
@@ -1787,25 +1822,46 @@ class Executor:
             return {"clicked": el["text"][:80]}
         elif verb == "click_text":
             self._require_foreground_scope(s.get("scope", scope))
-            els = b.find_text_elements(s.get("scope", scope), s["text"], limit,
-                                       max_matches=1 if s.get("first") is True else 2)
+            # Cycle 686 + council 3/3: substring recall clicked
+            # negated/derived labels ("save"->"Do not save",
+            # "saved"->"Unsaved changes", proven) -- the identity
+            # predicate every sibling click path enforces was missing
+            # here. Identity/polarity filtering runs BEFORE ambiguity
+            # counting (first=true selects among identity-valid
+            # candidates only, never waives identity; confirmed=true
+            # waives the dangerous label only, never identity), so
+            # all substring candidates within the scan limit are
+            # collected. No eligible candidate: negated beats
+            # mismatch beats not-found, so recovery is named.
+            els = b.find_text_elements(s.get("scope", scope), s["text"],
+                                       limit, max_matches=max(limit, 2))
             if not els:
                 raise PlanError("click_text_not_found")
-            if len(els) > 1 and s.get("first") is not True:
+            eligible, refusals = [], []
+            for e in els:
+                err = self._label_identity(s["text"], e["text"])
+                if err:
+                    refusals.append(err)
+                else:
+                    eligible.append(e)
+            if not eligible:
+                raise PlanError("click_text_negated_label"
+                                if "negated_label" in refusals
+                                else "click_text_label_mismatch")
+            if len(eligible) > 1 and s.get("first") is not True:
                 raise PlanError("click_text_ambiguous")
-            # Council 673: validation checks the author's needle;
-            # needle "Save" matching element "Save and delete draft"
-            # passed. The matched element's label is the evidence;
-            # first=true waives ambiguity, never the label.
+            # Council 673: the matched element's label is the
+            # evidence; identity refusals above precede this gate so
+            # "Do not delete" + confirmed still refuses.
             if s.get("confirmed") is not True and \
-                    CdpRoute._dangerous_label(els[0]["text"]):
+                    CdpRoute._dangerous_label(eligible[0]["text"]):
                 raise PlanError("click_text_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(s.get("scope", scope))
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
-            b.click(els[0]["x"], els[0]["y"])
-            return {"clicked": els[0]["text"][:80]}
+            b.click(eligible[0]["x"], eligible[0]["y"])
+            return {"clicked": eligible[0]["text"][:80]}
         elif verb == "type_paste":
             eff_scope = s.get("scope", scope)
             self._require_foreground_scope(eff_scope)
@@ -2156,6 +2212,10 @@ class Executor:
                                               "click_cached_negated_label",
                                               "click_cached_identity_mismatch",
                                               "click_cached_dangerous_label_needs_confirmed_true",
+                                              # Council 686: click_text
+                                              # identity refusals abort.
+                                              "click_text_label_mismatch",
+                                              "click_text_negated_label",
                                               "cache_stale_recache_required",
                                               "cache_scope_mismatch",
                                               "cdp_selector_ambiguous",
