@@ -534,6 +534,41 @@ def _ordered_tokens(text, absent=False):
         # sequences concatenate and compose (⓹⓪⓪+1).
         for glyph, digit in _ENCLOSED_DIGITS.items():
             raw = raw.replace(glyph, digit)
+        # Cycle 708: keycap sequences (5 + VS16 + U+20E3)
+        # laundered digit sequences; strip the keycap mark
+        # so the plain digits concatenate (council A1+A3).
+        raw = re.sub(r"(\d)\ufe0f?\u20e3", r"\1", raw)
+        # Cycle 708: byte units laundered assert_absent --
+        # 512 vs 0.5KiB, 1024 vs 1KiB, 1000 vs 1KB all
+        # passed falsely (proven). Pre-casefold: case is
+        # evidence (1kb = kilobits, parked residual).
+        # KiB family exact 1024^n; KB family dual-emits
+        # 1000^n and 1024^n (ambiguity blocks, council
+        # 708 A1 over A3 single-convention; A2 park
+        # dissent recorded). Integral results only.
+        def _byte_unit(m):
+            from fractions import Fraction
+            sign, coef, unit = m.group(1) or "", m.group(2), \
+                m.group(3)
+            if "," in coef:
+                whole, frac = coef.split(",")
+                coef = whole + frac if len(frac) == 3 \
+                    and whole not in ("", "0") \
+                    else whole + "." + frac
+            val = Fraction(coef)
+            power = "KMGT".index(unit[0].upper()) + 1
+            mults = [1024 ** power] if unit[1] == "i" \
+                else [1000 ** power, 1024 ** power]
+            toks = []
+            for mult in mults:
+                res = val * mult
+                if res.denominator == 1 and res < 10 ** 18:
+                    toks.append("%sv%d" % (sign, res))
+            return m.group(0) + "".join(" " + x for x in toks)
+        raw = re.sub(
+            r"(?<![\w.])([-+])?(\d+(?:[.,]\d+)?)[ \t-]?"
+            r"(KiB|MiB|GiB|TiB|kB|KB|MB|GB|TB)"
+            r"(?![A-Za-z/])", _byte_unit, raw)
         # Cycle 706: OCR-confusable tokens (5OO/S00/SOO/l00)
         # laundered assert_absent (proven). Pre-casefold:
         # case is evidence (SOO numeric, soo a word).
@@ -1014,9 +1049,17 @@ def _roman_value(tok):
 # len-2 all-confusable, misspellings, vague quantifiers,
 # telemetry/kill-switch/shadow, scope_kind, provenance.
 _ENCLOSED_DIGITS = {}
-for _base in (0x2460, 0x24F5, 0x2776, 0x2780, 0x278A):
+# Cycle 708: parenthesized (⑸) and digit-full-stop (⒈)
+# enclosed digits were missing -- ⑸⓪⓪ laundered 500
+# (proven); multi-digit enclosed ⑩-⑳/⒑-⒛ expand too
+# (council 708 A1+A3 explicit map over A2 contiguous-only).
+for _base in (0x2460, 0x24F5, 0x2776, 0x2780, 0x278A,
+              0x2474, 0x2488):
     for _i in range(9):
         _ENCLOSED_DIGITS[chr(_base + _i)] = str(_i + 1)
+for _base in (0x2469, 0x247D, 0x2491):
+    for _i in range(11):
+        _ENCLOSED_DIGITS[chr(_base + _i)] = str(_i + 10)
 _ENCLOSED_DIGITS["\u24ea"] = "0"      # circled zero
 _ENCLOSED_DIGITS["\U0001f10d"] = "0"  # negative circled zero
 _OCR_MAP = {"O": "0", "o": "0", "I": "1", "l": "1",
@@ -1931,6 +1974,116 @@ def _absent_spaced_glued(t):
                r"(?![\w])",
                lambda m: m.group(0) + " "
                + re.sub(sp, "", m.group(1)), t)
+    # Cycle 708 + council 3/3 majority-narrowed. Proven
+    # pre-fix laundering: 500 vs five zero zero / five 0 0 /
+    # 5 zero zero / five_hundred / five.hundred, 123 vs
+    # one two three / un deux trois, 55 vs double five,
+    # 105 vs one oh five, 6 vs half a dozen.
+    # Half + dozen/score/gross fixed table (A1+A3 over A2
+    # park); result + base constituent, no stoplist.
+    for _word, _val, _base in (("dozen", 6, 12),
+                               ("score", 10, 20),
+                               ("gross", 72, 144)):
+        t = re.sub(r"(?<![\w])half[ -](?:an? )?" + _word +
+                   r"(?![\w])",
+                   lambda m, v=_val, b=_base:
+                   m.group(0) + " v%d v%d" % (v, b), t)
+    # Separator-glued multiplier/scale (five_hundred,
+    # 5_hundred, cinq_cent): [_./] with no spaces becomes
+    # a space only between a known multiplier/scale and a
+    # scale word, feeding the word parser below (A3
+    # narrow exception; numeric . / joins stay parked).
+    _sep_mult = "|".join(sorted(
+        list(mult_words) + list(scales) +
+        ["cent", "cents", "mille", "milliard",
+         "خمس", "خمسه", "ثلاث", "ثلاثه", "اربع", "اربعه",
+         "ست", "سته", "سبع", "سبعه", "ثمان", "تسع", "تسعه",
+         "مايه", "ميه", "الف", "مليون"],
+        key=len, reverse=True))
+    _sep_scale = ("hundred|thousand|million|billion|"
+                  "cent|cents|mille|milliard|مايه|ميه|الف|"
+                  "مليون")
+    for _ in range(3):
+        t = re.sub(r"(?<![\w])(\d{1,2}|" + _sep_mult +
+                   r")[_./](" + _sep_scale + r")(?![^\W_])",
+                   r"\1 \2", t)
+    # Digit-word sequences (five zero zero, one-two-three,
+    # un deux trois, خمسه صفر صفر), mixed digit/word runs
+    # (five 0 0, 5 zero zero, five 00), oh=0 gated on a
+    # true digit token, double/triple prefix repetition.
+    # Substrings >=2 emitted, expanded cap 15 (A1+A3 over
+    # A2 >=3-only; A2 dissent recorded). Comma/newline
+    # lists stay parked.
+    _dw = {"zero": 0, "one": 1, "two": 2, "three": 3,
+           "four": 4, "five": 5, "six": 6, "seven": 7,
+           "eight": 8, "nine": 9,
+           "un": 1, "une": 1, "deux": 2, "trois": 3,
+           "quatre": 4, "cinq": 5, "sept": 7, "huit": 8,
+           "neuf": 9,
+           "صفر": 0, "واحد": 1, "واحده": 1, "احد": 1,
+           "اثنان": 2, "اثنين": 2, "اثنا": 2, "اثنتان": 2,
+           "جوج": 2, "زوج": 2, "ثلاثه": 3, "ثلاث": 3,
+           "تلاته": 3, "تلات": 3, "اربعه": 4, "اربع": 4,
+           "خمسه": 5, "خمس": 5, "سته": 6, "ست": 6,
+           "سبعه": 7, "سبع": 7, "ثمانيه": 8, "ثماني": 8,
+           "ثمان": 8, "تسعه": 9, "تسع": 9}
+    _dw_alt = "|".join(sorted(_dw, key=len, reverse=True))
+    _elem = (r"(?:(?:double|triple)[ \t]?(?:oh|" + _dw_alt +
+             r"|\d)|oh|" + _dw_alt + r"|0{2,3}|\d)")
+    _dw_re = re.compile(
+        r"(?<![\w])([-+])?(" + cur + r")?(" + _elem +
+        r"(?:(?:[ \t]+|-)" + _elem + r"){0,14})"
+        r"([%\u066a" + _CURRENCY +
+        r"]|dh|usd|eur|gbp)?(?![\w])")
+
+    def _digit_words(m):
+        run = m.group(3)
+        digits, has_word, has_true = [], False, False
+        for tok in re.split(r"[ \t]+|-", run):
+            if tok in ("double", "triple"):
+                digits.append(("R", 2 if tok == "double"
+                               else 3))
+                has_word = True
+            elif tok == "oh":
+                digits.append("0")
+                has_word = True
+            elif tok in _dw:
+                digits.append(str(_dw[tok]))
+                has_word = has_true = True
+            else:
+                digits.append(tok)
+                has_true = True
+        expanded = []
+        for d in digits:
+            if isinstance(d, tuple):
+                if expanded and isinstance(expanded[-1],
+                                           tuple):
+                    return m.group(0)
+                expanded.append(("R", d[1]))
+            else:
+                expanded.append(d)
+        out, i = [], 0
+        while i < len(expanded):
+            if isinstance(expanded[i], tuple):
+                if i + 1 >= len(expanded):
+                    return m.group(0)
+                out.append(expanded[i + 1] * expanded[i][1])
+                i += 2
+            else:
+                out.append(expanded[i])
+                i += 1
+        s = "".join(out)
+        if not has_word or not has_true or len(s) < 2 \
+                or len(s) > 15:
+            return m.group(0)
+        subs = []
+        for a in range(len(s)):
+            for b in range(a + 2, len(s) + 1):
+                if s[a:b] not in subs:
+                    subs.append(s[a:b])
+        suffix = m.group(4) or m.group(2) or ""
+        return _emit(m.group(0), m.group(1), subs, suffix)
+    t = _dw_re.sub(_digit_words, t)
     return t
 
 

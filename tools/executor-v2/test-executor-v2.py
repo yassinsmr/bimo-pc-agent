@@ -4284,6 +4284,76 @@ console.log(JSON.stringify(out));
             {"verb": "assert_absent", "text": "500"}]})
         self.assertFalse(out["ok"], out)
 
+    def test_cycle708_digit_words_units(self):
+        # Cycle 708 + council 3/3 majority-narrowed.
+        # Pre-fix proven: 500 vs five zero zero / five 0 0 /
+        # five_hundred / five.hundred, 123 vs one two three,
+        # 55 vs double five, 105 vs one oh five, 6 vs half
+        # a dozen, 500 vs parenthesized-enclosed, 512 vs
+        # 0.5KiB, 1000 vs 1KB. Parked: comma lists, bits
+        # 1kb, five.three, spelled units.
+        for needle, line in [
+                ("500", "total five zero zero"),
+                ("123", "total one two three"),
+                ("123", "code one-two-three"),
+                ("123", "total un deux trois"),
+                ("500", "total \u062e\u0645\u0633\u0629 "
+                        "\u0635\u0641\u0631 \u0635\u0641\u0631"),
+                ("500", "total five double zero"),
+                ("55", "total double five"),
+                ("555", "total triple five"),
+                ("56", "total double five six"),
+                ("105", "total one oh five"),
+                ("500", "total five 0 0"),
+                ("500", "total 5 zero zero"),
+                ("500", "total five 00"),
+                ("2026", "year two zero two six"),
+                ("23", "total one two three four"),
+                ("500", "total five_hundred"),
+                ("500", "total 5_hundred"),
+                ("500", "total five.hundred"),
+                ("500", "total five/hundred"),
+                ("500000", "total five_hundred_thousand"),
+                ("500", "total cinq_cent"),
+                ("6", "total half a dozen"),
+                ("10", "total half a score"),
+                ("72", "total half a gross"),
+                ("500", "total \u2478\u24ea\u24ea"),
+                ("500", "total 5\ufe0f\u20e30\ufe0f\u20e3"
+                        "0\ufe0f\u20e3"),
+                ("512", "total 0.5KiB"),
+                ("1024", "total 1KiB"),
+                ("1536", "total 1.5KiB"),
+                ("1000", "total 1KB"), ("1024", "total 1KB"),
+                ("1048576", "total 1MiB"),
+                ("-500", "total -five zero zero"),
+                ("$500", "total $five zero zero"),
+                ("500%", "total five zero zero%")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500", "total five. Hundred people"),
+                ("6", "total half a scoreboard"),
+                ("1000", "total 1kb"), ("512", "total 0.5kb"),
+                ("500", "total 5/100"),
+                ("500", "total version 5.0.0"),
+                ("123", "total one, two, three"),
+                ("55", "double check"), ("5", "oh my"),
+                ("1100", "total one hundred"),
+                ("204", "total twenty-four"),
+                ("500", "total five_hundreds")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "five zero zero"),
+                ("512", "0.5KiB"), ("6", "half a dozen")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        ex, b = make({"foreground": ["Total five zero zero"]})
+        out = ex.run_plan({"plan_id": "c708abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
