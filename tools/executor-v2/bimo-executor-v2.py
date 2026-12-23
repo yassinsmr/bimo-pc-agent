@@ -1217,14 +1217,24 @@ class CdpRoute:
         return set(re.split(r"[\W\d_]+", t)) - {""}
 
     @classmethod
-    def _dangerous_label(cls, text):
+    def _dangerous_tokens(cls):
         # Cycle 691: the list itself must pass the same tokenizer --
         # إرسال normalizes to ارسال, so comparing normalized tokens
         # against the raw list silently un-gated it (proven).
+        # Cycle 694 + council 3/3: the JS mirror in click_selector
+        # still received the RAW list, so the in-page gate clicked
+        # إرسال/ارسال unconfirmed (proven executing the generated
+        # JS in Node) while Python refused. One normalized token
+        # set, derived here, is the single source both sides
+        # consume; no raw-list comparison remains in any route.
         danger = set()
         for w in cls.DANGEROUS_LABELS:
             danger |= cls._label_tokens(w)
-        return bool(cls._label_tokens(text) & danger)
+        return danger
+
+    @classmethod
+    def _dangerous_label(cls, text):
+        return bool(cls._label_tokens(text) & cls._dangerous_tokens())
 
     @classmethod
     def _unique_js(cls, selector):
@@ -1250,21 +1260,38 @@ class CdpRoute:
               "e.getAttribute('aria-disabled')==='true'))return 'disabled';"
               "if(e.getClientRects&&!e.getClientRects().length)"
               "return 'not_visible';"
-              "if(!%s){const _lab=((e.innerText||e.textContent||'')+' '+"
-              "(e.value||'')+' '+(e.getAttribute?e.getAttribute('aria-label')||'':'')"
-              "+' '+(e.title||'')+' '+(e.alt||''))"
-              # Cycle 691: same mark normalization as Python --
-              # diacritic/zero-width Delete must not slip the gate.
-              ".toLowerCase().normalize('NFKD')"
-              ".replace(/[\\u200b-\\u200f\\u2060\\ufeff\\u00ad\\u061c"
-              "\\u034f\\u180e\\u2800\\u3164\\uffa0\\u0640]/g,'')"
+              # Council 694: every label source, union -- a benign
+              # aria-label must not hide dangerous visible text (or
+              # vice versa), placeholder/aria-labelledby count, and
+              # a child of a dangerous interactive ancestor inherits
+              # its label. Empty/icon-only stays dangerous (below).
+              "if(!%s){const _src=x=>x?((x.innerText||x.textContent||'')+' '"
+              "+(x.value||'')+' '+(x.placeholder||'')+' '"
+              "+(x.getAttribute?(x.getAttribute('aria-label')||''):'')+' '"
+              "+(x.title||'')+' '+(x.alt||'')):'';"
+              "let _lab=_src(e);"
+              "const _anc=e.closest?e.closest('button,a,[role=button],input'):null;"
+              "if(_anc&&_anc!==e)_lab+=' '+_src(_anc);"
+              "const _by=e.getAttribute?e.getAttribute('aria-labelledby'):null;"
+              "if(_by)for(const _id of _by.split(/\\s+/)){"
+              "const _t=document.getElementById&&document.getElementById(_id);"
+              "if(_t)_lab+=' '+_src(_t)}"
+              # Cycle 691/694: same normalization as Python --
+              # diacritic/zero-width/bidi Delete must not slip the
+              # gate; strip set mirrors _ZERO_WIDTH + tatweel, and
+              # ß/ς get their casefold expansions toLowerCase lacks.
+              "_lab=_lab.toLowerCase().normalize('NFKD')"
+              ".replace(/ß/g,'ss').replace(/ς/g,'σ')"
+              ".replace(/[\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069"
+              "\\u2060\\ufeff\\u00ad\\u061c\\u034f\\u180e\\u2800"
+              "\\u3164\\uffa0\\u0640]/g,'')"
               ".replace(/\\p{Mn}|\\p{Me}/gu,'');"
               "const _tok=new Set(_lab.split(/[^\\p{L}]+/u));"
               "if(!_lab.trim()||%s.some(_w=>_tok.has(_w)))return 'dangerous'}"
               "e.scrollIntoView();e.click();return 'clicked'})()"
               ) % (guard, self._unique_js(selector),
                    json.dumps(confirmed is True),
-                   json.dumps(self.DANGEROUS_LABELS))
+                   json.dumps(sorted(self._dangerous_tokens())))
         r = self._eval(js, target)
         errors = {"url_mismatch": "cdp_url_mismatch",
                   "not_found": "cdp_selector_not_found",

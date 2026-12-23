@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local tests for executor v2 (FakeBackend — PC not needed, PC stays OFF)."""
-import importlib.util, json, os, sys, tempfile, threading, time, unittest
+import importlib.util, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, unittest
 
 spec = importlib.util.spec_from_file_location(
     "exv2", os.path.join(os.path.dirname(os.path.abspath(__file__)), "bimo-executor-v2.py"))
@@ -3364,6 +3364,126 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
              "expect_text": "Alice"}]})
         self.assertFalse(out["ok"], out); self.assertEqual(b.sent, [])
         self.assertNotIn(0x0D, b.keys)
+
+    # ---- cycle 694: CDP JS dangerous gate, normalized single source
+    def _cdp_js(self, confirmed=False):
+        cap = {}
+        def transport(js):
+            cap["js"] = js
+            return "clicked"
+        route = exv2.CdpRoute(transport=transport)
+        route.click_selector("#go", None, confirmed=confirmed)
+        return cap["js"]
+
+    def test_cdp_js_embeds_normalized_dangerous_tokens(self):
+        # Council 694: parity is parsed from the actual generated
+        # JS (exact set equality), derived from the source constant
+        # -- the next DANGEROUS_LABELS edit is self-testing. Pre-fix
+        # the JS embedded the raw list (إرسال) and clicked it.
+        js = self._cdp_js()
+        m = re.search(r"(\[[^\]]*\])\.some\(_w=>_tok\.has\(_w\)\)", js)
+        self.assertIsNotNone(m, js)
+        self.assertEqual(set(json.loads(m.group(1))),
+                         exv2.CdpRoute._dangerous_tokens())
+        for w in exv2.CdpRoute.DANGEROUS_LABELS:
+            self.assertTrue(exv2.CdpRoute._dangerous_label(w), w)
+
+    def test_cdp_js_gate_node_differential(self):
+        # Council 694: execute the real generated JS in Node over
+        # every dangerous entry + mutated corpus; JS outcome must
+        # agree with Python _dangerous_label on every label, and
+        # confirmed=true clicks exactly the dangerous ones through.
+        if not shutil.which("node"):
+            self.skipTest("node unavailable")
+        labels = list(exv2.CdpRoute.DANGEROUS_LABELS) + [
+            "ارسال", "حَذْف", "إرســـال", "إرسال الآن", "حذف الملف",
+            " Delete ", "ＤＥＬＥＴＥ", "de\u202ele\u202cte",
+            "send-now", "Delete account", "حفظ", "إرسالية",
+            "resend", "Sender settings", "straße", "İstanbul",
+            "οδος", "", "OK",
+        ]
+        harness = """
+const fs=require('fs');
+const [jsPath, labelsPath]=process.argv.slice(2);
+const js=fs.readFileSync(jsPath,'utf8');
+const labels=JSON.parse(fs.readFileSync(labelsPath,'utf8'));
+const out=[];
+for(const lab of labels){
+  let clicks=0;
+  const e={innerText:lab,textContent:lab,value:'',placeholder:'',
+    title:'',alt:'',disabled:false,
+    getAttribute:()=>null,getClientRects:()=>[{}],
+    scrollIntoView(){},click(){clicks++}};
+  global.document={querySelectorAll:()=>[e],getElementById:()=>null};
+  global.location={hostname:'x.test',protocol:'https:',port:'',
+    pathname:'/',username:''};
+  out.push([eval(js),clicks]);
+}
+console.log(JSON.stringify(out));
+"""
+        with tempfile.TemporaryDirectory() as td:
+            for name, confirmed in (("open", False), ("conf", True)):
+                js_p = os.path.join(td, name + ".js")
+                lab_p = os.path.join(td, "labels.json")
+                har_p = os.path.join(td, "harness.js")
+                pathlib.Path(js_p).write_text(self._cdp_js(confirmed))
+                pathlib.Path(lab_p).write_text(json.dumps(labels))
+                pathlib.Path(har_p).write_text(harness)
+                r = subprocess.run(["node", har_p, js_p, lab_p],
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                results = json.loads(r.stdout)
+                for lab, (res, clicks) in zip(labels, results):
+                    dangerous = (not lab.strip()
+                                 or exv2.CdpRoute._dangerous_label(lab))
+                    if confirmed:
+                        self.assertEqual((res, clicks), ("clicked", 1), lab)
+                    elif dangerous:
+                        self.assertEqual((res, clicks), ("dangerous", 0), lab)
+                    else:
+                        self.assertEqual((res, clicks), ("clicked", 1), lab)
+
+    def test_cdp_js_gate_label_sources_union(self):
+        # Council 694: benign visible text cannot hide a dangerous
+        # aria-labelledby/placeholder/ancestor label (and vice versa
+        # is the differential corpus above).
+        if not shutil.which("node"):
+            self.skipTest("node unavailable")
+        harness = """
+const fs=require('fs');const js=fs.readFileSync(process.argv[2],'utf8');
+function run(e,byId){let clicks=0;e.click=()=>clicks++;
+  global.document={querySelectorAll:()=>[e],
+    getElementById:id=>(byId||{})[id]||null};
+  global.location={hostname:'x.test',protocol:'https:',port:'',
+    pathname:'/',username:''};
+  return [eval(js),clicks];}
+const base={innerText:'حفظ',textContent:'حفظ',value:'',placeholder:'',
+  title:'',alt:'',disabled:false,getClientRects:()=>[{}],
+  scrollIntoView(){}};
+const out=[];
+// aria-labelledby -> حذف
+out.push(run({...base,getAttribute:n=>n==='aria-labelledby'?'lbl':null},
+  {lbl:{innerText:'حذف',textContent:'حذف',getAttribute:()=>null}}));
+// placeholder إرسال on an input
+out.push(run({...base,placeholder:'إرسال',getAttribute:()=>null}));
+// child span inside dangerous ancestor button
+const anc={innerText:'إرسال',textContent:'إرسال',value:'',
+  placeholder:'',title:'',alt:'',getAttribute:()=>null};
+out.push(run({...base,getAttribute:()=>null,closest:()=>anc}));
+// benign everything clicks
+out.push(run({...base,getAttribute:()=>null,closest:()=>null}));
+console.log(JSON.stringify(out));
+"""
+        with tempfile.TemporaryDirectory() as td:
+            js_p = os.path.join(td, "gate.js")
+            har_p = os.path.join(td, "harness.js")
+            pathlib.Path(js_p).write_text(self._cdp_js())
+            pathlib.Path(har_p).write_text(harness)
+            r = subprocess.run(["node", har_p, js_p],
+                               capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout),
+                             [["dangerous", 0]] * 3 + [["clicked", 1]])
 
 
 if __name__ == "__main__":
