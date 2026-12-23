@@ -528,6 +528,52 @@ def _ordered_tokens(text, absent=False):
         # (improper 11/2): absent 1½ is mixed 1 + 1/2 (703).
         for glyph, (num, den) in _VULGAR.items():
             raw = raw.replace(glyph, " %df%d " % (num, den))
+        # Cycle 705: vinculum (combining overline U+0305 /
+        # U+203E = x1000, double U+033F = x1000000) pre-marked
+        # before mark-strip erases it: V-overline = 5000,
+        # D-overline = 500000. Whole-numeral and per-letter
+        # readings both emitted (XV-overline = 15000 and
+        # 10+5000); letters retained as constituents.
+        def _vinculum(m):
+            seq = m.group(0)
+            letters = re.findall(r"[IVXLCDMivxlcdm]", seq)
+            mults = []
+            for part in re.finditer(
+                    r"([IVXLCDMivxlcdm])"
+                    r"(\u0305|\u203e|\u033f)?", seq):
+                mults.append(1000000 if part.group(2) == "\u033f"
+                             else 1000 if part.group(2) else 1)
+            upper = "".join(letters).upper()
+            whole = _roman_value(upper)
+            vals = []
+            if whole:
+                vals.append(whole * max(mults))
+            per = sum(_ROMAN_VALS[c] * mult
+                      for c, mult in zip(upper, mults))
+            # Suffix reading: plain prefix + overlined tail.
+            tail = 0
+            for c, mult in zip(reversed(upper),
+                               reversed(mults)):
+                if mult == 1 and tail:
+                    break
+                tail += _ROMAN_VALS[c] * mult
+            head = _roman_value(upper[:len(upper)
+                                       - sum(1 for x in mults
+                                             if x > 1)]) \
+                if any(x > 1 for x in mults) else None
+            if head and tail:
+                vals.append(head + tail)
+            if per:
+                vals.append(per)
+            return upper + "".join(
+                " v%d" % v for v in dict.fromkeys(vals))
+        raw = re.sub(
+            r"(?<![\w])(?:[IVXLCDMivxlcdm]"
+            r"(?:\u0305|\u203e|\u033f))+", _vinculum, raw)
+        raw = re.sub(
+            r"(?<![\w])[IVXLCDM]{1,14}"
+            r"(?:[IVXLCDM](?:\u0305|\u203e|\u033f))+",
+            _vinculum, raw)
         # Mark Roman numerals before casefold erases the
         # uppercase signal (704): D = 500, XIV = 14.
         raw = _mark_roman(raw)
@@ -1033,6 +1079,54 @@ def _lex():
     lex["ربع"] = ("f", (1, 4))
     lex["ثلث"] = ("f", (1, 3))
     lex["تلت"] = ("f", (1, 3))
+    # Cycle 705: ordinals (AR masc/fem, definite/bare, folded
+    # forms; EN; FR). Compounds parse additively: الحادي عشر
+    # 1+10, الحادي والعشرون 1+20, twenty-first 20+1; subspan
+    # emission is the established over-match (704).
+    ar_ord = {"اول": 1, "اولي": 1, "حادي": 1, "حاديه": 1,
+              "ثاني": 2, "ثانيه": 2, "ثالث": 3, "ثالثه": 3,
+              "رابع": 4, "رابعه": 4, "خامس": 5, "خامسه": 5,
+              "سادس": 6, "سادسه": 6, "سابع": 7, "سابعه": 7,
+              "ثامن": 8, "ثامنه": 8, "تاسع": 9, "تاسعه": 9,
+              "عاشر": 10, "عاشره": 10}
+    for w, v in list(ar_ord.items()):
+        lex[w] = ("a", v)
+        lex["ال" + w] = ("a", v)
+    for w, v in (("العشرون", 20), ("العشرين", 20),
+                 ("الثلاثون", 30), ("الثلاثين", 30),
+                 ("الاربعون", 40), ("الاربعين", 40),
+                 ("الخمسون", 50), ("الخمسين", 50),
+                 ("الستون", 60), ("الستين", 60),
+                 ("السبعون", 70), ("السبعين", 70),
+                 ("الثمانون", 80), ("الثمانين", 80),
+                 ("التسعون", 90), ("التسعين", 90),
+                 ("المايه", 100), ("الميه", 100),
+                 ("الالف", 1000)):
+        lex[w] = ("a", v)
+    for w, v in (("first", 1), ("second", 2), ("third", 3),
+                  ("fourth", 4), ("fifth", 5), ("sixth", 6),
+                  ("seventh", 7), ("eighth", 8), ("ninth", 9),
+                  ("eleventh", 11), ("twelfth", 12),
+                  ("thirteenth", 13), ("fourteenth", 14),
+                  ("fifteenth", 15), ("sixteenth", 16),
+                  ("seventeenth", 17), ("eighteenth", 18),
+                  ("nineteenth", 19), ("twentieth", 20),
+                  ("thirtieth", 30), ("fortieth", 40),
+                  ("fiftieth", 50), ("sixtieth", 60),
+                  ("seventieth", 70), ("eightieth", 80),
+                  ("ninetieth", 90)):
+        lex[w] = ("a", v)
+    for w, v in (("premier", 1), ("premiere", 1),
+                  ("deuxieme", 2), ("troisieme", 3),
+                  ("quatrieme", 4), ("cinquieme", 5),
+                  ("sixieme", 6), ("septieme", 7),
+                  ("huitieme", 8), ("neuvieme", 9),
+                  ("dixieme", 10), ("onzieme", 11),
+                  ("douzieme", 12), ("vingtieme", 20),
+                  ("trentieme", 30), ("quarantieme", 40),
+                  ("cinquantieme", 50), ("soixantieme", 60),
+                  ("centieme", 100)):
+        lex[w] = ("a", v)
     return lex
 
 
@@ -1105,6 +1199,467 @@ def _parse_num_words(words):
     if ordinal and value:
         out.add(_frac_token(1, value))
     return out
+
+
+# Cycle 705 + council 3/3 (A2 park-vernacular overruled 2-1,
+# consistent 702-704 no-exemption; false-abort cost recorded):
+# function/power/factorial forms laundered assert_absent --
+# 500 vs sqrt(250000), 3 vs log10(1000)/log(1000), 120 vs 5!,
+# 25 vs 5^2/5 squared, 1024 vs 2^10, 5000 vs V-vinculum,
+# 5 vs Arabic ordinal (proven). Absent-only v-token emission,
+# constituents retained, symmetric extraction, action exact
+# raw. Exact Fraction where the value is exact; irrational
+# results emit multi-scale interval tokens (precision-matched
+# rounded displays, A2 condition). Ambiguous operators dual-
+# emit: bare log = base10+ln+base2, a^b also xor, 5!! also
+# factorial+punctuation, vinculum whole+per-letter. Sign /
+# currency / percent affixes bind to the emitted value.
+# Caps pre-estimated (factorial <=100, power result digits
+# bounded); over-cap/nested-gamma/OCR/misspellings/vague
+# quantifiers/lowercase-single-Roman are named residuals.
+_OP = (r"[+\-]?v?\d{1,18}(?:d\d{1,18}|f\d{1,18}"
+       r"|r\d{1,18}q\d{1,2})?[kmb%]?")
+_PRE = r"([+\-]?[$\u20ac\u00a3\u00a5]?"
+_PRE += r"|[$\u20ac\u00a3\u00a5][+\-]?)"
+_SUF = r"(%|[$\u20ac\u00a3\u00a5])?"
+
+
+def _op_values(tok):
+    """Operand token -> list of exact Fractions and/or
+    ('i', lo, hi) intervals. Internal pipeline forms
+    (0d25, 1f4, v500, range, magnitude) accepted."""
+    from fractions import Fraction
+    tok = tok.strip()
+    sign = 1
+    if tok[:1] in "+-":
+        sign = -1 if tok[0] == "-" else 1
+        tok = tok[1:]
+    tok = tok.lstrip("v")
+    pct = tok.endswith("%")
+    if pct:
+        tok = tok[:-1]
+    mag = ""
+    if tok[-1:] in "kmb" and tok[:-1].isdigit():
+        mag, tok = tok[-1], tok[:-1]
+    vals = []
+    m = re.match(r"^(\d+)r(\d+)q(\d+)$", tok)
+    if m:
+        center = Fraction(int(m.group(1)), 10 ** int(m.group(3)))
+        half = Fraction(int(m.group(2)),
+                        2 * 10 ** int(m.group(3)))
+        vals.append(("i", center - half, center + half))
+    elif re.match(r"^\d+d\d+$", tok):
+        w, f = tok.split("d")
+        vals.append(Fraction(int(w + f), 10 ** len(f)))
+    elif re.match(r"^\d+f\d+$", tok):
+        n, d = tok.split("f")
+        if int(d):
+            vals.append(Fraction(int(n), int(d)))
+    elif tok.isdigit():
+        vals.append(Fraction(int(tok)))
+        # Grouped-join ambiguity: log(0.001) arrives as 0001;
+        # decimal-shift readings dual-emit (over-match safe).
+        if len(tok) > 1 and tok.startswith("0") and int(tok):
+            for k in range(1, len(tok)):
+                vals.append(Fraction(int(tok), 10 ** k))
+    if mag and vals and isinstance(vals[0], Fraction):
+        rng = _mag_range(tok, mag)
+        if rng:
+            lo, hi, scale = rng
+            vals = [("i", Fraction(lo, scale),
+                     Fraction(hi, scale))]
+    out = []
+    for v in vals:
+        if isinstance(v, tuple):
+            out.append(("i", sign * v[1], sign * v[2])
+                       if sign > 0 else ("i", sign * v[2],
+                                          sign * v[1]))
+            if pct:
+                out.append(("i", out[-1][1] / 100,
+                            out[-1][2] / 100))
+        else:
+            out.append(sign * v)
+            if pct:
+                out.append(sign * v / 100)
+    return out
+
+
+def _emit_values(vals, sign, unit, percent):
+    """Exact/interval values -> signed v tokens with affixes.
+    Percent emits both v<val>% and the scaled v<val/100>."""
+    import math
+    from fractions import Fraction
+    toks = []
+    for v in vals:
+        if sign == "-":
+            v = ("i", -v[2], -v[1]) if isinstance(v, tuple) \
+                else -v
+        variants = [(v, unit or "")]
+        if percent:
+            variants = [(v, "%"),
+                        (("i", v[1] / 100, v[2] / 100)
+                         if isinstance(v, tuple) else v / 100,
+                         "")]
+        for val, suf in variants:
+            if isinstance(val, tuple):
+                lo, hi = float(val[1]), float(val[2])
+                if not (math.isfinite(lo)
+                        and math.isfinite(hi)):
+                    continue
+                pre = ""
+                if hi < 0:
+                    pre, lo, hi = "-", -hi, -lo
+                elif sign == "+" and lo >= 0:
+                    pre = "+"
+                mid = (lo + hi) / 2
+                for s in range(2, 9):
+                    center = round(mid * 10 ** s)
+                    if center <= 0:
+                        continue
+                    step = int(math.ceil((hi - lo) * 10 ** s)) + 2
+                    toks.append("%sv%dr%dq%d%s"
+                                % (pre, center, step, s, suf))
+                if mid >= 100:
+                    step = int(math.ceil(hi - lo)) \
+                        + int(math.ceil(mid / 250000)) + 2
+                    toks.append("%sv%dr%dq0%s"
+                                % (pre, round(mid), step, suf))
+            else:
+                pre = "-" if val < 0 else \
+                    ("+" if sign == "+" else "")
+                a = abs(val)
+                core = str(a.numerator) if a.denominator == 1 \
+                    else _frac_token(a.numerator, a.denominator)
+                if core:
+                    toks.append("%sv%s%s" % (pre, core, suf))
+    return list(dict.fromkeys(toks))
+
+
+def _affix_parts(m, t, suf_idx):
+    pre = m.group(1) or ""
+    sign = "-" if "-" in pre else ("+" if "+" in pre else "")
+    # A minus glued to a preceding digit/letter is subtraction
+    # or a separator, not this value's sign (100-5^2).
+    if sign and m.start() > 0 \
+            and (t[m.start() - 1].isalnum()):
+        sign = ""
+    unit = next((c for c in pre
+                 if c in "$\u20ac\u00a3\u00a5"), "")
+    suf = m.group(suf_idx) or ""
+    percent = suf == "%"
+    if suf and suf != "%":
+        unit = suf
+    return sign, unit, percent
+
+
+def _int_root(x, n):
+    if x < 0:
+        return None
+    r = round(x ** (1.0 / n)) if x else 0
+    for cand in range(max(0, r - 2), r + 3):
+        if cand ** n == x:
+            return cand
+    return None
+
+
+def _root_values(vals, n):
+    import math
+    from fractions import Fraction
+    out = []
+    for v in vals:
+        if isinstance(v, tuple):
+            lo, hi = float(v[1]), float(v[2])
+            if lo < 0 and n % 2 == 0:
+                continue
+            f = lambda x: math.copysign(abs(x) ** (1.0 / n), x)
+            out.append(("i", f(lo), f(hi)))
+        elif v < 0 and n % 2 == 0:
+            continue
+        else:
+            rn = _int_root(abs(v.numerator), n)
+            rd = _int_root(v.denominator, n)
+            if rn is not None and rd:
+                out.append(Fraction(-rn if v < 0 else rn, rd))
+            else:
+                x = math.copysign(abs(float(v)) ** (1.0 / n),
+                                  float(v))
+                out.append(("i", x, x))
+    return out
+
+
+def _log_values(vals, bases):
+    import math
+    from fractions import Fraction
+    out = []
+    for v in vals:
+        for base in bases:
+            if isinstance(v, tuple):
+                lo, hi = float(v[1]), float(v[2])
+                if lo <= 0:
+                    continue
+                if base == "e":
+                    out.append(("i", math.log(lo), math.log(hi)))
+                else:
+                    out.append(("i", math.log(lo, base),
+                                math.log(hi, base)))
+            elif v <= 0:
+                continue
+            elif base != "e" and _log_exact(v, base) is not None:
+                out.append(_log_exact(v, base))
+            elif v == 1:
+                out.append(Fraction(0))
+            else:
+                x = math.log(float(v)) if base == "e" \
+                    else math.log(float(v), base)
+                out.append(("i", x, x))
+    return out
+
+
+def _log_exact(v, base):
+    from fractions import Fraction
+    for k in range(-30, 31):
+        if Fraction(base) ** k == v:
+            return Fraction(k)
+    return None
+
+
+def _power_values(bases, exps):
+    import math
+    from fractions import Fraction
+    out = []
+    for b in bases:
+        for e in exps:
+            if isinstance(e, tuple):
+                continue
+            if isinstance(b, tuple):
+                lo, hi = float(b[1]), float(b[2])
+                if lo < 0 or abs(float(e)) > 100:
+                    continue
+                vals = sorted([lo ** float(e), hi ** float(e)])
+                if all(math.isfinite(x) for x in vals):
+                    out.append(("i", vals[0], vals[1]))
+            elif e.denominator == 1:
+                k = int(e)
+                digits = len(str(abs(b.numerator))) \
+                    + len(str(b.denominator))
+                if abs(k) > 1000 or digits * max(1, abs(k)) > 600:
+                    continue
+                if b == 0 and k <= 0:
+                    continue
+                out.append(b ** k)
+            elif b >= 0 and e.denominator <= 10 \
+                    and abs(e.numerator) <= 100:
+                rooted = _root_values([b], e.denominator)
+                out.extend(_power_values(
+                    rooted, [Fraction(e.numerator)]))
+            elif b > 0:
+                x = float(b) ** float(e)
+                if math.isfinite(x):
+                    out.append(("i", x, x))
+    return out
+
+
+def _content_values(content):
+    content = content.strip()
+    if re.fullmatch(_OP, content):
+        return _op_values(content)
+    last = re.search(r"(?<![\w])(" + _OP + r")\s*$", content)
+    if last and re.search(
+            r"[+\-*/^!]|sqrt|cbrt|log|squared|cubed|factorial",
+            content[:last.start()]):
+        return _op_values(last.group(1))
+    first = re.match(r"(" + _OP + r")(?![\w])", content)
+    if first:
+        return _op_values(first.group(1))
+    return []
+
+
+def _absent_func_power(t):
+    import math
+    from fractions import Fraction
+
+    def finish(m, vals, suf_idx):
+        if not vals:
+            return m.group(0)
+        sign, unit, percent = _affix_parts(m, t, suf_idx)
+        toks = _emit_values(vals, sign, unit, percent)
+        return m.group(0) + (" " + " ".join(toks) if toks
+                             else "")
+
+    # Power chain a^b^c: right-associative + pair readings.
+    chain_re = re.compile(
+        r"(?<![\w.])" + _PRE + r"(" + _OP + r")\s*\^\s*"
+        r"(" + _OP + r")\s*\^\s*(" + _OP + r")" + _SUF
+        + r"(?![\w]|\.\d)")
+
+    def _chain(m):
+        a, b, c = (_op_values(m.group(i)) for i in (2, 3, 4))
+        vals = _power_values(a, _power_values(b, c))
+        vals += _power_values(a, b) + _power_values(b, c)
+        return finish(m, vals, 5)
+    t = chain_re.sub(_chain, t)
+
+    # Factorial: n! / n!! (dual) / n factorial / factorial of n.
+    fact_re = re.compile(
+        r"(?<![\w.])" + _PRE + r"(" + _OP + r")\s*(!{1,2})"
+        + _SUF + r"(?![\w]|\.\d)")
+    fact_word_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"(?:(" + _OP + r")\s+(double\s+)?factorial"
+        r"|(double\s+)?factorial\s+of\s+(" + _OP + r"))"
+        + _SUF + r"(?![\w]|\.\d)")
+
+    def _fact_vals(vals, double):
+        out = []
+        for v in vals:
+            if isinstance(v, tuple) or v.denominator != 1 \
+                    or not 0 <= v <= 100:
+                continue
+            n = int(v)
+            out.append(Fraction(math.factorial(n)))
+            if double:
+                d = 1
+                for k in range(n, 0, -2):
+                    d *= k
+                out.append(Fraction(d))
+        return out
+    t = fact_re.sub(
+        lambda m: finish(m, _fact_vals(
+            _op_values(m.group(2)), m.group(3) == "!!"), 4), t)
+    t = fact_word_re.sub(
+        lambda m: finish(m, _fact_vals(
+            _op_values(m.group(2) or m.group(5)),
+            bool(m.group(3) or m.group(4))), 6), t)
+
+    # Squared/cubed and power phrases.
+    sq_re = re.compile(
+        r"(?<![\w.])" + _PRE + r"(" + _OP + r")\s+"
+        r"(squared|cubed)" + _SUF + r"(?![\w]|\.\d)")
+    phrase_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"(?:(" + _OP + r")\s+(?:to\s+the\s+power\s+of"
+        r"|raised\s+to(?:\s+the\s+power\s+of)?)\s+(" + _OP + r")"
+        r"|(square|cube)\s+of\s+(" + _OP + r"))"
+        + _SUF + r"(?![\w]|\.\d)")
+
+    def _sq(m):
+        return finish(m, _power_values(
+            _op_values(m.group(2)),
+            [Fraction(2 if m.group(3) == "squared" else 3)]), 4)
+
+    def _phrase(m):
+        if m.group(4):
+            return finish(m, _power_values(
+                _op_values(m.group(5)),
+                [Fraction(2 if m.group(4) == "square" else 3)]), 6)
+        return finish(m, _power_values(
+            _op_values(m.group(2)), _op_values(m.group(3))), 6)
+    t = sq_re.sub(_sq, t)
+    t = phrase_re.sub(_phrase, t)
+
+    # Functions with parenthesized or bare operand.
+    func_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"(sqrt|cbrt|log10|log2|log|ln|lg)\s*"
+        r"(?:_?(10|2)\s*)?"
+        r"(?:\(([^()]{1,80}|[^()]{0,40}\([^()]{1,40}\)\s+v\d[^\s)]{0,30})\)"
+        r"|of\s+(" + _OP + r")|\s+(" + _OP + r"))"
+        + _SUF + r"(?![\w]|\.\d)")
+    root_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"(?:\^(\d{1,2})\s*)?(\u221a|\u221b)\s*"
+        r"(?:\(([^()]{1,80})\)|(" + _OP + r"))"
+        + _SUF + r"(?![\w]|\.\d)")
+    root_phrase_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"(square|cube|fourth|fifth|sixth|seventh|eighth"
+        r"|ninth|tenth|\d{1,2}(?:st|nd|rd|th))(?:\s+v\d+)?\s+root\s+of\s+"
+        r"(" + _OP + r")" + _SUF + r"(?![\w]|\.\d)")
+    log_phrase_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"log(?:arithm)?\s+base\s+(" + _OP + r")\s+of\s+"
+        r"(" + _OP + r")" + _SUF + r"(?![\w]|\.\d)")
+
+    def _func(m):
+        name = m.group(2)
+        content = m.group(4)
+        vals = _content_values(content) if content is not None \
+            else _op_values(m.group(5) or m.group(6))
+        if name == "sqrt":
+            out = _root_values(vals, 2)
+        elif name == "cbrt":
+            out = _root_values(vals, 3)
+        elif name == "ln":
+            out = _log_values(vals, ["e"])
+        elif name in ("log10", "lg") or m.group(3) == "10":
+            out = _log_values(vals, [10])
+        elif name == "log2" or m.group(3) == "2":
+            out = _log_values(vals, [2])
+        else:  # bare log: base10 + ln + base2 dual reading
+            out = _log_values(vals, [10, "e", 2])
+        return finish(m, out, 7)
+
+    def _root(m):
+        n = int(m.group(2)) if m.group(2) else \
+            (2 if m.group(3) == "\u221a" else 3)
+        if not 2 <= n <= 10:
+            return m.group(0)
+        vals = _content_values(m.group(4)) \
+            if m.group(4) is not None else _op_values(m.group(5))
+        return finish(m, _root_values(vals, n), 6)
+
+    def _root_phrase(m):
+        word = m.group(2)
+        n = {"square": 2, "cube": 3, "fourth": 4, "fifth": 5,
+             "sixth": 6, "seventh": 7, "eighth": 8,
+             "ninth": 9, "tenth": 10}.get(word)
+        if n is None:
+            n = int(re.match(r"\d+", word).group(0))
+        if not 2 <= n <= 10:
+            return m.group(0)
+        return finish(m, _root_values(
+            _op_values(m.group(3)), n), 4)
+
+    def _log_phrase(m):
+        bases = [int(b) for b in _op_values(m.group(2))
+                 if not isinstance(b, tuple)
+                 and b.denominator == 1 and 2 <= b <= 1000]
+        return finish(m, _log_values(
+            _op_values(m.group(3)), bases), 4)
+    t = func_re.sub(_func, t)
+    t = root_re.sub(_root, t)
+    t = root_phrase_re.sub(_root_phrase, t)
+    t = log_phrase_re.sub(_log_phrase, t)
+
+    # Single power a^b / a**b, parenthesized base/exponent,
+    # plus xor dual reading for integer operands.
+    pow_re = re.compile(
+        r"(?<![\w.])" + _PRE
+        + r"(?:\(\s*(" + _OP + r")\s*\)|(" + _OP + r"))"
+        r"\s*(?:\*\*|\^)\s*"
+        r"(?:\(\s*(" + _OP + r")\s*\)|(" + _OP + r"))"
+        + _SUF + r"(?![\w]|\.\d)")
+
+    def _pow(m):
+        bases = _op_values(m.group(2) or m.group(3))
+        exps = _op_values(m.group(4) or m.group(5))
+        vals = []
+        for b in bases:
+            for e in exps:
+                if not isinstance(b, tuple) \
+                        and not isinstance(e, tuple) \
+                        and b.denominator == e.denominator == 1 \
+                        and 0 <= b < 2 ** 63 \
+                        and 0 <= e < 2 ** 63:
+                    vals.append(Fraction(int(b) ^ int(e)))
+        vals += _power_values(bases, exps)
+        return finish(m, vals, 6)
+    t = pow_re.sub(_pow, t)
+    # Composition: function/power result squared, nested func.
+    t = sq_re.sub(_sq, t)
+    t = func_re.sub(_func, t)
+    t = root_re.sub(_root, t)
+    return t
 
 
 def _absent_words_expr(t):
@@ -1252,6 +1807,10 @@ def _absent_words_expr(t):
         if not out:
             return expr
         return expr + " " + " ".join(dict.fromkeys(out))
+    t = expr_re.sub(_expr, t)
+    # Cycle 705: functions/power/factorial, then expressions
+    # again so v-results compose (sqrt(250000)+1, 5^2+1).
+    t = _absent_func_power(t)
     t = expr_re.sub(_expr, t)
     return t
 

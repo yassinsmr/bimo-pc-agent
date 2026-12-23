@@ -4083,5 +4083,84 @@ console.log(JSON.stringify(out));
         self.assertFalse(out["ok"], out)
 
 
+    def test_cycle705_func_power_factorial(self):
+        # Cycle 705 + council 3/3 (A2 park-vernacular
+        # overruled 2-1). Pre-fix proven laundering: 500 vs
+        # sqrt(250000), 3 vs log10(1000)/log(1000), 120 vs
+        # 5!, 25 vs 5^2, 5000 vs V-vinculum, 5 vs ordinal.
+        # Absent-only v emission, exact Fraction or
+        # multi-scale intervals, dual ambiguous readings
+        # (bare log bases, xor, 5!!, vinculum), affixes bind.
+        for needle, line in [
+                ("500", "total sqrt(250000)"),
+                ("500", "total \u221a250000"),
+                ("0.5", "sqrt(0.25)"), ("0.5", "sqrt(1/4)"),
+                ("500", "sqrt(2.5e5)"),
+                ("3", "log10(1000)"), ("3", "log(1000)"),
+                ("10", "log(1024)"), ("3", "log2(8)"),
+                ("3", "log_2(8)"), ("3", "log\u2082(8)"),
+                ("3", "lg(1000)"), ("-3", "log(0.001)"),
+                ("3", "log base 2 of 8"),
+                ("120", "total 5!"), ("15", "total 5!!"),
+                ("120", "total 5!!"), ("120", "5 factorial"),
+                ("120", "factorial of 5"),
+                ("25", "5^2"), ("25", "5\u00b2"),
+                ("1024", "2^10"), ("8", "2^10"),
+                ("0.25", "2^-2"), ("0.25", "2\u207b\u00b2"),
+                ("512", "2^3^2"), ("26", "5^2+1"),
+                ("501", "sqrt(250000)+1"),
+                ("25", "5 squared"), ("125", "5 cubed"),
+                ("500", "square root of 250000"),
+                ("2", "cbrt(8)"), ("2", "\u221b8"),
+                ("2", "\u2074\u221a16"),
+                ("2", "fourth root of 16"),
+                ("5000", "total V\u0305"),
+                ("500000", "total D\u0305"),
+                ("15000", "X\u0305V\u0305"),
+                ("5010", "XV\u0305"), ("4000", "I\u0305V\u0305"),
+                ("5", "الخامس"), ("5", "المرتبة الخامسة"),
+                ("11", "الحادي عشر"),
+                ("21", "الحادي والعشرون"),
+                ("25", "الخامس والعشرون"), ("1", "الأولى"),
+                ("5", "fifth"), ("21", "twenty-first"),
+                ("-500", "-sqrt(250000)"),
+                ("5", "sqrt(250000)%"),
+                ("500%", "sqrt(250000)%"),
+                ("$500", "$sqrt(250000)"),
+                ("1.41", "sqrt(2)"), ("1.4142", "sqrt(2)"),
+                ("2", "sqrt(sqrt(16))"),
+                ("22.36", "sqrt(250+250)"),
+                ("36", "3!^2"), ("16", "5!!+1"),
+                ("250000", "sqrt(250000) squared"),
+                ("3", "27^(1/3)"),
+                ("total 500", "total sqrt(250000)"),
+                ("sqrt(250000)", "total 500")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("501", "sqrt(250000)"),
+                ("500000", "V\u0305"), ("6", "الخامس"),
+                ("4", "log10(1000)"), ("121", "5!"),
+                ("-25", "5^2")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "sqrt(250000)"), ("25", "5^2"),
+                ("5", "الخامس")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        forms = ["500", "sqrt(250000)", "5^2", "five hundred"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Total sqrt(250000)"]})
+        out = ex.run_plan({"plan_id": "c705abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
