@@ -2563,6 +2563,79 @@ class TestKeyIdentity683(unittest.TestCase):
         self.assertIn("key_modifier_held", out["error"])
         self.assertEqual(b.keys, [])
 
+    # Cycle 684: held-modifier guard covered only key (683) --
+    # proven type_paste/click_text executed ok with modifier held
+    # (Ctrl+click, Shift+Enter). Council 3/3: guard semantic
+    # delivery verbs, exempt move/open/close/cdp, partial error
+    # after paste, completeness classification.
+    def test_held_modifier_refuses_semantic_verbs_zero_effects(self):
+        cases = [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "click_text", "text": "Calculator"},
+            {"verb": "type_paste", "text": "hello",
+             "expect_text": "Calculator"},
+            {"verb": "send", "text": "hello", "confirmed": True,
+             "expect_text": "Calculator"},
+            {"verb": "submit", "text": "hello", "confirmed": True,
+             "expect_text": "Calculator"},
+        ]
+        for i, step in enumerate(cases):
+            ex, b = make()
+            b.modifier_down_flag = True
+            if step["verb"] not in ("send", "submit"):
+                step = dict(step, on_fail="skip")  # dangerous: no skip
+            out = ex.run_plan({"plan_id": f"m684-{i}",
+                               "override_activity": True,
+                               "steps": [step,
+                                         {"verb": "assert_text",
+                                          "text": "Calculator"}]})
+            self.assertFalse(out["ok"], step["verb"])
+            self.assertIn("_modifier_held", out["error"])
+            self.assertEqual((b.clicks, b.typed, b.keys, b.sent),
+                             ([], [], [], []), step["verb"])
+
+    def test_modifier_pressed_after_paste_partial_error(self):
+        ex, b = make()
+        orig = b.type_paste
+        def paste_then_hold(text, restore=True):
+            orig(text, restore)
+            b.modifier_down_flag = True  # Shift pressed mid-send
+        b.type_paste = paste_then_hold
+        out = ex.run_plan({"plan_id": "m684partial", "steps": [
+            {"verb": "send", "text": "hello", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("send_modifier_held_after_paste", out["error"])
+        self.assertEqual(b.typed, ["hello"])  # pasted, Enter withheld
+        self.assertEqual(b.keys, [])
+
+    def test_modifier_exempt_verbs_and_positive_control(self):
+        ex, b = make()
+        b.modifier_down_flag = True
+        out = ex.run_plan({"plan_id": "m684exempt", "steps": [
+            {"verb": "open_app", "app": "calculator"},
+            {"verb": "snapshot_text"}]})
+        self.assertTrue(out["ok"], out)
+        b.modifier_down_flag = False
+        out = ex.run_plan({"plan_id": "m684ok", "steps": [
+            {"verb": "type_paste", "text": "hello",
+             "expect_text": "Calculator"},
+            {"verb": "click_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+
+    def test_every_verb_classified_for_modifier_guard(self):
+        exempt = {"move", "open_app", "close_app", "cdp_click",
+                  "cdp_type"}
+        readonly = {"wait_ms", "cache_selector", "wait_for_text",
+                    "assert_text", "assert_absent", "snapshot_text",
+                    "snapshot_elements", "read_window", "cdp_health",
+                    "cdp_page_text", "ocr_text", "if_text",
+                    "read_file", "list_dir", "delete"}
+        self.assertEqual(exv2.ALLOWED_VERBS,
+                         exv2.MODIFIER_GUARDED_VERBS | exempt | readonly)
+        self.assertFalse(exv2.MODIFIER_GUARDED_VERBS & exempt)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

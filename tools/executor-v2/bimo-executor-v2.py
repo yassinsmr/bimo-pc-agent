@@ -85,6 +85,21 @@ ACTIVITY_GUARDED_VERBS = INPUT_VERBS | {"open_app", "close_app"}
 # override_activity/confirmed -- consent granted before the drag
 # began is not consent to hijack it -- and never on_fail-skipped.
 MOUSE_UP_GUARDED_VERBS = ACTIVITY_GUARDED_VERBS
+# Cycle 684 + council 3/3: held physical modifier guard covered only
+# `key` (683) -- proven type_paste/click_text/open_app executed ok
+# with a modifier held (Ctrl+click = new tab/selection, Shift+Enter
+# in send = newline not send, Alt+paste/click = menu/properties).
+# Guard follows delivery semantics: verbs whose synthetic delivery
+# meaning changes under a held modifier. move (hover only; drag-copy
+# needs a button, already mouse-guarded), open_app/close_app
+# (programmatic Popen/WM_CLOSE, semantics unchanged; close may be
+# recovery) and cdp_* (pure DOM dispatch, no synthetic fallback --
+# verified: keybd/mouse_event exist only in backend primitives)
+# are exempt. Refusal not waivable, never on_fail-skipped; send/
+# submit pre-Enter refusal is a distinct after-paste partial error
+# so no caller blind-retries into a double paste.
+MODIFIER_GUARDED_VERBS = {"click_xy", "click_cached", "click_text",
+                          "type_paste", "key", "send", "submit"}
 FORBIDDEN_KEYS = {"shell", "cmd", "command", "exec", "script", "exe", "url_exec"}
 # Cycle 672 council: a typo'd safety flag (override_activty,
 # dry_rnu, frist) was silently dropped and the plan ran with
@@ -216,6 +231,8 @@ class FakeBackend:
     def move(self, x, y): self.moves.append((x, y))
     def mouse_button_down(self): return self.mouse_down
     def modifier_down(self): return self.modifier_down_flag
+    def held_modifiers(self):
+        return ["ctrl"] if self.modifier_down_flag else []
     def type_paste(self, text, restore=True):
         if getattr(self, "clipboard_non_text", False):
             raise PlanError("clipboard_non_text_refused")
@@ -506,6 +523,8 @@ class WindowsBackend:
         # between check and SetCursorPos) is narrowed, not atomic.
         if self.mouse_button_down():
             raise PlanError("click_mouse_button_down")
+        if self.modifier_down():  # council 684 primitive re-check
+            raise PlanError("click_modifier_held")
         import ctypes
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
         ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
@@ -527,16 +546,24 @@ class WindowsBackend:
         return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000
                    for vk in (0x01, 0x02, 0x04, 0x05, 0x06))
 
-    def modifier_down(self):
-        # Council 683: a synthetic key under a physically held
-        # Ctrl/Alt/Win is a shortcut, not the gated key (Ctrl+W
-        # closes the tab inside a correctly identified window).
+    def held_modifiers(self):
+        # Council 683/684: synthetic input under a physically held
+        # modifier is a different action than the gated one
+        # (Ctrl+W closes the tab, Shift+Enter inserts a newline).
         # A held modifier ages past the activity guard exactly
-        # like the held drag of cycle 680.
+        # like the held drag of cycle 680. Names distinguish a
+        # genuine hold from a stuck/Sticky key in diagnostics.
         import ctypes
-        return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000
-                   for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C,
-                              0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5))
+        names = {0x10: "shift", 0x11: "ctrl", 0x12: "alt",
+                 0x5B: "win", 0x5C: "win", 0xA0: "shift",
+                 0xA1: "shift", 0xA2: "ctrl", 0xA3: "ctrl",
+                 0xA4: "alt", 0xA5: "alt"}
+        return sorted({name for vk, name in names.items()
+                       if ctypes.windll.user32.GetAsyncKeyState(vk)
+                       & 0x8000})
+
+    def modifier_down(self):
+        return bool(self.held_modifiers())
 
     def _clipboard_set(self, text):
         """Native Win32 clipboard CF_UNICODETEXT; returns previous text or None."""
@@ -594,6 +621,11 @@ class WindowsBackend:
         return prev
 
     def type_paste(self, text, restore=True):
+        # Council 684: check BEFORE clipboard is touched and before
+        # our own synthetic Ctrl goes down (self-trip impossible:
+        # the check precedes the chord it guards).
+        if self.modifier_down():
+            raise PlanError("type_paste_modifier_held")
         import ctypes
         prev = self._clipboard_set(text)
         for vk, down in [(0x11, 1), (0x56, 1), (0x56, 0), (0x11, 0)]:
@@ -607,6 +639,8 @@ class WindowsBackend:
                 pass
 
     def key(self, vk):
+        if self.modifier_down():  # council 684 primitive re-check
+            raise PlanError("key_modifier_held")
         import ctypes
         ctypes.windll.user32.keybd_event(int(vk), 0, 0, 0)
         time.sleep(0.01)  # cycle 642: halved; gate reps prove on re-gate
@@ -1606,6 +1640,27 @@ class Executor:
         if down is not None and down():
             raise PlanError(f"{verb}_mouse_button_down")
 
+    def _require_modifier_up(self, verb, after_paste=False):
+        # Cycle 684 + council 3/3: early fail-fast + authoritative
+        # pre-delivery check (a modifier may be pressed during the
+        # identity scan). Not waivable by override_activity or
+        # confirmed -- they authorize the intended action, not a
+        # modifier-altered variant. After paste (send/submit) a
+        # brief release-poll distinguishes our own synthetic Ctrl
+        # release registering late from a physical hold; refusal
+        # then is a distinct partial error (pasted, Enter withheld)
+        # so a caller never blind-retries into a double paste.
+        down = getattr(self.backend, "modifier_down", None)
+        if down is None or not down():
+            return
+        if after_paste:
+            for _ in range(10):
+                time.sleep(0.02)
+                if not down():
+                    return
+            raise PlanError(f"{verb}_modifier_held_after_paste")
+        raise PlanError(f"{verb}_modifier_held")
+
     # ---- one step
     def run_step(self, s, plan, scope, limit):
         # Council 674 (adv3): stamp own-input at verb COMPLETION --
@@ -1622,6 +1677,8 @@ class Executor:
         self._activity_guard(plan, verb)
         if verb in MOUSE_UP_GUARDED_VERBS:
             self._require_mouse_up(verb)
+        if verb in MODIFIER_GUARDED_VERBS:
+            self._require_modifier_up(verb)
         if verb == "wait_ms":
             # Cycle 657: plain sleep ignored cancel for up to 10s (proven:
             # cancel at 0.1s during wait_ms 3000 still took the full 3s).
@@ -1656,6 +1713,7 @@ class Executor:
                     "click_xy_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
+            self._require_modifier_up(verb)
             b.click(s["x"], s["y"])
             return {"clicked": label[:80]}
         elif verb == "move":
@@ -1710,6 +1768,7 @@ class Executor:
                     "click_cached_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
+            self._require_modifier_up(verb)
             b.click(el["x"], el["y"])
             return {"clicked": el["text"][:80]}
         elif verb == "click_text":
@@ -1729,6 +1788,7 @@ class Executor:
                 raise PlanError("click_text_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(s.get("scope", scope))
             self._require_mouse_up(verb)
+            self._require_modifier_up(verb)
             b.click(els[0]["x"], els[0]["y"])
             return {"clicked": els[0]["text"][:80]}
         elif verb == "type_paste":
@@ -1742,6 +1802,7 @@ class Executor:
             self._expect(s["expect_text"], eff_scope, limit)
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
+            self._require_modifier_up(verb)
             b.type_paste(s["text"])
         elif verb == "key":
             self._require_foreground_scope(s.get("scope", scope))
@@ -1752,12 +1813,7 @@ class Executor:
                 self._expect(s["expect_text"], s.get("scope", scope), limit)
             self._require_foreground_scope(s.get("scope", scope))
             self._require_mouse_up(verb)
-            # Council 683: held physical modifier turns the gated
-            # key into a shortcut (Ctrl+W, Shift+Delete); refusal
-            # is not waivable and never on_fail-skipped.
-            mod = getattr(b, "modifier_down", None)
-            if mod is not None and mod():
-                raise PlanError("key_modifier_held")
+            self._require_modifier_up(verb)  # council 683/684
             b.key(s["vk"])
         elif verb == "wait_for_text":
             deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
@@ -1870,6 +1926,7 @@ class Executor:
             self._expect(s["expect_text"], eff_scope, limit)  # before paste
             self._require_foreground_scope(eff_scope)  # focus may move in scan
             self._require_mouse_up(verb)
+            self._require_modifier_up(verb)  # before clipboard/paste
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
             if s.get("verify_payload", True) is not False:
@@ -1878,6 +1935,7 @@ class Executor:
                     raise PlanError("send_payload_not_visible")
             self._require_foreground_scope(eff_scope)  # last check pre-Enter
             self._require_mouse_up(verb)  # drag may start during verify
+            self._require_modifier_up(verb, after_paste=True)
             b.key(0x0D)
             if hasattr(b, "sent"):
                 b.sent.append(s["text"])
@@ -2036,7 +2094,9 @@ class Executor:
                 # not be on_fail-skipped into ok=True with later steps
                 # proceeding on an action that never happened.
                 if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
-                        and str(last) != "key_modifier_held" \
+                        and not str(last).endswith("_modifier_held") \
+                        and not str(last).endswith(
+                            "_modifier_held_after_paste") \
                         and not str(last).endswith("_mouse_button_down") \
                         and not (s["verb"] == "move"
                                  and str(last) == "yassin_active_on_pc") \
