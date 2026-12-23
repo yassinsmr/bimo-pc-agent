@@ -55,6 +55,17 @@ NON_IDEMPOTENT = {"click_xy", "click_cached", "click_text", "type_paste", "key",
 INPUT_VERBS = {"click_xy", "click_cached", "click_text", "type_paste", "key",
                "send", "submit", "cdp_click", "cdp_type"}
 FORBIDDEN_KEYS = {"shell", "cmd", "command", "exec", "script", "exe", "url_exec"}
+# Cycle 672 council: a typo'd safety flag (override_activty,
+# dry_rnu, frist) was silently dropped and the plan ran with
+# defaults the author did not intend. Unknown keys are refused;
+# new fields are added here deliberately, never by accident.
+PLAN_KEYS = {"plan_id", "steps", "limit", "scope", "deadline_s",
+             "dry_run", "override_activity", "observe",
+             "screenshot_on_failure"}
+STEP_KEYS = {"verb", "scope", "confirmed", "on_fail", "retry", "app",
+             "x", "y", "cache_key", "text", "expect_text", "selector",
+             "expect_url", "vk", "ms", "timeout_s", "poll_s", "name",
+             "then", "else", "first", "verify_payload"}
 BLOCKED_VK = {0x5B, 0x5C}       # Win keys
 CONFIRMED_VK = {0x2E, 0x0D}     # Delete + Enter (Enter = send by composition)
 
@@ -892,18 +903,34 @@ class Executor:
             raise PlanError("steps_missing")
         if len(steps) > MAX_STEPS:
             raise PlanError("too_many_steps")
+        if set(plan) - PLAN_KEYS:
+            raise PlanError("unknown_plan_key")
         if plan.get("plan_id") is not None and not isinstance(plan["plan_id"], str):
             raise PlanError("plan_id_not_string")
         if any(s.get("verb") in NON_IDEMPOTENT for s in steps if isinstance(s, dict)) \
                 and not plan.get("plan_id"):
             raise PlanError("plan_id_required_for_non_idempotent")
+        # Cycle 672: JSON truthiness is not a boolean -- the string
+        # "false" is truthy in Python, so override_activity="false"
+        # bypassed the Yassin-activity guard (click landed while he
+        # was active, proven) and dry_run="false" dry-ran. Flags are
+        # bool or the plan is refused before any step; observe is an
+        # enum, not a silently-ignored string; bool is not an int
+        # limit/deadline either (isinstance(True, int) is True).
+        for flag in ("override_activity", "dry_run", "screenshot_on_failure"):
+            if flag in plan and not isinstance(plan[flag], bool):
+                raise PlanError(f"{flag}_not_bool")
+        if plan.get("observe", "none") not in ("none", "diff", "text"):
+            raise PlanError("observe_invalid")
         limit = plan.get("limit", 80)
-        if not isinstance(limit, int) or not (1 <= limit <= 300):
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not (1 <= limit <= 300):
             raise PlanError("limit_invalid")
         if "scope" in plan and (not isinstance(plan["scope"], str) or not plan["scope"]):
             raise PlanError("scope_invalid")
         deadline = plan.get("deadline_s", DEFAULT_DEADLINE_S)
-        if not isinstance(deadline, (int, float)) or not (1 <= deadline <= MAX_DEADLINE_S):
+        if not isinstance(deadline, (int, float)) or isinstance(deadline, bool) \
+                or not (1 <= deadline <= MAX_DEADLINE_S):
             raise PlanError("deadline_invalid")
         for i, s in enumerate(steps):
             self._validate_step(s, i)
@@ -920,10 +947,21 @@ class Executor:
             raise PlanError(f"step_{i}_verb_not_allowed")
         if "scope" in s and (not isinstance(s["scope"], str) or not s["scope"]):
             raise PlanError(f"step_{i}_scope_invalid")
+        # Cycle 672: same truthiness class at step level --
+        # first="false" bypassed click_text's ambiguity guard and
+        # clicked the first of two "Save" elements (proven);
+        # verify_payload=0 silently dropped the send payload check.
+        for flag in ("first", "verify_payload", "confirmed"):
+            if flag in s and not isinstance(s[flag], bool):
+                raise PlanError(f"step_{i}_{flag}_not_bool")
+        if "on_fail" in s and s["on_fail"] not in ("skip", "stop"):
+            raise PlanError(f"step_{i}_on_fail_invalid")
         if verb in DANGEROUS_VERBS and s.get("confirmed") is not True:
             raise PlanError(f"step_{i}_needs_confirmed_true")
         if verb in DANGEROUS_VERBS and s.get("on_fail") == "skip":
             raise PlanError(f"step_{i}_dangerous_cannot_skip")
+        if set(s) - STEP_KEYS:
+            raise PlanError(f"step_{i}_unknown_key")
         if not isinstance(s.get("retry", 0), int) or isinstance(s.get("retry"), bool) \
                 or not (0 <= s.get("retry", 0) <= 3):
             raise PlanError(f"step_{i}_bad_retry")
@@ -938,7 +976,11 @@ class Executor:
                 raise PlanError(f"step_{i}_app_not_launchable")
         if verb in ("click_xy", "move", "cache_selector"):
             for k in ("x", "y"):
-                if not isinstance(s.get(k), (int, float)) or not (0 <= s[k] <= 10000):
+                # Council 672: coordinates are integral -- x=10.9 was
+                # silently truncated by int() at click time.
+                if not isinstance(s.get(k), int) \
+                        or isinstance(s.get(k), bool) \
+                        or not (0 <= s[k] <= 10000):
                     raise PlanError(f"step_{i}_bad_{k}")
         if verb in ("cache_selector", "click_cached") and not isinstance(s.get("cache_key"), str):
             raise PlanError(f"step_{i}_missing_cache_key")
@@ -972,7 +1014,8 @@ class Executor:
         if verb == "click_cached" and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
             raise PlanError(f"step_{i}_click_cached_needs_expect_text")
         if verb == "key":
-            if not isinstance(s.get("vk"), int) or not (1 <= s["vk"] <= 254):
+            if not isinstance(s.get("vk"), int) or isinstance(s.get("vk"), bool) \
+                    or not (1 <= s["vk"] <= 254):
                 raise PlanError(f"step_{i}_bad_vk")
             if s["vk"] in BLOCKED_VK:
                 raise PlanError(f"step_{i}_vk_blocked")
@@ -981,10 +1024,13 @@ class Executor:
             if s["vk"] == 0x0D and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
                 raise PlanError(f"step_{i}_enter_needs_expect_text")
         if verb == "wait_ms":
-            if not isinstance(s.get("ms", 500), (int, float)) or not (0 <= s.get("ms", 500) <= 10000):
+            if not isinstance(s.get("ms", 500), int) \
+                    or isinstance(s.get("ms"), bool) \
+                    or not (0 <= s.get("ms", 500) <= 10000):
                 raise PlanError(f"step_{i}_bad_ms")
         if verb == "wait_for_text":
             if not isinstance(s.get("timeout_s", 30), (int, float)) \
+                    or isinstance(s.get("timeout_s"), bool) \
                     or not (0 < s.get("timeout_s", 30) <= WAIT_MAX_S):
                 raise PlanError(f"step_{i}_bad_timeout")
             # Cycle 658: NaN poll passed the <0.05 check (all NaN compares
@@ -1141,7 +1187,7 @@ class Executor:
             raise PlanError("scope_not_foreground")
 
     def _activity_guard(self, plan, verb):
-        if verb not in INPUT_VERBS or plan.get("override_activity"):
+        if verb not in INPUT_VERBS or plan.get("override_activity") is True:
             return
         age = self.backend.last_input_age_s()
         own_age = self.clock() - getattr(self, "_last_own_input", 0)
@@ -1201,10 +1247,10 @@ class Executor:
         elif verb == "click_text":
             self._require_foreground_scope(s.get("scope", scope))
             els = b.find_text_elements(s.get("scope", scope), s["text"], limit,
-                                       max_matches=1 if s.get("first") else 2)
+                                       max_matches=1 if s.get("first") is True else 2)
             if not els:
                 raise PlanError("click_text_not_found")
-            if len(els) > 1 and not s.get("first"):
+            if len(els) > 1 and s.get("first") is not True:
                 raise PlanError("click_text_ambiguous")
             self._require_foreground_scope(s.get("scope", scope))
             b.click(els[0]["x"], els[0]["y"])
@@ -1327,7 +1373,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)  # focus may move in scan
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
-            if s.get("verify_payload", True):
+            if s.get("verify_payload", True) is not False:
                 chunk = s["text"][:40]
                 if chunk and not b.contains_text(eff_scope, chunk, limit):
                     raise PlanError("send_payload_not_visible")
@@ -1365,7 +1411,7 @@ class Executor:
             self.audit({"plan_id": plan_id, "ok": False, "error": str(e), "stage": "validate"})
             return {"ok": False, "error": "validation_error", "steps": [],
                     "total_ms": 0, "diff": [], "version": VERSION}
-        if plan.get("dry_run"):
+        if plan.get("dry_run") is True:
             return {"ok": True, "dry_run": True, "steps_validated": len(steps),
                     "verbs": [s["verb"] for s in steps], "total_ms": 0,
                     "diff": [], "version": VERSION}
@@ -1505,7 +1551,7 @@ class Executor:
         total_ms = round((time.time() - t0) * 1000)
         out = {"ok": ok, "error": err, "stopped_at": stopped_at, "steps": results,
                "total_ms": total_ms, "diff": diff, "version": VERSION}
-        if not ok and plan.get("screenshot_on_failure"):
+        if not ok and plan.get("screenshot_on_failure") is True:
             path = os.path.join(self.base, f"failure-{int(time.time())}.png")
             saved = self.backend.screenshot(path)
             if saved:
@@ -1533,6 +1579,24 @@ class Executor:
             self.cancel_event.set()
         self.audit({"event": "cancel_requested"})
         return {"ok": True, "cancelled": True}
+
+
+def _loads_plan(body):
+    """Cycle 672 council: Python's json silently keeps the LAST
+    duplicate key ({"dry_run":true,"dry_run":false} executes) and
+    accepts NaN/Infinity literals. Both are refused at parse time,
+    before authz-relevant fields can be smuggled past a reader."""
+    def _no_dup(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError("duplicate_key")
+            obj[k] = v
+        return obj
+    def _no_const(name):
+        raise ValueError("non_standard_number")
+    return json.loads(body, object_pairs_hook=_no_dup,
+                      parse_constant=_no_const)
 
 
 # ------------------------------------------------------------------ HTTP daemon
@@ -1627,7 +1691,7 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 ex.audit({"ok": False, "error": "bad_body_size", "stage": "http"})
                 return self._send(400, {"ok": False, "error": "bad_body_size"})
             try:
-                plan = json.loads(self.rfile.read(length))
+                plan = _loads_plan(self.rfile.read(length))
             except Exception:
                 ex.audit({"ok": False, "error": "bad_json", "stage": "http"})
                 return self._send(400, {"ok": False, "error": "bad_json"})

@@ -1629,5 +1629,135 @@ class TestCdpUrlIdentity(unittest.TestCase):
         self.assertFalse(out["ok"])  # expect_url now required
 
 
+class TestCycle672StrictTypes(unittest.TestCase):
+    """Cycle 672: JSON truthiness is not a boolean. The string
+    "false" bypassed the activity guard and the click_text
+    ambiguity guard (both proven clicks); bool passed as int."""
+
+    def test_override_activity_string_refused_no_click(self):
+        ex, b = make()
+        b.last_input_age = 0.1  # Yassin active
+        for bad in ("false", "true", 1, 0):
+            out = ex.run_plan({"plan_id": f"ov{bad!r}",
+                               "override_activity": bad,
+                               "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+            self.assertFalse(out["ok"], bad)
+            self.assertIn("override_activity_not_bool", out["error"])
+        self.assertEqual(b.clicks, [])
+        # Real booleans keep working both ways.
+        out = ex.run_plan({"plan_id": "ov-ok", "override_activity": True,
+                           "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+        self.assertTrue(out["ok"], out)
+        ex, b = make()  # fresh: own-input explanation must not mask guard
+        b.last_input_age = 0.1
+        out = ex.run_plan({"plan_id": "ov-no", "override_activity": False,
+                           "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("yassin_active_on_pc", out["error"])
+
+    def test_first_string_refused_ambiguity_guard_holds(self):
+        ex, b = make({"foreground": ["App", "Save", "Save"]})
+        out = ex.run_plan({"plan_id": "f1", "steps": [
+            {"verb": "click_text", "text": "Save", "first": "false"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("first_not_bool", out["error"])
+        self.assertEqual(b.clicks, [])
+        out = ex.run_plan({"plan_id": "f2", "steps": [
+            {"verb": "click_text", "text": "Save", "first": False}]})
+        self.assertFalse(out["ok"])  # ambiguous, as before
+        self.assertEqual(b.clicks, [])
+
+    def test_plan_flags_and_observe_strict(self):
+        ex, b = make()
+        for plan, err in (
+                ({"dry_run": "false", "steps": [{"verb": "snapshot_text"}]},
+                 "dry_run_not_bool"),
+                ({"screenshot_on_failure": "yes",
+                  "steps": [{"verb": "snapshot_text"}]},
+                 "screenshot_on_failure_not_bool"),
+                ({"observe": "banana", "steps": [{"verb": "snapshot_text"}]},
+                 "observe_invalid"),
+                ({"limit": True, "steps": [{"verb": "snapshot_text"}]},
+                 "limit_invalid"),
+                ({"deadline_s": True, "steps": [{"verb": "snapshot_text"}]},
+                 "deadline_invalid")):
+            out = ex.run_plan(plan)
+            self.assertFalse(out["ok"], plan)
+            self.assertIn(err, out["error"], plan)
+
+    def test_step_flags_and_bool_numbers_refused(self):
+        ex, b = make()
+        cases = [
+            ({"verb": "send", "text": "hi", "confirmed": True,
+              "expect_text": "Calculator", "verify_payload": 0},
+             "verify_payload_not_bool"),
+            ({"verb": "click_xy", "x": True, "y": 5}, "bad_x"),
+            ({"verb": "click_xy", "x": 5, "y": False}, "bad_y"),
+            ({"verb": "key", "vk": True}, "bad_vk"),
+            ({"verb": "wait_ms", "ms": True}, "bad_ms"),
+            ({"verb": "wait_for_text", "text": "Calculator",
+              "timeout_s": True}, "bad_timeout"),
+            ({"verb": "assert_text", "text": "Calculator",
+              "on_fail": "Skip"}, "on_fail_invalid"),
+            ({"verb": "snapshot_text", "confirmed": "false"},
+             "confirmed_not_bool"),
+        ]
+        for n, (step, err) in enumerate(cases):
+            out = ex.run_plan({"plan_id": f"st{n}", "steps": [step]})
+            self.assertFalse(out["ok"], step)
+            self.assertIn(err, out["error"], step)
+        self.assertEqual(b.clicks, [])
+        self.assertEqual(b.keys, [])
+        self.assertEqual(b.sent, [])
+
+    def test_unknown_keys_and_null_flags_refused(self):
+        # Council 672: typo'd safety flag must not silently default.
+        ex, b = make()
+        b.last_input_age = 0.1
+        out = ex.run_plan({"plan_id": "u1", "override_activty": True,
+                           "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("unknown_plan_key", out["error"])
+        out = ex.run_plan({"plan_id": "u2", "steps": [
+            {"verb": "click_text", "text": "7", "frist": True}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("unknown_key", out["error"])
+        for bad in (None, [], {}):
+            out = ex.run_plan({"plan_id": f"n{bad!r}",
+                               "override_activity": bad,
+                               "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+            self.assertFalse(out["ok"], bad)
+            self.assertIn("override_activity_not_bool", out["error"])
+        self.assertEqual(b.clicks, [])
+
+    def test_strict_json_and_integral_fields(self):
+        # Council 672 contrarian: duplicate keys / NaN smuggling and
+        # float coordinates truncated at click time.
+        with self.assertRaises(ValueError):
+            exv2._loads_plan(b'{"dry_run":true,"dry_run":false,"steps":[]}')
+        with self.assertRaises(ValueError):
+            exv2._loads_plan(b'{"steps":[{"verb":"wait_for_text",'
+                             b'"text":"x","timeout_s":NaN}]}')
+        with self.assertRaises(ValueError):
+            exv2._loads_plan(b'{"deadline_s":Infinity,"steps":[]}')
+        ex, b = make()
+        for step, err in (
+                ({"verb": "click_xy", "x": 10.9, "y": 5}, "bad_x"),
+                ({"verb": "click_xy", "x": "10", "y": 5}, "bad_x"),
+                ({"verb": "wait_ms", "ms": 1.5}, "bad_ms")):
+            out = ex.run_plan({"plan_id": f"ij{err}{step}", "steps": [step]})
+            self.assertFalse(out["ok"], step)
+            self.assertIn(err, out["error"], step)
+        self.assertEqual(b.clicks, [])
+
+    def test_bad_flag_in_later_step_no_earlier_side_effect(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "late1", "steps": [
+            {"verb": "click_xy", "x": 1, "y": 1},
+            {"verb": "click_text", "text": "7", "first": "false"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(b.clicks, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
