@@ -132,6 +132,15 @@ class PlanError(ValueError):
     pass
 
 
+# Cycle 681 + council 3/3: vacuity is measured on visible content --
+# zero-width characters are not payload and not identity.
+_ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
+
+
+def _visible(text):
+    return "".join(c for c in str(text) if c not in _ZERO_WIDTH).strip()
+
+
 def _hash(t):
     return hashlib.sha256(str(t).encode("utf-8")).hexdigest()[:16]
 
@@ -1236,10 +1245,19 @@ class Executor:
                 if s.get("confirmed") is not True:
                     raise PlanError(f"step_{i}_multiline_paste_needs_confirmed_true")
                 if not (isinstance(s.get("expect_text"), str)
-                        and s["expect_text"].strip()):
+                        and len(_visible(s["expect_text"])) >= 3):
                     raise PlanError(f"step_{i}_multiline_paste_needs_expect_text")
         if verb in ("send", "submit"):
-            if not isinstance(s.get("expect_text"), str) or not s["expect_text"]:
+            # Cycle 681: blank send pressed Enter on Yassin's
+            # pre-existing draft (proven ok, payload check vacuous),
+            # and expect_text " "/"a" is vacuous identity (proven
+            # ok+Enter) -- same >=3 floor as click binding. No
+            # override: submitting an existing draft is a distinct
+            # future verb with draft readback, never blank send.
+            if isinstance(s.get("text"), str) and not _visible(s["text"]):
+                raise PlanError(f"step_{i}_send_blank_text_forbidden")
+            if not isinstance(s.get("expect_text"), str) \
+                    or len(_visible(s["expect_text"])) < 3:
                 raise PlanError(f"step_{i}_send_needs_expect_text")
             if isinstance(s.get("text"), str) and ("\n" in s["text"] or "\r" in s["text"]):
                 raise PlanError(f"step_{i}_send_newline_forbidden")
@@ -1302,7 +1320,7 @@ class Executor:
                 raise PlanError(f"step_{i}_vk_needs_confirmed_true")
             # Council 676: whitespace expect_text substring-matches
             # almost any window -- identity check vacuous (Enter too).
-            if s["vk"] in EXPECT_VK and not (isinstance(s.get("expect_text"), str) and s["expect_text"].strip()):
+            if s["vk"] in EXPECT_VK and not (isinstance(s.get("expect_text"), str) and len(_visible(s["expect_text"])) >= 3):
                 raise PlanError(f"step_{i}_activation_key_needs_expect_text")
         if verb == "wait_ms":
             if not isinstance(s.get("ms", 500), int) \
@@ -1502,7 +1520,11 @@ class Executor:
         return near[0]
 
     def _expect(self, text, scope, limit):
-        if not self.backend.contains_text(scope, text, limit):
+        # Council 681: match the visible identity (" Calculator "
+        # means Calculator); a blank needle fails closed, never
+        # substring-matches everything.
+        needle = _visible(text)
+        if not needle or not self.backend.contains_text(scope, needle, limit):
             raise PlanError("expect_text_mismatch")
 
     def _require_foreground_scope(self, eff_scope):

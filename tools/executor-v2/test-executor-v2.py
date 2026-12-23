@@ -2383,5 +2383,58 @@ class TestMouseDown680(unittest.TestCase):
         self.assertEqual(b.clicks, [(100, 200), (100, 200)])
 
 
+class TestSendVacuity681(unittest.TestCase):
+    # Cycle 681 + council 3/3: blank send/submit pressed Enter on
+    # Yassin's pre-existing draft (payload check vacuous, proven);
+    # expect_text " "/"a" identity vacuous (proven ok+Enter).
+    # Refusal at validation, zero side effects, no override.
+    def test_blank_send_submit_refused_zero_side_effects(self):
+        for n, verb in enumerate(("send", "submit")):
+            for m, text in enumerate(("", "   ", "\t", "\u200b", " \u200d ")):
+                ex, b = make({"foreground": ["WhatsApp - draft", "Type a message"]})
+                out = ex.run_plan({"plan_id": f"sv681-{n}-{m}", "steps": [
+                    {"verb": verb, "text": text, "confirmed": True,
+                     "expect_text": "WhatsApp"}]})
+                self.assertFalse(out["ok"], (verb, repr(text)))
+                self.assertIn("send_blank_text_forbidden", out["error"])
+                self.assertEqual(b.typed + b.keys + b.sent, [])
+
+    def test_vacuous_expect_refused_all_activation_verbs(self):
+        steps = [
+            {"verb": "send", "text": "hi", "confirmed": True},
+            {"verb": "submit", "text": "hi", "confirmed": True},
+            {"verb": "key", "vk": 0x0D, "confirmed": True},
+            {"verb": "key", "vk": 0x20, "confirmed": True},
+            {"verb": "type_paste", "text": "a\nb", "confirmed": True},
+        ]
+        for n, base in enumerate(steps):
+            for m, exp in enumerate(("", " ", " a ", "ab", "a\u200b\u200b")):
+                ex, b = make({"foreground": ["WhatsApp - draft", "abc"]})
+                step = dict(base, expect_text=exp)
+                out = ex.run_plan({"plan_id": f"sv681e-{n}-{m}", "steps": [step]})
+                self.assertFalse(out["ok"], step)
+                self.assertIn("needs_expect_text", out["error"], step)
+                self.assertEqual(b.typed + b.keys + b.sent, [], step)
+
+    def test_valid_send_and_normalized_expect_pass(self):
+        ex, b = make({"foreground": ["Calculator", "7"]})
+        out = ex.run_plan({"plan_id": "sv681ok", "steps": [
+            {"verb": "send", "text": "a", "confirmed": True,
+             "expect_text": " Calculator "}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.sent, ["a"]); self.assertEqual(b.keys, [0x0D])
+
+    def test_late_blank_send_blocks_earlier_step(self):
+        # Whole-plan validation: invalid later send, earlier click
+        # must not have happened.
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "sv681late", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "send", "text": "", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
