@@ -1209,8 +1209,15 @@ class Executor:
                 CdpRoute._dangerous_label(s["selector"]) \
                 and s.get("confirmed") is not True:
             raise PlanError(f"step_{i}_dangerous_selector_needs_confirmed_true")
-        if verb == "click_cached" and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
-            raise PlanError(f"step_{i}_click_cached_needs_expect_text")
+        if verb in ("click_cached", "cache_selector") and not (
+                isinstance(s.get("expect_text"), str)
+                and len(s["expect_text"].strip()) >= 3):
+            # Cycle 678: cache_selector stored blind coords and
+            # click_cached clicked them with expect_text merely
+            # present somewhere in scope -- the laundering path
+            # around click_xy's point binding (proven: cached
+            # "Delete account" coords clicked under expect "Save").
+            raise PlanError(f"step_{i}_{verb}_needs_expect_text")
         if verb == "click_xy":
             # Cycle 677: click_xy was the only click path with zero
             # destination identity -- blind coordinates clicked ok in
@@ -1350,8 +1357,12 @@ class Executor:
         return p
 
     # ---- selector cache (bound to scope + expiry)
-    def cache_put(self, key, x, y, scope="foreground"):
-        self.cache[key] = {"x": x, "y": y, "scope": scope, "ts": self.clock()}
+    def cache_put(self, key, x, y, scope="foreground", label="", etype=""):
+        # Cycle 678 + council: the verified live label/type are
+        # stored as a consistency check only -- never authority;
+        # click_cached re-binds against the live element.
+        self.cache[key] = {"x": x, "y": y, "scope": scope, "ts": self.clock(),
+                           "label": label, "type": etype}
         self._save(self.cache_file, self.cache)
 
     def cache_get(self, key, scope=None):
@@ -1367,11 +1378,20 @@ class Executor:
         def _num(v):
             return isinstance(v, (int, float)) and not isinstance(v, bool) \
                 and math.isfinite(v)
+        if isinstance(e, dict) and "label" not in e:
+            # Council 678: pre-678 entries carry no verified label;
+            # unverified coords must not survive the fix.
+            del self.cache[key]
+            self._save(self.cache_file, self.cache)
+            raise PlanError("cache_stale_recache_required")
         if not isinstance(e, dict) or not _num(e.get("x")) \
                 or not _num(e.get("y")) or not _num(e.get("ts")) \
                 or not (0 <= e["x"] <= 10000) or not (0 <= e["y"] <= 10000) \
                 or e["ts"] > self.clock() + 300 \
-                or not isinstance(e.get("scope"), str) or not e["scope"]:
+                or not isinstance(e.get("scope"), str) or not e["scope"] \
+                or not isinstance(e.get("label"), str) or not e["label"].strip() \
+                or len(e["label"]) > 160 \
+                or not isinstance(e.get("type", ""), str):
             del self.cache[key]
             self._save(self.cache_file, self.cache)
             raise PlanError("cache_corrupt")
@@ -1387,6 +1407,31 @@ class Executor:
             self._save(self.cache_file, self.cache)
             raise PlanError("cache_expired")
         return e
+
+    @staticmethod
+    def _norm_label(text):
+        return " ".join(str(text).lower().replace("\u200b", "").split())
+
+    def _bind_point(self, scope, limit, x, y, expect_text, prefix):
+        # Cycle 678: one point-binding rule for click_xy and the
+        # cache path -- unique element centered at the point, its
+        # full label carries expect_text, and a negated label
+        # ("Do not save" under expect "Save") refuses unless the
+        # expect names the whole label.
+        near = [e for e in self.backend.elements(scope, limit)
+                if abs(e["x"] - x) <= 6 and abs(e["y"] - y) <= 6]
+        if not near:
+            raise PlanError(f"{prefix}_no_element_at_point")
+        if len(near) > 1:
+            raise PlanError(f"{prefix}_ambiguous_element")
+        label = near[0]["text"]
+        if expect_text not in label:
+            raise PlanError(f"{prefix}_label_mismatch")
+        if self._norm_label(label) != self._norm_label(expect_text) and \
+                CdpRoute._label_tokens(label) & \
+                {"not", "no", "never", "dont", "don", "without"}:
+            raise PlanError(f"{prefix}_negated_label")
+        return near[0]
 
     def _expect(self, text, scope, limit):
         if not self.backend.contains_text(scope, text, limit):
@@ -1457,15 +1502,8 @@ class Executor:
             # gate -- coordinates from a stale snapshot refuse.
             eff_scope = s.get("scope", scope)
             self._require_foreground_scope(eff_scope)
-            near = [e for e in b.elements(eff_scope, limit)
-                    if abs(e["x"] - s["x"]) <= 6 and abs(e["y"] - s["y"]) <= 6]
-            if not near:
-                raise PlanError("click_xy_no_element_at_point")
-            if len(near) > 1:
-                raise PlanError("click_xy_ambiguous_element")
-            label = near[0]["text"]
-            if s["expect_text"] not in label:
-                raise PlanError("click_xy_label_mismatch")
+            label = self._bind_point(eff_scope, limit, s["x"], s["y"],
+                                     s["expect_text"], "click_xy")["text"]
             if s.get("confirmed") is not True and \
                     CdpRoute._dangerous_label(label):
                 raise PlanError(
@@ -1477,17 +1515,44 @@ class Executor:
             self._require_foreground_scope(s.get("scope", scope))
             b.move(s["x"], s["y"])
         elif verb == "cache_selector":
-            self.cache_put(s["cache_key"], s["x"], s["y"], s.get("scope", scope))
-        elif verb == "click_cached":
-            # Cycle 660: honour the step scope like assert/wait/click_text
-            # (it was ignored, so expect_text was checked in the plan
-            # scope even when the step named another window).
+            # Cycle 678 + council: caching binds the point to the
+            # live element exactly like a click; background-scope
+            # coords cannot be verified and refuse. confirmed here
+            # grants no later authority (never stored).
             eff_scope = s.get("scope", scope)
             self._require_foreground_scope(eff_scope)
-            self._expect(s["expect_text"], eff_scope, limit)
-            e = self.cache_get(s["cache_key"], eff_scope)
+            el = self._bind_point(eff_scope, limit, s["x"], s["y"],
+                                  s["expect_text"], "cache_selector")
+            self.cache_put(s["cache_key"], el["x"], el["y"], eff_scope,
+                           el["text"], el.get("type", ""))
+            return {"cached": el["text"][:80]}
+        elif verb == "click_cached":
+            # Cycle 660: honour the step scope. Cycle 678: cached
+            # coords are a locator hint only -- re-bind live, full
+            # label must equal the stored verified label, dangerous
+            # gate on the full live label with click-time confirmed,
+            # click the freshly verified center. Identity failure
+            # evicts the entry.
+            eff_scope = s.get("scope", scope)
             self._require_foreground_scope(eff_scope)
-            b.click(e["x"], e["y"])
+            e = self.cache_get(s["cache_key"], eff_scope)
+            try:
+                el = self._bind_point(eff_scope, limit, e["x"], e["y"],
+                                      s["expect_text"], "click_cached")
+                if self._norm_label(el["text"]) != self._norm_label(e["label"]) \
+                        or (e.get("type") and el.get("type", "") != e["type"]):
+                    raise PlanError("click_cached_identity_mismatch")
+            except PlanError:
+                self.cache.pop(s["cache_key"], None)
+                self._save(self.cache_file, self.cache)
+                raise
+            if s.get("confirmed") is not True and \
+                    CdpRoute._dangerous_label(el["text"]):
+                raise PlanError(
+                    "click_cached_dangerous_label_needs_confirmed_true")
+            self._require_foreground_scope(eff_scope)
+            b.click(el["x"], el["y"])
+            return {"clicked": el["text"][:80]}
         elif verb == "click_text":
             self._require_foreground_scope(s.get("scope", scope))
             els = b.find_text_elements(s.get("scope", scope), s["text"], limit,
@@ -1809,6 +1874,21 @@ class Executor:
                                               "click_xy_ambiguous_element",
                                               "click_xy_label_mismatch",
                                               "click_xy_dangerous_label_needs_confirmed_true",
+                                              "click_xy_negated_label",
+                                              # Council 678: cache
+                                              # identity refusals abort.
+                                              "cache_selector_no_element_at_point",
+                                              "cache_selector_ambiguous_element",
+                                              "cache_selector_label_mismatch",
+                                              "cache_selector_negated_label",
+                                              "click_cached_no_element_at_point",
+                                              "click_cached_ambiguous_element",
+                                              "click_cached_label_mismatch",
+                                              "click_cached_negated_label",
+                                              "click_cached_identity_mismatch",
+                                              "click_cached_dangerous_label_needs_confirmed_true",
+                                              "cache_stale_recache_required",
+                                              "cache_scope_mismatch",
                                               "cdp_selector_ambiguous",
                                               "cdp_dangerous_label_needs_confirmed_true",
                                               "cdp_overwrite_needs_confirmed_true",

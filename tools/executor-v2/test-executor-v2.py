@@ -74,9 +74,10 @@ class TestV2(unittest.TestCase):
     def test_selector_cache_and_expiry(self):
         ex, b = make(ttl=0.05)
         out = ex.run_plan({"plan_id": "cache1", "steps": [
-            {"verb": "cache_selector", "cache_key": "btn", "x": 7, "y": 8},
+            {"verb": "cache_selector", "cache_key": "btn", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
             {"verb": "click_cached", "cache_key": "btn", "expect_text": "Calculator"}]})
-        self.assertTrue(out["ok"]); self.assertEqual(b.clicks, [(7, 8)])
+        self.assertTrue(out["ok"]); self.assertEqual(b.clicks, [(100, 200)])
         time.sleep(0.07)
         out = ex.run_plan({"plan_id": "cache2", "steps": [{"verb": "click_cached", "cache_key": "btn", "expect_text": "Calculator"}]})
         self.assertFalse(out["ok"]); self.assertIn("cache_expired", out["error"])
@@ -978,9 +979,11 @@ class TestCacheScopeBinding(unittest.TestCase):
     # Cycle 660: cache claimed scope binding, never enforced -- coords
     # cached under "Settings" were clicked by a foreground plan (proven).
     def test_cross_scope_click_refused(self):
-        ex, b = make({"foreground": ["Calculator"], "Settings": ["Settings"]})
+        ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"steps": [{"verb": "cache_selector", "cache_key": "btn",
-                                "x": 999, "y": 888, "scope": "Settings"}]})
+                                "x": 100, "y": 200, "scope": "Settings",
+                                "expect_text": "Settings"}]})
+        b.windows = {"foreground": ["Calculator"]}
         out = ex.run_plan({"plan_id": "cs1", "steps": [
             {"verb": "click_cached", "cache_key": "btn",
              "expect_text": "Calculator"}]})
@@ -991,16 +994,19 @@ class TestCacheScopeBinding(unittest.TestCase):
         # Cycle 670: named scope must be the foreground window.
         ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"steps": [{"verb": "cache_selector", "cache_key": "btn",
-                                "x": 7, "y": 8, "scope": "Settings"}]})
+                                "x": 100, "y": 200, "scope": "Settings",
+                                "expect_text": "Settings"}]})
         out = ex.run_plan({"plan_id": "cs2", "steps": [
             {"verb": "click_cached", "cache_key": "btn",
              "expect_text": "Settings", "scope": "Settings"}]})
-        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(7, 8)])
+        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(100, 200)])
 
     def test_step_scope_expect_checked_there_not_plan_scope(self):
-        ex, b = make({"foreground": ["Calculator"], "Settings": ["Settings"]})
+        ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"steps": [{"verb": "cache_selector", "cache_key": "btn",
-                                "x": 7, "y": 8, "scope": "Settings"}]})
+                                "x": 100, "y": 200, "scope": "Settings",
+                                "expect_text": "Settings"}]})
+        b.windows = {"foreground": ["Calculator"], "Settings": ["Settings"]}
         out = ex.run_plan({"plan_id": "cs3", "steps": [
             {"verb": "click_cached", "cache_key": "btn",
              "expect_text": "Calculator", "scope": "Settings"}]})
@@ -1033,8 +1039,8 @@ class TestStepScopeAndCacheKey(unittest.TestCase):
         # laundering); scope storage is cache_selector's job.
         ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"plan_id": "sk2", "steps": [
-            {"verb": "cache_selector", "x": 7, "y": 8, "cache_key": "btn",
-             "scope": "Settings"}]})
+            {"verb": "cache_selector", "x": 100, "y": 200, "cache_key": "btn",
+             "scope": "Settings", "expect_text": "Settings"}]})
         self.assertEqual(ex.cache["btn"]["scope"], "Settings")
         out = ex.run_plan({"plan_id": "sk3", "steps": [
             {"verb": "click_cached", "cache_key": "btn",
@@ -1414,7 +1420,8 @@ class TestCancelDuringStartAndStateShape(unittest.TestCase):
             f.write("[]")
         b = exv2.FakeBackend(); ex = exv2.Executor(b, d)
         out = ex.run_plan({"plan_id": "c669c", "steps": [
-            {"verb": "cache_selector", "x": 1, "y": 2, "cache_key": "k"}]})
+            {"verb": "cache_selector", "x": 100, "y": 200, "cache_key": "k",
+             "expect_text": "Calculator"}]})
         self.assertTrue(out["ok"], out); self.assertIn("k", ex.cache)
 
     def test_corrupt_cache_entry_fails_before_click(self):
@@ -2090,6 +2097,118 @@ class TestClickXyIdentity677(unittest.TestCase):
         self.assertEqual(b.clicks, [])
         self.assertEqual(b.keys, [])
 
+
+
+class TestCacheIdentityBinding(unittest.TestCase):
+    # Cycle 678: cache_selector stored blind coords, click_cached
+    # clicked them with expect_text merely present in scope --
+    # proven Delete click under expect "Save". Council 678 3/3.
+    def _save_delete(self):
+        ex, b = make({"foreground": ["Save draft?", "Save", "Delete account"]})
+        b.elements_list = [
+            {"text": "Save", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Delete account", "x": 300, "y": 200, "type": "Button"}]
+        return ex, b
+
+    def test_proof_now_refused_at_cache_time(self):
+        ex, b = self._save_delete()
+        out = ex.run_plan({"plan_id": "ci1", "steps": [
+            {"verb": "cache_selector", "cache_key": "btn", "x": 300, "y": 200,
+             "expect_text": "Save"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("cache_selector_label_mismatch", out["error"])
+        self.assertNotIn("btn", ex.cache); self.assertEqual(b.clicks, [])
+
+    def test_dangerous_cached_label_gated_at_click_time(self):
+        ex, b = self._save_delete()
+        out = ex.run_plan({"plan_id": "ci2", "steps": [
+            {"verb": "cache_selector", "cache_key": "btn", "x": 300, "y": 200,
+             "expect_text": "Delete account", "confirmed": True}]})
+        self.assertTrue(out["ok"], out)
+        # confirmed at cache time grants nothing later
+        out = ex.run_plan({"plan_id": "ci3", "steps": [
+            {"verb": "click_cached", "cache_key": "btn",
+             "expect_text": "Delete account"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("dangerous_label_needs_confirmed_true", out["error"])
+        self.assertEqual(b.clicks, [])
+        out = ex.run_plan({"plan_id": "ci4", "steps": [
+            {"verb": "click_cached", "cache_key": "btn",
+             "expect_text": "Delete account", "confirmed": True}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(300, 200)])
+
+    def test_substring_dangerous_full_label_gated(self):
+        ex, b = make({"foreground": ["Save and delete account"]})
+        b.elements_list = [{"text": "Save and delete account", "x": 100,
+                            "y": 200, "type": "Button"}]
+        ex.run_plan({"steps": [{"verb": "cache_selector", "cache_key": "k",
+                                "x": 100, "y": 200, "expect_text": "Save"}]})
+        out = ex.run_plan({"plan_id": "ci5", "steps": [
+            {"verb": "click_cached", "cache_key": "k", "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+
+    def test_negated_label_refused(self):
+        ex, b = make({"foreground": ["Do not save"]})
+        b.elements_list = [{"text": "Do not save", "x": 100, "y": 200,
+                            "type": "Button"}]
+        out = ex.run_plan({"plan_id": "ci6", "steps": [
+            {"verb": "cache_selector", "cache_key": "k", "x": 100, "y": 200,
+             "expect_text": "save"}]})
+        self.assertFalse(out["ok"]); self.assertIn("negated_label", out["error"])
+
+    def test_element_swapped_under_cached_point_refused_and_evicted(self):
+        ex, b = self._save_delete()
+        ex.run_plan({"steps": [{"verb": "cache_selector", "cache_key": "btn",
+                                "x": 100, "y": 200, "expect_text": "Save"}]})
+        b.elements_list = [
+            {"text": "Delete account", "x": 100, "y": 200, "type": "Button"}]
+        out = ex.run_plan({"plan_id": "ci7", "steps": [
+            {"verb": "click_cached", "cache_key": "btn", "expect_text": "Save",
+             "on_fail": "skip"},
+            {"verb": "wait_ms", "ms": 1}]})
+        self.assertFalse(out["ok"])  # identity refusal never skipped
+        self.assertEqual(b.clicks, []); self.assertNotIn("btn", ex.cache)
+
+    def test_legacy_entry_recache_required(self):
+        ex, b = make({"foreground": ["Calculator"]})
+        ex.cache["k"] = {"x": 100, "y": 200, "scope": "foreground",
+                         "ts": time.time()}
+        out = ex.run_plan({"plan_id": "ci8", "steps": [
+            {"verb": "click_cached", "cache_key": "k",
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("cache_stale_recache_required", out["error"])
+        self.assertEqual(b.clicks, []); self.assertNotIn("k", ex.cache)
+
+    def test_forged_entry_fails_live_rebind(self):
+        ex, b = self._save_delete()
+        ex.cache["k"] = {"x": 300, "y": 200, "scope": "foreground",
+                         "ts": time.time(), "label": "Save", "type": "Button"}
+        out = ex.run_plan({"plan_id": "ci9", "steps": [
+            {"verb": "click_cached", "cache_key": "k", "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+
+    def test_cache_needs_expect_text_and_real_element(self):
+        ex, b = self._save_delete()
+        for step in ({"verb": "cache_selector", "cache_key": "a",
+                      "x": 100, "y": 200},
+                     {"verb": "cache_selector", "cache_key": "a",
+                      "x": 100, "y": 200, "expect_text": "OK"},
+                     {"verb": "cache_selector", "cache_key": "a",
+                      "x": 999, "y": 888, "expect_text": "Save"}):
+            out = ex.run_plan({"steps": [step]})
+            self.assertFalse(out["ok"], step)
+        self.assertEqual(ex.cache, {})
+
+    def test_ambiguous_center_refused(self):
+        ex, b = make({"foreground": ["Save"]})
+        b.elements_list = [
+            {"text": "Save", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Save", "x": 102, "y": 200, "type": "Button"}]
+        out = ex.run_plan({"plan_id": "ci10", "steps": [
+            {"verb": "cache_selector", "cache_key": "k", "x": 100, "y": 200,
+             "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertIn("ambiguous", out["error"])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
