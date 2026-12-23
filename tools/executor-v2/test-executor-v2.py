@@ -3848,5 +3848,65 @@ console.log(JSON.stringify(out));
         self.assertFalse(out["ok"], out)
 
 
+    def test_scientific_notation_absent_canonicalization(self):
+        # Cycle 701 + council 3/3. Pre-fix proven laundering:
+        # absent 500/5e2, 1500/1.5e3, 1000000/1e6, .5K/500;
+        # action -5e2 matched 5e2. Council: absent-only,
+        # sig-fig range, exact arithmetic, hard boundaries,
+        # raw union, no version-context exemption.
+        for needle, line in [
+                ("500", "total 5e2"), ("5e2", "total 500"),
+                ("1500", "total 1.5e3"),
+                ("1500", "total 1.5E+3"),
+                ("1000000", "total 1e6"),
+                ("500", "total .5e3"), ("500", "total .5K"),
+                ("0.5", "total .5"), ("-500", "total -5e2"),
+                ("500 DH", "total 5e2 DH"),
+                ("500 DH", "total 5e2DH"),
+                ("500000", "total 5e2K"),
+                ("0.05", "total 5e-2"),
+                ("1500", "total 1,5e3"),
+                ("501", "total 5e2"), ("450", "total 5e2"),
+                ("549", "total 5e2"),
+                ("$500", "total $5e2"),
+                ("50%", "total 5e1%"),
+                ("1500", "version 1.5e3 build"),
+                ("5e2", "total 5e2"), ("1", "total 1.5")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("449", "total 5e2"), ("550", "total 5e2"),
+                ("-500", "total 5e2"), ("500", "total 5e"),
+                ("500", "model A5e2"),
+                ("500", "total 5e2abc"),
+                ("1500", "total 1.5e3.4"),
+                ("500", "total 0x5e2"),
+                ("500 DH", "total 5e2"),
+                ("2000", "total 1.5e3")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        # Action exact raw; sign/currency affixes bind sci cores.
+        for needle, line in [
+                ("500", "total 5e2"), ("1500", "total 1.5e3"),
+                ("-5e2", "total 5e2"), ("5e2", "total -5e2"),
+                ("$5e2", "total 5e2")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        self.assertTrue(exv2._text_identity("5e2", "total 5e2"))
+        forms = ["500", "5e2", "-5e2", "$5e2", "1.5e3", "1500",
+                 ".5K", "0.05", "5e-2"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Balance 5e2"]})
+        out = ex.run_plan({"plan_id": "c701abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -470,7 +470,7 @@ def _affixed_token(t, m):
     # sign/currency/paren affixes -- "$500K" matched "500K" and
     # "-500K" matched "500K" action-side (proven). Affixes bind
     # to any digit-led core; the letter suffix stays raw/exact.
-    if not re.match(r"^\d+[^\W\d_]*$", core):
+    if not re.match(r"^(?:\d+(?:r\d+q\d+|d\d+)?|\d+e\d+)[^\W\d_]*$", core):
         return core
     before = t[:i]
     after = t[j:]
@@ -520,6 +520,8 @@ def _ordered_tokens(text, absent=False):
     t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
     t = t.replace("\u2212", "-")   # true minus; context decides
+    if absent:
+        t = _absent_sci_rewrite(t)
     toks = [_affixed_token(t, m)
             for m in re.finditer(r"[^\W_]+", t)]
     if absent:
@@ -540,6 +542,78 @@ def _ordered_tokens(text, absent=False):
 # magnitudes are RANGES (rounded/truncated display: 1.5K
 # catches 1523, 500K catches 500000), exact Decimal-free
 # integer arithmetic, directional sign/unit as cycle 699.
+# Cycle 701 + council 3/3: scientific notation laundered
+# assert_absent -- "500" vs "5e2", "1500" vs "1.5e3",
+# "1000000" vs "1e6", ".5K" vs "500" all passed falsely
+# (proven); action "-5e2" matched "5e2" (affix dropped on
+# digit-letter-digit core). Council conditions: absent-only
+# canonicalization, action exact raw; significant-figure
+# RANGE not exact point (5e2 = [450,550), 1.5e3 =
+# [1450,1550), 1e6 over-blocks [500000,1500000) -- safe
+# direction, recorded); exact integer arithmetic, exponent
+# capped; hard boundaries (5e, A5e2, 5e2abc, 1.5e3.4 never
+# parse; known unit/magnitude suffix may attach: 5e2DH,
+# 5e2K composes); no version/build context exemption (that
+# exemption is itself a laundering channel); raw-token union
+# in _absent_identity so canonicalization never shrinks
+# matching. Parked residuals: hex 0x1F4, 5x10^2 / superscript
+# forms, fractions, comma-3-digit mantissa ambiguity
+# (1,234e3 read as grouped, consistent with absent join).
+# Encoded absent token: <center>r<step>q<scale> meaning
+# center/10^scale +- step/(2*10^scale), half-open.
+_SCI_RE = re.compile(
+    r"(?<![\w.])(\d+(?:[.,]\d+)?|[.,]\d+)[eE]([+-]?\d+)"
+    r"(kdh|mdh|dh|mad|usd|eur|gbp|jpy|chf|sar|k|m|b)?"
+    r"(?![\w]|\.\d)")
+
+
+def _absent_sci_rewrite(t):
+    # Leading-dot plain/magnitude: .5 = 0.5, .5K = 500.
+    t = re.sub(r"(?<![\w.])\.(\d+)", r"0.\1", t)
+
+    def _sci(m):
+        mant, exp_s, suf = m.group(1), m.group(2), m.group(3) or ""
+        if len(exp_s.lstrip("+-")) > 2:
+            return m.group(0)          # absurd exponent: raw
+        exp = int(exp_s)
+        if abs(exp) > 30 or len(mant) > 32:
+            return m.group(0)
+        if "," in mant:
+            whole, frac = mant.split(",")
+            if len(frac) == 3 and whole not in ("", "0"):
+                whole, frac = whole + frac, ""   # grouped read
+        elif "." in mant:
+            whole, frac = mant.split(".")
+        else:
+            whole, frac = mant, ""
+        digits = (whole + frac).lstrip("0") or "0"
+        # value = digits * 10^(exp-len(frac)); step = one ulp
+        # of last mantissa digit = 10^(exp-len(frac)).
+        shift = exp - len(frac)
+        mag_mult = {"k": 3, "m": 6, "b": 9}.get(suf, 0)
+        unit = ""
+        if suf in ("kdh", "mdh"):
+            mag_mult = 3 if suf == "kdh" else 6
+            unit = "dh"
+        elif suf and suf not in "kmb":
+            unit = _ABSENT_UNIT_WORDS.get(suf, suf)
+        shift += mag_mult
+        center, step = int(digits), 1
+        if shift >= 0:
+            center *= 10 ** shift
+            step = 10 ** shift
+            scale = 0
+        else:
+            scale = -shift
+        return "%dr%dq%d%s" % (center, step, scale, unit)
+    t = _SCI_RE.sub(_sci, t)
+    # Decimal point splits tokens ("0.05" -> 0, 05) so a
+    # decimal needle could never meet a sci/range token;
+    # encode absent-only as 0d05 (raw union keeps old joins).
+    return re.sub(r"(?<![\w.])(\d+)\.(\d+)(?![\w.]|\.\d)",
+                  r"\1d\2", t)
+
+
 _ABSENT_UNIT_WORDS = {
     "dh": "dh", "mad": "dh", "dirham": "dh", "dirhams": "dh",
     "درهم": "dh", "دراهم": "dh",
@@ -566,22 +640,35 @@ _ABSENT_NUM = re.compile(
 
 
 def _absent_parse(tok):
+    m = re.match(r"^([+\-?\(]?)(\d+)r(\d+)q(\d+)"
+                 r"([%"+ _CURRENCY + r"]|dh|franc|riyal|dinar)?"
+                 r"([\)\-]?)$", tok)
+    if m:
+        sign, center, step, scale, unit, trail = m.groups()
+        return (sign, center, "", unit, trail,
+                (int(step), int(scale)))
+    m = re.match(r"^([+\-?\(]?)(\d+)d(\d+)([kmb]?)"
+                 r"([%"+ _CURRENCY + r"]|dh|franc|riyal|dinar)?"
+                 r"([\)\-]?)$", tok)
+    if m:
+        sign, whole, frac, mag, unit, trail = m.groups()
+        return sign, whole + "." + frac, mag, unit, trail, None
     m = _ABSENT_NUM.match(tok)
     if m:
-        return m.groups()      # sign, core, mag, unit, trail
+        return m.groups() + (None,)  # sign, core, mag, unit, trail, rng
     # Attached unit word: 500dh / 500درهم / 500usd / 500kdh.
     m = re.match(r"^([+\-?\(]?)(\d+)([^\W\d_]+)([\)\-]?)$", tok)
     if m:
         sign, core, suf, trail = m.groups()
         if suf in _ABSENT_COMPOUND:
             mag, unit = _ABSENT_COMPOUND[suf]
-            return sign, core, mag, unit, trail
+            return sign, core, mag, unit, trail, None
         if suf in _ABSENT_UNIT_WORDS:
-            return sign, core, "", _ABSENT_UNIT_WORDS[suf], trail
+            return sign, core, "", _ABSENT_UNIT_WORDS[suf], trail, None
         if len(suf) > 1 and suf[0] in "kmb" \
                 and suf[1:] in _ABSENT_UNIT_WORDS:
             return (sign, core, suf[0],
-                    _ABSENT_UNIT_WORDS[suf[1:]], trail)
+                    _ABSENT_UNIT_WORDS[suf[1:]], trail, None)
     return None
 
 
@@ -619,7 +706,7 @@ def _absent_merge_units(toks):
                 continue
         parsed = _absent_parse(tok)
         if parsed:
-            sign, core, mag, unit, trail = parsed
+            sign, core, mag, unit, trail, rng = parsed
             j = i + 1
             # Following magnitude and/or unit words, either
             # order once each: 500 ألف درهم, 500K dollars,
@@ -641,7 +728,9 @@ def _absent_merge_units(toks):
             if not unit and out \
                     and out[-1] in _ABSENT_UNIT_WORDS:
                 unit = _ABSENT_UNIT_WORDS[out.pop()]
-            out.append(sign + core + mag + (unit or "") + trail)
+            rtok = ("r%dq%d" % rng) if rng else ""
+            out.append(sign + core + rtok + mag
+                       + (unit or "") + trail)
             i = j
             continue
         out.append(tok)
@@ -698,6 +787,36 @@ def _absent_token_match(needle_tok, hay_tok):
         return False
     if nm[1] == hm[1] and (not nm[2] or nm[2] == hm[2]):
         return True            # same core; bare-mag finds mag
+    # Scientific-notation display range (cycle 701): interval
+    # overlap predicate, exact Fractions, either side.
+    if nm[5] or hm[5]:
+        from fractions import Fraction
+
+        def _interval(p):
+            if p[5]:
+                step, scale = p[5]
+                c = Fraction(int(p[1]), 10 ** scale)
+                half = Fraction(step, 2 * 10 ** scale)
+                return c - half, c + half
+            rng = _mag_range(p[1], p[2])
+            if rng:
+                lo, hi, scale = rng
+                return Fraction(lo, scale), Fraction(hi, scale)
+            core = p[1]
+            if "." in core:
+                w, f = core.split(".")
+                return (Fraction(int(w + f), 10 ** len(f)),) * 2
+            return (Fraction(int(core)),) * 2
+        nlo, nhi = _interval(nm)
+        hlo, hhi = _interval(hm)
+        # Point in half-open interval; interval/interval overlap.
+        if nlo == nhi and hlo == hhi:
+            return nlo == hlo
+        if nlo == nhi:
+            return hlo <= nlo < hhi
+        if hlo == hhi:
+            return nlo <= hlo < nhi
+        return nlo < hhi and hlo < nhi
     # Magnitude range equivalence, either side abbreviated.
     for core, mag, other in ((nm[1], nm[2], hm),
                              (hm[1], hm[2], nm)):
@@ -734,9 +853,17 @@ def _absent_identity(needle, line):
     if not nt:
         return False
     lt = _ordered_tokens(line, absent=True)
-    return any(all(_absent_token_match(nt[k], lt[i + k])
-                   for k in range(len(nt)))
-               for i in range(len(lt) - len(nt) + 1))
+    if any(all(_absent_token_match(nt[k], lt[i + k])
+               for k in range(len(nt)))
+           for i in range(len(lt) - len(nt) + 1)):
+        return True
+    # Raw union (council 701): canonicalization must never
+    # shrink matching -- raw token sequence still matches.
+    rt_n = _ordered_tokens(needle)
+    rt_l = _ordered_tokens(line)
+    return bool(rt_n) and any(
+        rt_l[i:i + len(rt_n)] == rt_n
+        for i in range(len(rt_l) - len(rt_n) + 1))
 
 
 def _folded(text):
