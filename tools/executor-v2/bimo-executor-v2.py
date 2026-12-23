@@ -528,6 +528,16 @@ def _ordered_tokens(text, absent=False):
         # (improper 11/2): absent 1½ is mixed 1 + 1/2 (703).
         for glyph, (num, den) in _VULGAR.items():
             raw = raw.replace(glyph, " %df%d " % (num, den))
+        # Cycle 706: enclosed digits NFKD folds only some
+        # (①-⑨ yes, ⓹/⓵/❺ no) so ⓹⓪⓪ laundered 500;
+        # fold single-digit enclosed glyphs in place so
+        # sequences concatenate and compose (⓹⓪⓪+1).
+        for glyph, digit in _ENCLOSED_DIGITS.items():
+            raw = raw.replace(glyph, digit)
+        # Cycle 706: OCR-confusable tokens (5OO/S00/SOO/l00)
+        # laundered assert_absent (proven). Pre-casefold:
+        # case is evidence (SOO numeric, soo a word).
+        raw = _mark_ocr(raw)
         # Cycle 705: vinculum (combining overline U+0305 /
         # U+203E = x1000, double U+033F = x1000000) pre-marked
         # before mark-strip erases it: V-overline = 5000,
@@ -983,6 +993,148 @@ def _roman_value(tok):
         total = total - v if v < prev else total + v
         prev = max(prev, v)
     return total if 0 < total <= 9999 else None
+
+
+# Cycle 706 + council 3/3 (majority-narrowed): OCR-confusable
+# tokens, enclosed digit sequences, two-letter lowercase Roman
+# and word-operand composition laundered assert_absent --
+# "500" vs 5OO/S00/SOO, "100" vs l00, "500" vs circled
+# sequence, "4" vs iv, "24" vs two dozen, "500" vs five 100
+# (proven). Absent-only v-token emission, constituents
+# preserved, symmetric extraction, action exact raw. Council
+# narrowing (2/3, first park-majority after 702-705): single
+# lowercase Roman (v/x/l/c/d/m) and length-2 all-confusable
+# (GO/IS/IO) PARKED -- vernacular collision cost priced;
+# all-confusable emits only uppercase length>=3 (SOO), mixed
+# digit+confusable always; G dual-emits 6/9 capped (overflow
+# emits all-6/all-9, named residual, no fail-closed sentinel
+# per 705); decimal structure preserved (5.OO is 5.00, comma
+# form dual-emits grouped); sign/currency/percent/paren/unit
+# bind into the v token. Residuals: single lowercase Roman,
+# len-2 all-confusable, misspellings, vague quantifiers,
+# telemetry/kill-switch/shadow, scope_kind, provenance.
+_ENCLOSED_DIGITS = {}
+for _base in (0x2460, 0x24F5, 0x2776, 0x2780, 0x278A):
+    for _i in range(9):
+        _ENCLOSED_DIGITS[chr(_base + _i)] = str(_i + 1)
+_ENCLOSED_DIGITS["\u24ea"] = "0"      # circled zero
+_ENCLOSED_DIGITS["\U0001f10d"] = "0"  # negative circled zero
+_OCR_MAP = {"O": "0", "o": "0", "I": "1", "l": "1",
+            "S": "5", "s": "5", "Z": "2", "z": "2",
+            "B": "8", "b": "8", "Q": "9", "q": "9"}
+
+
+def _ocr_values(tok):
+    """Digit-string readings of a confusable token; G/g is
+    ambiguous 6/9, dual-emitted, capped at 8 variants."""
+    variants = [""]
+    for c in tok:
+        opts = ("6", "9") if c in "Gg" else \
+            (_OCR_MAP.get(c, c),)
+        variants = [v + o for v in variants for o in opts]
+        if len(variants) > 8:
+            return ["".join("6" if c in "Gg"
+                             else _OCR_MAP.get(c, c)
+                             for c in tok),
+                    "".join("9" if c in "Gg"
+                             else _OCR_MAP.get(c, c)
+                             for c in tok)]
+    return list(dict.fromkeys(variants))
+
+
+def _mark_ocr(raw):
+    cur = "[$\u20ac\u00a3\u00a5]"
+    pat = re.compile(
+        r"(?<![\w])(\()?(?<![\w])([+\-]?" + cur + r"?|"
+        + cur + r"[+\-]?)"
+        r"([0-9OoIlSsZzBbGgQq]{2,12})"
+        r"(DH|USD|EUR|MAD|Kdh|Mdh|dh|usd|eur|mad|kdh|mdh"
+        r"|[%$€£¥KMBkmb])?"
+        r"(\))?(?![\w])")
+
+    def _sub(m):
+        paren_l, pre, tok, suf, paren_r = m.groups()
+        has_digit = any(c.isdigit() for c in tok)
+        has_letter = any(c.isalpha() for c in tok)
+        if not has_letter:
+            return m.group(0)
+        if not has_digit and not (len(tok) >= 3
+                                  and tok.isupper()):
+            return m.group(0)
+        # Word-shaped letter runs are not OCR numbers:
+        # log10 (run "log") must keep its function parse;
+        # runs >2 emit only all-shape (OOO/lll) or the
+        # no-digit uppercase case (SOO) above.
+        if has_digit and any(
+                len(run) > 2
+                and not all(c in "OoIl" for c in run)
+                for run in re.findall(r"[A-Za-z]+", tok)):
+            return m.group(0)
+        if bool(paren_l) != bool(paren_r):
+            paren_l = paren_r = None
+        sign = "-" if "-" in pre else \
+            ("+" if "+" in pre else "")
+        if sign and m.start() > 0 \
+                and raw[m.start() - 1].isalnum():
+            sign = ""      # glued minus is subtraction
+        unit = next((c for c in pre + (suf or "")
+                     if c in "$€£¥%"), "")
+        mag = ""
+        if suf and suf.lower() in ("k", "m", "b"):
+            mag = suf.lower()
+        elif suf and suf not in "$€£¥%":
+            unit = suf.lower()
+            if unit in ("kdh", "mdh"):
+                mag, unit = unit[0], "dh"
+            elif unit in ("usd",):
+                unit = "$"
+            elif unit in ("eur",):
+                unit = "€"
+            elif unit in ("mad",):
+                unit = "dh"
+        toks = []
+        for val in _ocr_values(tok):
+            core = "v" + val + mag + unit
+            if paren_l:
+                toks.append("(" + core + ")")
+            toks.append(sign + core)
+            if unit == "%" and not mag:
+                # Percent is scale (702/705): also scaled.
+                scaled = _frac_token(int(val), 100)
+                if scaled:
+                    toks.append(sign + "v" + scaled)
+        return m.group(0) + " " + " ".join(
+            dict.fromkeys(toks))
+
+    raw = pat.sub(_sub, raw)
+    # Decimal confusable: 5.OO is 5.00 (never 500); comma
+    # form dual-emits the grouped reading (5,OO = 500).
+    dec = re.compile(
+        r"(?<![\w])([0-9OoIlSsZzBbGgQq]{1,9})([.,])"
+        r"([0-9OoIlSsZzBbGgQq]{1,6})(?![\w])")
+
+    def _dec(m):
+        whole, sep, frac = m.groups()
+        if not any(c.isalpha() for c in whole + frac):
+            return m.group(0)
+        if not any(c.isdigit() for c in whole + frac) \
+                and not (whole + frac).isupper():
+            return m.group(0)
+        if any(len(run) > 2
+               and not all(c in "OoIl" for c in run)
+               for run in re.findall(r"[A-Za-z]+",
+                                     whole + frac)):
+            return m.group(0)
+        toks = []
+        for w in _ocr_values(whole):
+            for f in _ocr_values(frac):
+                toks.append("v%sd%s" % (w, f))
+                if sep == ",":
+                    toks.append("v" + w + f)
+        return m.group(0) + " " + " ".join(
+            dict.fromkeys(toks[:8]))
+
+    return dec.sub(_dec, raw)
 
 
 def _mark_roman(raw):
@@ -1667,8 +1819,9 @@ def _absent_words_expr(t):
     t = t.translate({0x0629: 0x0647, 0x0649: 0x064A,
                      0x0625: 0x0627, 0x0623: 0x0627,
                      0x0622: 0x0627})
-    # Lowercase multi-letter Roman (xiv); single lowercase
-    # letters are a named residual.
+    # Lowercase multi-letter Roman (xiv, iv -- 706 widened
+    # {3,15} to {2,15}, canonical only); single lowercase
+    # letters are a parked residual (council 706 majority).
     def _low_roman(m):
         tok = m.group(0)
         if tok in _NUM_WORDS:
@@ -1677,8 +1830,40 @@ def _absent_words_expr(t):
         # Canonical check for lowercase: re-encode compare.
         return tok + " v%d" % val if val and \
             _roman_canonical(val) == tok.upper() else tok
-    t = re.sub(r"(?<![\w])[ivxlcdm]{3,15}(?![\w])",
+    t = re.sub(r"(?<![\w])[ivxlcdm]{2,15}(?![\w])",
                _low_roman, t)
+    # Cycle 706: word-operand composition -- two dozen /
+    # five 100 / 5 dozen laundered (word parser added
+    # 2+12=14, never multiplied). Strict adjacency
+    # (space/hyphen, no comma list form), constituents
+    # preserved, emitted before word sequences so the
+    # v token composes with expressions (two dozen+1).
+    _unit_words = {"dozen": 12, "score": 20, "gross": 144}
+    _mult_words = {w: v for w, (k, v) in _NUM_WORDS.items()
+                   if k == "a" and 2 <= v <= 999
+                   and w not in _unit_words}
+
+    def _compose(m):
+        left, right = m.group(1), m.group(2)
+        lv = int(left) if left.isdigit() \
+            else _mult_words[left]
+        rv = _unit_words[right] if right in _unit_words \
+            else int(right)
+        if lv > 10 ** 9 or rv > 10 ** 12 \
+                or lv * rv > 10 ** 15:
+            return m.group(0)
+        return m.group(0) + " v%d" % (lv * rv)
+
+    t = re.sub(r"(?<![\w])("
+               + "|".join(sorted(
+                   (re.escape(w) for w in _mult_words),
+                   key=len, reverse=True))
+               + r"|\d{1,10})[ \t\-]+(dozen|score|gross"
+               r"|\d{1,12})(?![\w])",
+               lambda m: _compose(m)
+               if m.group(2) in _unit_words
+               or not m.group(1).isdigit()
+               else m.group(0), t)
     # Number-word sequences (space/hyphen separated, bounded).
     word_alt = "|".join(sorted(
         (re.escape(w) for w in _NUM_WORDS),

@@ -4162,5 +4162,69 @@ console.log(JSON.stringify(out));
         self.assertFalse(out["ok"], out)
 
 
+    def test_cycle706_ocr_roman_enclosed_compose(self):
+        # Cycle 706 + council 3/3 majority-narrowed (single
+        # lowercase Roman + len-2 all-confusable parked).
+        # Pre-fix proven: 500 vs 5OO/S00/SOO/circled seq,
+        # 100 vs l00, 4 vs iv, 24 vs two dozen, 500 vs
+        # five 100. Absent-only, constituents preserved,
+        # G dual 6/9, decimal preserved, affixes bind.
+        for needle, line in [
+                ("500", "total 5OO dh"), ("500", "S00"),
+                ("500", "SOO"), ("100", "l00 items"),
+                ("600", "G00"), ("900", "G00"),
+                ("500", "\u24f9\u24ea\u24ea"),
+                ("500", "\u2464\u24ea\u24ea"),
+                ("12", "\u24f5\u24f6"),
+                ("4", "iv"), ("9", "ix"), ("40", "xl"),
+                ("90", "xc"), ("400", "cd"), ("900", "cm"),
+                ("24", "two dozen"), ("288", "two gross"),
+                ("40", "two score"), ("60", "5 dozen"),
+                ("500", "five 100"), ("2000", "two 1000"),
+                ("501", "5OO+1"), ("25", "two dozen+1"),
+                ("501", "five 100+1"),
+                ("-500", "-5OO"), ("$500", "$5OO"),
+                ("500", "$5OO"), ("500%", "5OO%"),
+                ("5", "5OO%"), ("500", "5OO DH"),
+                ("500000", "5OOK"), ("500", "(5OO)"),
+                ("(500)", "(5OO)"), ("5", "5.OO"),
+                ("500", "5,OO"), ("5OO", "total 500"),
+                ("iv", "total 4"), ("two dozen", "total 24"),
+                ("total 500", "total 5OO"),
+                ("14", "two dozen"), ("12", "two dozen")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("501", "5OO"), ("500", "SOON"),
+                ("100", "l00p"), ("5", "v items"),
+                ("10", "x"), ("50", "l"), ("100", "c"),
+                ("500", "d"), ("1000", "m"), ("60", "GO"),
+                ("15", "IS"), ("500", "soo"),
+                ("500", "fiev hundred"),
+                ("500", "hundreds"), ("500", "5.OO"),
+                ("49", "il"), ("500", "civil"),
+                ("24", "two, dozen"), ("500", "five, 100"),
+                ("8", "B")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "5OO"), ("5", "v"), ("4", "iv"),
+                ("24", "two dozen")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        self.assertTrue(exv2._text_identity("v", "v"))
+        forms = ["500", "5OO", "five hundred"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Total 5OO"]})
+        out = ex.run_plan({"plan_id": "c706abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
