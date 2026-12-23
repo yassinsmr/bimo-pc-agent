@@ -466,7 +466,11 @@ _SIGN_PREV_OK = " \t([{<:;=,\"'"
 
 def _affixed_token(t, m):
     core, i, j = m.group(0), m.start(), m.end()
-    if not core.isdigit():
+    # Cycle 700: digit+letter cores (500K, 500DH) dropped their
+    # sign/currency/paren affixes -- "$500K" matched "500K" and
+    # "-500K" matched "500K" action-side (proven). Affixes bind
+    # to any digit-led core; the letter suffix stays raw/exact.
+    if not re.match(r"^\d+[^\W\d_]*$", core):
         return core
     before = t[:i]
     after = t[j:]
@@ -516,29 +520,210 @@ def _ordered_tokens(text, absent=False):
     t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
     t = t.replace("\u2212", "-")   # true minus; context decides
-    return [_affixed_token(t, m)
+    toks = [_affixed_token(t, m)
             for m in re.finditer(r"[^\W_]+", t)]
+    if absent:
+        toks = _absent_merge_units(toks)
+    return toks
+
+
+# Cycle 700 + council 3/3: magnitude/unit words laundered
+# assert_absent -- "500" vs "500K", "500000" vs "500K" both
+# ways, "500 DH" vs "500 درهم", "500 dollars" vs "$500",
+# "1500" vs "1.5K" all passed falsely (proven). Council
+# narrowing: canonicalization is ABSENT-ONLY (over-match
+# aborts safely); action/label identity stays exact raw
+# (500 != 500K != 500 DH, 500 DH != 500 درهم action-side;
+# symbols are not currency identities). Absent: unit/magnitude
+# words adjacent to a number fold into its token (longest
+# known forms only, never an arbitrary word), abbreviated
+# magnitudes are RANGES (rounded/truncated display: 1.5K
+# catches 1523, 500K catches 500000), exact Decimal-free
+# integer arithmetic, directional sign/unit as cycle 699.
+_ABSENT_UNIT_WORDS = {
+    "dh": "dh", "mad": "dh", "dirham": "dh", "dirhams": "dh",
+    "درهم": "dh", "دراهم": "dh",
+    "dollar": "$", "dollars": "$", "usd": "$",
+    "euro": "\u20ac", "euros": "\u20ac", "eur": "\u20ac",
+    "pound": "\u00a3", "pounds": "\u00a3", "gbp": "\u00a3",
+    "yen": "\u00a5", "jpy": "\u00a5",
+    "franc": "franc", "francs": "franc", "chf": "franc",
+    "riyal": "riyal", "sar": "riyal", "ريال": "riyal",
+    "dinar": "dinar", "dinars": "dinar", "دينار": "dinar",
+    "percent": "%", "بالمئة": "%", "بالمائة": "%",
+}
+_ABSENT_MAG_WORDS = {
+    "k": "k", "m": "m", "b": "b",
+    "thousand": "k", "million": "m", "billion": "b",
+    "ألف": "k", "الف": "k", "آلاف": "k", "الاف": "k",
+    "مليون": "m", "ملايين": "m", "مليار": "b", "ملايير": "b",
+}
+# Compound MA forms: 500 MDH = 500 million dirhams.
+_ABSENT_COMPOUND = {"mdh": ("m", "dh"), "kdh": ("k", "dh")}
+_ABSENT_NUM = re.compile(
+    r"^([+\-?\(]?)(\d+(?:\.\d+)?)([kmb]?)([%"
+    + _CURRENCY + r"]|dh|franc|riyal|dinar)?([\)\-]?)$")
+
+
+def _absent_parse(tok):
+    m = _ABSENT_NUM.match(tok)
+    if m:
+        return m.groups()      # sign, core, mag, unit, trail
+    # Attached unit word: 500dh / 500درهم / 500usd / 500kdh.
+    m = re.match(r"^([+\-?\(]?)(\d+)([^\W\d_]+)([\)\-]?)$", tok)
+    if m:
+        sign, core, suf, trail = m.groups()
+        if suf in _ABSENT_COMPOUND:
+            mag, unit = _ABSENT_COMPOUND[suf]
+            return sign, core, mag, unit, trail
+        if suf in _ABSENT_UNIT_WORDS:
+            return sign, core, "", _ABSENT_UNIT_WORDS[suf], trail
+        if len(suf) > 1 and suf[0] in "kmb" \
+                and suf[1:] in _ABSENT_UNIT_WORDS:
+            return (sign, core, suf[0],
+                    _ABSENT_UNIT_WORDS[suf[1:]], trail)
+    return None
+
+
+def _absent_merge_units(toks):
+    out, i = [], 0
+    while i < len(toks):
+        tok = toks[i]
+        # Decimal magnitude split by the tokenizer: 1.5K and
+        # 1,5K arrive as ["1", "5k"]; 1.5 ألف as ["1","5","ألف"].
+        # Absent-only merge (false merge only aborts).
+        sm = re.match(r"^([+\-?\(]?)(\d+)$", tok)
+        if sm and i + 1 < len(toks):
+            nxt = _absent_parse(toks[i + 1])
+            if nxt and not nxt[0] and nxt[2] and "." not in nxt[1]:
+                unit, j = nxt[3] or "", i + 2
+                if not unit and j < len(toks) \
+                        and toks[j] in _ABSENT_UNIT_WORDS:
+                    unit = _ABSENT_UNIT_WORDS[toks[j]]
+                    j += 1
+                out.append(sm.group(1) + sm.group(2) + "."
+                           + nxt[1] + nxt[2] + unit + nxt[4])
+                i = j
+                continue
+            if toks[i + 1].isdigit() and i + 2 < len(toks) \
+                    and toks[i + 2] in _ABSENT_MAG_WORDS:
+                unit, j = "", i + 3
+                if j < len(toks) \
+                        and toks[j] in _ABSENT_UNIT_WORDS:
+                    unit = _ABSENT_UNIT_WORDS[toks[j]]
+                    j += 1
+                out.append(sm.group(1) + sm.group(2) + "."
+                           + toks[i + 1]
+                           + _ABSENT_MAG_WORDS[toks[i + 2]] + unit)
+                i = j
+                continue
+        parsed = _absent_parse(tok)
+        if parsed:
+            sign, core, mag, unit, trail = parsed
+            j = i + 1
+            # Following magnitude and/or unit words, either
+            # order once each: 500 ألف درهم, 500K dollars,
+            # 500 MDH. Known forms only; stop at anything else.
+            for _ in range(2):
+                if j >= len(toks):
+                    break
+                w = toks[j]
+                if w in _ABSENT_COMPOUND and not mag and not unit:
+                    mag, unit = _ABSENT_COMPOUND[w]
+                elif w in _ABSENT_MAG_WORDS and not mag:
+                    mag = _ABSENT_MAG_WORDS[w]
+                elif w in _ABSENT_UNIT_WORDS and not unit:
+                    unit = _ABSENT_UNIT_WORDS[w]
+                else:
+                    break
+                j += 1
+            # Preceding unit word: DH 500 / درهم 500.
+            if not unit and out \
+                    and out[-1] in _ABSENT_UNIT_WORDS:
+                unit = _ABSENT_UNIT_WORDS[out.pop()]
+            out.append(sign + core + mag + (unit or "") + trail)
+            i = j
+            continue
+        out.append(tok)
+        i += 1
+    return out
+
+
+def _mag_range(core, mag):
+    """(lo, hi) display range of an abbreviated magnitude as
+    exact integers scaled by 10^frac_digits, or None.
+    Rounded-or-truncated union; trailing zeros widen the
+    step (500K may be nearest-100K)."""
+    if not mag or len(core) > 15:
+        return None
+    mult = {"k": 10 ** 3, "m": 10 ** 6, "b": 10 ** 9}[mag]
+    if "." in core:
+        whole, frac = core.split(".")
+        scale = 10 ** len(frac)
+        value = int(whole + frac) * mult
+        step = mult
+    else:
+        scale = 1
+        value = int(core) * mult
+        step = mult * 10 ** (len(core) - len(core.rstrip("0")))
+    # lo: rounded down half-step; hi: truncated full step.
+    return (value - step // 2, value + step, scale)
 
 
 def _absent_token_match(needle_tok, hay_tok):
-    pat = (r"^([+\-?\(]?)(\d+)([%"
-           + _CURRENCY + r"]?)([\)\-]?)$")
-    nm, hm = re.match(pat, needle_tok), re.match(pat, hay_tok)
+    nm, hm = _absent_parse(needle_tok), _absent_parse(hay_tok)
     if not nm or not hm:
-        return needle_tok == hay_tok
-    if nm.group(2) != hm.group(2):
-        return False
-    if nm.group(3) and nm.group(3) != hm.group(3):
-        return False
-    nsign = nm.group(1) or ("-" if nm.group(4) else "")
-    hsign = hm.group(1) or ("-" if hm.group(4) else "")
-    if nsign in ("", "?"):
-        return True            # bare/ambiguous needle: any variant
+        if needle_tok == hay_tok:
+            return True
+        # Unknown attached suffix (500KB/500KM): bare needle
+        # over-matches absent-side; specific never does.
+        m = re.match(r"^[+\-?\(]?(\d+)[^\W\d_]+[\)\-]?$",
+                     hay_tok)
+        return bool(m and nm and not nm[0] and not nm[2]
+                    and not nm[3] and nm[1] == m.group(1))
+    nsign = nm[0] or ("-" if nm[4] else "")
+    hsign = hm[0] or ("-" if hm[4] else "")
     if nsign == "-":
-        return hsign in ("-", "(", "?", )
-    if nsign == "(":
-        return hsign in ("-", "(", "?")
-    return hsign in (nsign, "?")   # +500: pos or ambiguous only
+        if hsign not in ("-", "(", "?"):
+            return False
+    elif nsign == "(":
+        if hsign not in ("-", "(", "?"):
+            return False
+    elif nsign == "+":
+        if hsign not in ("+", "?"):
+            return False
+    # Specified unit never matches bare/other unit; bare
+    # needle finds every variant (cycle 699 directionality).
+    if nm[3] and nm[3] != hm[3]:
+        return False
+    if nm[1] == hm[1] and (not nm[2] or nm[2] == hm[2]):
+        return True            # same core; bare-mag finds mag
+    # Magnitude range equivalence, either side abbreviated.
+    for core, mag, other in ((nm[1], nm[2], hm),
+                             (hm[1], hm[2], nm)):
+        rng = _mag_range(core, mag)
+        if not rng or other[2]:
+            continue
+        lo, hi, scale = rng
+        ocore = other[1]
+        oval = int(ocore.replace(".", "")) \
+            * 10 ** max(0, len(core.split(".")[-1])
+                        - (len(ocore.split(".")[-1])
+                           if "." in ocore else 0)) \
+            if "." in core else None
+        if oval is None:
+            if "." in ocore or len(ocore) > 18:
+                continue
+            oval = int(ocore) * scale
+        if lo <= oval < hi:
+            return True
+    # Both abbreviated: overlapping display ranges match.
+    nr, hr = _mag_range(nm[1], nm[2]), _mag_range(hm[1], hm[2])
+    if nr and hr:
+        nlo, nhi, ns = nr
+        hlo, hhi, hs = hr
+        return nlo * hs < hhi * ns and hlo * ns < nhi * hs
+    return False
 
 
 def _absent_identity(needle, line):

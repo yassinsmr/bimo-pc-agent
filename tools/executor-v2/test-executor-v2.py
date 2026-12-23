@@ -3787,5 +3787,66 @@ console.log(JSON.stringify(out));
         self.assertFalse(out["ok"], out)
 
 
+    def test_magnitude_unit_word_absent_canonicalization(self):
+        # Cycle 700 + council 3/3. Pre-fix proven laundering:
+        # absent 500/500K, 500000/500K both ways, 500 DH vs
+        # 500 درهم, 500 dollars vs $500, 1500 vs 1.5K; action
+        # $500K/-500K/(500K) matched bare 500K (affix dropped
+        # on digit+letter cores). Council narrowing:
+        # canonicalization absent-only, action stays exact.
+        for needle, line in [
+                ("500", "balance 500K"),
+                ("500000", "balance 500K"),
+                ("500K", "balance 500000"),
+                ("1523", "1.5K views"), ("1.5K", "1500 views"),
+                ("1,5K", "1500"), ("1234000", "1,234K"),
+                ("500 DH", "المجموع 500 درهم"),
+                ("500 dollars", "total $500"),
+                ("500K", "500 ألف"),
+                ("500 ألف درهم", "500K DH"),
+                ("-1500 درهم", "-1.5K DH"),
+                ("500 DH", "DH 500"),
+                ("500 MDH", "500 مليون درهم"),
+                ("50%", "50 percent"), ("500", "500KB"),
+                ("500K", "$500K"), ("500", "500DH")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500 DH", "500"), ("500 DH", "$500"),
+                ("$500K", "500K"), ("-500K", "500K"),
+                ("500K", "500"), ("501", "500K"),
+                ("500K", "500KM"),
+                ("500 dollars", "500 euros"),
+                ("2000", "1.5K"), ("500", "501K")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        # Action exact: no synonym/magnitude equivalence.
+        for needle, line in [
+                ("$500K", "500K"), ("-500K", "500K"),
+                ("(500K)", "500K"), ("-500DH", "500DH"),
+                ("500 DH", "500 درهم"), ("500", "500K"),
+                ("1500", "1.5K"), ("500 dollars", "$500")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        for needle, line in [("$500K", "$500K"),
+                             ("500K", "500k"),
+                             ("total 500", "total 500 DH")]:
+            self.assertTrue(exv2._text_identity(needle, line),
+                            (needle, line))
+        # Superset invariant over the matrix.
+        forms = ["500", "500K", "$500K", "-500K", "500 DH",
+                 "500 درهم", "500000", "1.5K", "1500"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Balance 500K"]})
+        out = ex.run_plan({"plan_id": "c700abs", "steps": [
+            {"verb": "assert_absent", "text": "500000"}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
