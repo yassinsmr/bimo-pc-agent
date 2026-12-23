@@ -1376,6 +1376,97 @@ class TestHttpRouting(unittest.TestCase):
         self.assertEqual(clicks, [])
 
 
+class TestCancelDuringStartAndStateShape(unittest.TestCase):
+    # Cycle 669: (1) a cancel landing during validation/claiming was
+    # erased by the unconditional clear() before the steps -- the plan
+    # executed anyway (proven: click landed). (2) State files holding
+    # valid JSON of the wrong shape were trusted: a list in
+    # selector-cache.json made click_xy click first, then fail in
+    # cache_put (replay = second click); executed-plans entries
+    # missing "ts" raised KeyError out of run_plan during prune.
+    def test_cancel_during_validation_stops_plan(self):
+        ex, b = make()
+        orig = ex.validate
+        def slow(plan):
+            time.sleep(0.3); return orig(plan)
+        ex.validate = slow
+        threading.Timer(0.1, ex.cancel).start()
+        out = ex.run_plan({"plan_id": "c669a", "steps": [
+            {"verb": "click_xy", "x": 5, "y": 6}]})
+        self.assertFalse(out["ok"]); self.assertEqual(out["error"], "cancelled")
+        self.assertEqual(b.clicks, [])
+        self.assertEqual(ex.executed["c669a"]["status"], "failed")
+
+    def test_stale_cancel_before_plan_does_not_block_it(self):
+        ex, b = make()
+        ex.cancel()  # nothing running: must not poison the next plan
+        out = ex.run_plan({"plan_id": "c669b", "steps": [
+            {"verb": "click_xy", "x": 5, "y": 6}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(5, 6)])
+
+    def test_wrong_shape_cache_file_clicks_once_and_succeeds(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "selector-cache.json"), "w") as f:
+            f.write("[]")
+        b = exv2.FakeBackend(); ex = exv2.Executor(b, d)
+        out = ex.run_plan({"plan_id": "c669c", "steps": [
+            {"verb": "click_xy", "x": 1, "y": 2, "cache_key": "k"}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(1, 2)])
+
+    def test_corrupt_cache_entry_fails_before_click(self):
+        ex, b = make({"foreground": ["Calculator"]})
+        ex.cache["k"] = {"x": "east", "y": 2, "scope": "foreground",
+                         "ts": time.time()}
+        out = ex.run_plan({"plan_id": "c669d", "steps": [
+            {"verb": "click_cached", "cache_key": "k",
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+        self.assertNotIn("k", ex.cache)
+
+    def test_prune_tolerates_entries_missing_ts(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "executed-plans.json"), "w") as f:
+            json.dump({f"old{i}": {"status": "done"} for i in range(1001)}, f)
+        b = exv2.FakeBackend(); ex = exv2.Executor(b, d)
+        out = ex.run_plan({"plan_id": "c669e", "steps": [
+            {"verb": "wait_ms", "ms": 1}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(ex.executed["c669e"]["status"], "done")
+        self.assertIn("old0", ex.executed)  # malformed never pruned silently
+
+    def test_wrong_shape_executed_file_fails_closed(self):
+        # Council 669 condition: corrupt ledger must not be forgotten
+        # (fail-open replay). Quarantined + plan_id plans refused,
+        # read-only no-plan_id plans still run, no click.
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "executed-plans.json"), "w") as f:
+            f.write('["c669f"]')
+        b = exv2.FakeBackend(); ex = exv2.Executor(b, d)
+        self.assertTrue(ex._ledger_corrupt)
+        self.assertTrue(any(n.startswith("executed-plans.json.corrupt-")
+                            for n in os.listdir(d)))
+        out = ex.run_plan({"plan_id": "c669f", "steps": [
+            {"verb": "click_xy", "x": 1, "y": 2}]})
+        self.assertFalse(out["ok"]); self.assertEqual(out["error"], "ledger_corrupt")
+        self.assertEqual(b.clicks, [])
+        out2 = ex.run_plan({"steps": [{"verb": "wait_ms", "ms": 1}]})
+        self.assertTrue(out2["ok"], out2)
+
+    def test_cache_entry_range_future_and_falsy_corrupt(self):
+        ex, b = make({"foreground": ["Calculator"]})
+        for i, entry in enumerate((
+                {"x": 999999, "y": 2, "scope": "foreground", "ts": time.time()},
+                {"x": 1, "y": -5, "scope": "foreground", "ts": time.time()},
+                {"x": 1, "y": 2, "scope": "foreground", "ts": time.time() + 99999},
+                0, False, [])):
+            ex.cache[f"k{i}"] = entry
+            out = ex.run_plan({"plan_id": f"c669g{i}", "steps": [
+                {"verb": "click_cached", "cache_key": f"k{i}",
+                 "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"], entry)
+            self.assertNotIn(f"k{i}", ex.cache)
+        self.assertEqual(b.clicks, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -655,6 +655,13 @@ class Executor:
         self.clock = clock
         self.cdp = cdp or CdpRoute()
         self.cancel_event = threading.Event()
+        # Cycle 669: a cancel landing while a plan was validating (or
+        # claiming its plan_id) was erased by the unconditional
+        # cancel_event.clear() before the steps, so the plan executed
+        # anyway (proven: click landed). Generation + lock make the
+        # check-and-clear atomic against cancel().
+        self._cancel_gen = 0
+        self._cancel_lock = threading.Lock()
         self.plan_lock = threading.Lock()
         self._plan_deadline = None  # cycle 659: set per run_plan
         os.makedirs(base_dir, exist_ok=True)
@@ -665,12 +672,42 @@ class Executor:
         self.cache = self._load(self.cache_file, {})
         self.executed = self._load(self.plans_file, {})
         self.macros = self._load(self.macros_file, {})
+        # Council 669 condition: dict-or-default is safe for cache but
+        # fail-open for the replay ledger -- a corrupt/wrong-shape
+        # executed-plans.json silently forgotten lets an executed
+        # non-idempotent plan_id run again. Existing-but-corrupt
+        # ledger: quarantine (evidence preserved), audit, and refuse
+        # plan_id plans in this process until repaired/reset.
+        self._ledger_corrupt = False
+        if os.path.exists(self.plans_file):
+            try:
+                with open(self.plans_file, encoding="utf-8") as f:
+                    _raw = json.load(f)
+                if not isinstance(_raw, dict):
+                    raise ValueError("wrong_shape")
+            except Exception:
+                self._ledger_corrupt = True
+                self.executed = {}
+                try:
+                    os.replace(self.plans_file,
+                               self.plans_file + ".corrupt-"
+                               + time.strftime("%Y%m%dT%H%M%S"))
+                except Exception:
+                    pass
+                self.audit({"event": "ledger_corrupt_quarantined"})
 
     @staticmethod
     def _load(path, default):
+        # Cycle 669: valid JSON of the wrong shape (e.g. a list in
+        # selector-cache.json from a truncated/hand-edited copy) was
+        # trusted -- click_xy clicked first, then cache_put raised
+        # "list indices...", so the step failed after the click landed
+        # and a replay would click twice (proven). State files are
+        # dicts or they are empty.
         try:
             with open(path, encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            return data if isinstance(data, dict) else default
         except Exception:
             return default
 
@@ -885,9 +922,26 @@ class Executor:
         self._save(self.cache_file, self.cache)
 
     def cache_get(self, key, scope=None):
-        e = self.cache.get(key)
-        if not e:
+        if key not in self.cache:
             raise PlanError("cache_miss")
+        e = self.cache[key]
+        # Cycle 669 + council condition: a malformed entry (hand-edited/
+        # truncated state) raised KeyError/TypeError instead of failing
+        # closed before any click, and finite-but-absurd coordinates
+        # bypassed click_xy's 0..10000 bound. Corrupt entry (incl.
+        # falsy 0/False/[], out-of-range coords, future ts that would
+        # never expire, bad scope) is dropped, no click.
+        def _num(v):
+            return isinstance(v, (int, float)) and not isinstance(v, bool) \
+                and math.isfinite(v)
+        if not isinstance(e, dict) or not _num(e.get("x")) \
+                or not _num(e.get("y")) or not _num(e.get("ts")) \
+                or not (0 <= e["x"] <= 10000) or not (0 <= e["y"] <= 10000) \
+                or e["ts"] > self.clock() + 300 \
+                or not isinstance(e.get("scope"), str) or not e["scope"]:
+            del self.cache[key]
+            self._save(self.cache_file, self.cache)
+            raise PlanError("cache_corrupt")
         # Cycle 660: the cache claimed scope binding but never enforced
         # it -- coords cached under scope "Settings" were clicked by a
         # foreground plan whose expect_text happened to match (proven:
@@ -1101,6 +1155,8 @@ class Executor:
 
     def _run_plan_locked(self, plan):
         t0 = time.time()
+        with self._cancel_lock:
+            cancel_gen_at_start = self._cancel_gen
         plan_id = plan.get("plan_id") if isinstance(plan, dict) else None
         try:
             steps = self.validate(plan)
@@ -1117,6 +1173,14 @@ class Executor:
             return {"ok": True, "dry_run": True, "steps_validated": len(steps),
                     "verbs": [s["verb"] for s in steps], "total_ms": 0,
                     "diff": [], "version": VERSION}
+        if self._ledger_corrupt and plan_id:
+            # Council 669: replay ledger was corrupt at startup and is
+            # quarantined; plan_id (non-idempotent) plans refuse until
+            # repaired/explicitly reset. Read-only no-plan_id plans run.
+            self.audit({"plan_id": plan_id, "ok": False,
+                        "error": "ledger_corrupt", "stage": "before_steps"})
+            return {"ok": False, "error": "ledger_corrupt", "steps": [],
+                    "total_ms": 0, "diff": [], "version": VERSION}
         if plan_id:
             if plan_id in self.executed:
                 self.audit({"plan_id": plan_id, "ok": False, "error": "duplicate_plan_id"})
@@ -1125,11 +1189,45 @@ class Executor:
             # claim BEFORE execution: crash mid-plan cannot replay
             self.executed[plan_id] = {"ts": self.clock(), "status": "started"}
             if len(self.executed) > 1000:  # prune oldest finished
-                for k in sorted(self.executed, key=lambda k: self.executed[k]["ts"])[:200]:
-                    if self.executed[k].get("status") != "started":
+                # Cycle 669: entries missing "ts" (older/hand-edited
+                # state) raised KeyError out of run_plan here, after
+                # the claim -- HTTP 500, plan stuck "started". A
+                # malformed entry sorts oldest; its mere presence
+                # still blocks replay of that plan_id above.
+                def _ts(k):
+                    v = self.executed[k]
+                    ts = v.get("ts") if isinstance(v, dict) else None
+                    return ts if isinstance(ts, (int, float)) \
+                        and not isinstance(ts, bool) and math.isfinite(ts) else 0
+                for k in sorted(self.executed, key=_ts)[:200]:
+                    if k == plan_id:
+                        continue
+                    v = self.executed[k]
+                    # Council 669: malformed (unknown-age) entries are
+                    # replay evidence -- never pruned silently; only
+                    # well-formed finished entries are pruned.
+                    if isinstance(v, dict) and _ts(k) > 0 \
+                            and v.get("status") != "started":
                         del self.executed[k]
             self._save(self.plans_file, self.executed)
-        self.cancel_event.clear()
+        # Cycle 669: only clear a cancel that predates this plan. A
+        # cancel that arrived during validation/claiming stops this
+        # plan before any step (atomic check-and-clear vs cancel()).
+        with self._cancel_lock:
+            cancelled_during_start = self._cancel_gen != cancel_gen_at_start
+            if not cancelled_during_start:
+                self.cancel_event.clear()
+        if cancelled_during_start:
+            if plan_id:
+                self.executed[plan_id] = {"ts": self.clock(), "status": "failed"}
+                self._save(self.plans_file, self.executed)
+            self.audit({"plan_id": plan_id, "ok": False, "error": "cancelled",
+                        "stage": "before_steps", "steps_run": 0,
+                        "steps_total": len(steps),
+                        "ms": round((time.time() - t0) * 1000)})
+            return {"ok": False, "error": "cancelled", "stopped_at": 0,
+                    "steps": [], "total_ms": round((time.time() - t0) * 1000),
+                    "diff": [], "version": VERSION}
         scope = plan.get("scope", "foreground")
         limit = int(plan.get("limit", 80))
         observe = plan.get("observe", "none")
@@ -1234,7 +1332,9 @@ class Executor:
         return out
 
     def cancel(self):
-        self.cancel_event.set()
+        with self._cancel_lock:
+            self._cancel_gen += 1
+            self.cancel_event.set()
         self.audit({"event": "cancel_requested"})
         return {"ok": True, "cancelled": True}
 
@@ -1305,7 +1405,8 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
             if not self._auth():
                 return self._send(401, {"ok": False, "error": "unauthorized"})
             self._send(200, {"ok": True, "service": "bimo-executor",
-                             "version": VERSION, "port": port, "bind": "127.0.0.1"})
+                             "version": VERSION, "port": port, "bind": "127.0.0.1",
+                             "state_degraded": ex._ledger_corrupt})
 
         def do_POST(self):
             if not self._auth():
