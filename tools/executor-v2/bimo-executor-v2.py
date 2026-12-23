@@ -52,8 +52,17 @@ DANGEROUS_VERBS = {"delete", "send", "submit"}
 NON_IDEMPOTENT = {"click_xy", "click_cached", "click_text", "type_paste", "key",
                   "open_app", "close_app", "delete", "send", "submit",
                   "cdp_click", "cdp_type"}
+# Cycle 674: open_app/close_app were missing here, so the
+# Yassin-activity guard never applied to them -- with physical input
+# 0.2s ago click_xy refused (yassin_active_on_pc) while close_app
+# closed Notepad and open_app stole focus, both ok (proven).
+# Launching/closing a window IS input to his desktop.
 INPUT_VERBS = {"click_xy", "click_cached", "click_text", "type_paste", "key",
                "send", "submit", "cdp_click", "cdp_type"}
+# Council 674: open/close are activity-GUARDED but must not mint an
+# own-input record -- a slow launch would otherwise explain away
+# Yassin's real typing during it and the next click would land.
+ACTIVITY_GUARDED_VERBS = INPUT_VERBS | {"open_app", "close_app"}
 FORBIDDEN_KEYS = {"shell", "cmd", "command", "exec", "script", "exe", "url_exec"}
 # Cycle 672 council: a typo'd safety flag (override_activty,
 # dry_rnu, frist) was silently dropped and the plan ran with
@@ -65,7 +74,7 @@ PLAN_KEYS = {"plan_id", "steps", "limit", "scope", "deadline_s",
 STEP_KEYS = {"verb", "scope", "confirmed", "on_fail", "retry", "app",
              "x", "y", "cache_key", "text", "expect_text", "selector",
              "expect_url", "vk", "ms", "timeout_s", "poll_s", "name",
-             "then", "else", "first", "verify_payload"}
+             "then", "else", "first", "verify_payload", "expect_title"}
 BLOCKED_VK = {0x5B, 0x5C}       # Win keys
 CONFIRMED_VK = {0x2E, 0x0D}     # Delete + Enter (Enter = send by composition)
 
@@ -143,7 +152,7 @@ class FakeBackend:
         self.windows.setdefault("foreground", []).append(text)
     def key(self, vk): self.keys.append(vk)
     def launch(self, recipe): self.launched.append(recipe)
-    def close(self, recipe): self.closed.append(recipe)
+    def close(self, recipe, expect_title=None): self.closed.append(recipe)
     def delete(self, target): self.deleted.append(target)
     def send(self, text): self.sent.append(text)
     def last_input_age_s(self): return self.last_input_age
@@ -557,17 +566,65 @@ class WindowsBackend:
             time.sleep(0.02)
         raise PlanError(f"app_focus_failed:{recipe}")
 
-    def close(self, recipe):
+    @staticmethod
+    def _title_matches_app(title, hint):
+        t = (title or "").strip().lower()
+        h = (hint or "").strip().lower()
+        if not h:
+            return False
+        # No startswith rule (cycle 674 test): "Notepad tips - Chrome"
+        # matched notepad by prefix. Exact or " - <app>" suffix only;
+        # anything else fails closed as window_not_found.
+        return t == h or t.endswith(" - " + h)
+
+    @classmethod
+    def _unique_close_target(cls, titles, hint, expect_title=None):
+        """Index of the unique matching title, else raise.
+
+        Cycle 674: close() took the FIRST title match -- with
+        "Yassin draft - Notepad" and "Untitled - Notepad" both open
+        it closed the draft (proven by predicate). Closing is
+        destructive-ish: identity must be unique, same invariant
+        as click_text/CDP (cycles 670-673). No first-match escape.
+        """
+        hits = [i for i, t in enumerate(titles)
+                if cls._title_matches_app(t, hint)
+                and (expect_title is None
+                     or (t or "").strip().lower()
+                     == expect_title.strip().lower())]
+        if not hits:
+            raise PlanError("window_not_found")
+        if len(hits) > 1:
+            raise PlanError(f"window_ambiguous:{len(hits)}")
+        return hits[0]
+
+    def close(self, recipe, expect_title=None):
         if not APP_RECIPES[recipe]["closable"]:
             raise PlanError(f"app_not_closable:{recipe}")
         from pywinauto import Desktop
-        hint = APP_RECIPES[recipe]["title_hint"].lower()
-        for w in Desktop(backend="uia").windows():
-            title = (w.window_text() or "").lower()
-            if title == hint or title.endswith(" - " + hint) or title.startswith(hint + " "):
-                w.close()
+        hint = APP_RECIPES[recipe]["title_hint"]
+        wins = Desktop(backend="uia").windows()
+        titles = [(w.window_text() or "") for w in wins]
+        try:
+            idx = self._unique_close_target(titles, hint, expect_title)
+        except PlanError as e:
+            raise PlanError(f"{e}:{recipe}")
+        target = wins[idx]
+        handle = getattr(target, "handle", None)
+        # Council 674: WM_CLOSE is a request, not proof. Verify the
+        # HWND disappears; a save prompt leaves it alive -> refuse
+        # close_blocked, never answer the prompt, never force-kill.
+        target.close()
+        if handle is None:
+            return
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            alive = [w for w in Desktop(backend="uia").windows()
+                     if getattr(w, "handle", None) == handle]
+            if not alive:
                 return
-        raise PlanError(f"window_not_found:{recipe}")
+            time.sleep(0.1)
+        raise PlanError(f"close_blocked:{recipe}")
 
     def delete(self, target):
         raise PlanError("delete_not_implemented")  # permanent delete: Yassin's hand only
@@ -1069,6 +1126,13 @@ class Executor:
                 raise PlanError(f"step_{i}_app_not_closable")
             if verb == "open_app" and not APP_RECIPES[s["app"]]["launch"]:
                 raise PlanError(f"step_{i}_app_not_launchable")
+            if verb == "close_app" and not (isinstance(s.get("expect_title"), str)
+                                            and s["expect_title"].strip()
+                                            and len(s["expect_title"]) <= 500):
+                # Council 674: a unique hint match can still be the
+                # uniquely WRONG window (only Yassin's draft open).
+                # Closing names the exact window title it may close.
+                raise PlanError(f"step_{i}_close_needs_expect_title")
         if verb in ("click_xy", "move", "cache_selector"):
             for k in ("x", "y"):
                 # Council 672: coordinates are integral -- x=10.9 was
@@ -1289,7 +1353,7 @@ class Executor:
             raise PlanError("scope_not_foreground")
 
     def _activity_guard(self, plan, verb):
-        if verb not in INPUT_VERBS or plan.get("override_activity") is True:
+        if verb not in ACTIVITY_GUARDED_VERBS or plan.get("override_activity") is True:
             return
         age = self.backend.last_input_age_s()
         own_age = self.clock() - getattr(self, "_last_own_input", 0)
@@ -1300,10 +1364,18 @@ class Executor:
 
     # ---- one step
     def run_step(self, s, plan, scope, limit):
+        # Council 674 (adv3): stamp own-input at verb COMPLETION --
+        # stamped at start, a slow scan/launch made the next verb
+        # false-refuse yassin_active_on_pc mid-gate. Only synthetic
+        # INPUT_VERBS stamp; open/close never do (adv1).
+        extra = self._run_step_inner(s, plan, scope, limit)
+        if s["verb"] in INPUT_VERBS:
+            self._last_own_input = self.clock()
+        return extra
+
+    def _run_step_inner(self, s, plan, scope, limit):
         verb, b = s["verb"], self.backend
         self._activity_guard(plan, verb)
-        if verb in INPUT_VERBS:
-            self._last_own_input = self.clock()
         if verb == "wait_ms":
             # Cycle 657: plain sleep ignored cancel for up to 10s (proven:
             # cancel at 0.1s during wait_ms 3000 still took the full 3s).
@@ -1434,7 +1506,7 @@ class Executor:
         elif verb == "open_app":
             b.launch(s["app"])
         elif verb == "close_app":
-            b.close(s["app"])
+            b.close(s["app"], s["expect_title"])
         elif verb == "read_window":
             return {"lines": b.texts(APP_RECIPES[s["app"]]["title_hint"], limit)}
         elif verb == "cdp_health":

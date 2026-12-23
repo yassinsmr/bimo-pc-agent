@@ -37,7 +37,12 @@ after seeing results invalidates the run.
   input verbs when non-own input is <2s old (yassin_active_on_pc).
   Reset clicks by any other route count as non-own, so after reset wait
   >=3s hands-off before the timed first request (untimed, both methods,
-  so timing stays comparable).
+  so timing stays comparable). Cycle 674: open_app/close_app are
+  activity-guarded too, and close_app requires the exact expect_title
+  of the window it may close (unique match or refusal; close_blocked
+  if a save prompt keeps it alive — never answer it). The quiet gap
+  and a fresh plan_id apply to reset/close plans as well; a refused
+  reset voids the rep explicitly, never silently continues.
 - Focus before input (cycle 638): open_app only launches (Popen, no
   wait, no focus proof); type_paste/key go to whatever is foreground.
   Every open+input task waits for the target title (wait_for_text on

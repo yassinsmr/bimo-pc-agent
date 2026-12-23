@@ -98,7 +98,7 @@ class TestV2(unittest.TestCase):
         ex, b = make()
         out = ex.run_plan({"plan_id": "app1", "steps": [{"verb": "open_app", "app": "calculator"},
                                      {"verb": "read_window", "app": "calculator"},
-                                     {"verb": "close_app", "app": "calculator"}]})
+                                     {"verb": "close_app", "app": "calculator", "expect_title": "Calculator"}]})
         self.assertTrue(out["ok"])
         self.assertEqual(b.launched, ["calculator"]); self.assertEqual(b.closed, ["calculator"])
         out = ex.run_plan({"plan_id": "app2", "steps": [{"verb": "open_app", "app": "evil.exe"}]})
@@ -1858,6 +1858,63 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
              "expect_url": "example.test"},
             {"verb": "wait_ms", "ms": 0}]})
         self.assertFalse(out["ok"], out)
+
+    # Cycle 674: open_app/close_app bypassed the activity guard and
+    # close() took the first title match (draft closed first).
+    def test_app_verbs_activity_guarded(self):
+        ex, b = make(); b.last_input_age = 0.2
+        out = ex.run_plan({"plan_id": "ag674a", "steps": [
+            {"verb": "close_app", "app": "notepad", "expect_title": "Untitled - Notepad"}]})
+        self.assertFalse(out["ok"]); self.assertIn("yassin_active", out["error"])
+        self.assertEqual(b.closed, [])
+        out = ex.run_plan({"plan_id": "ag674b", "steps": [
+            {"verb": "open_app", "app": "calculator"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.launched, [])
+        out = ex.run_plan({"plan_id": "ag674c", "override_activity": True,
+                           "steps": [{"verb": "close_app", "app": "notepad", "expect_title": "Untitled - Notepad"}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.closed, ["notepad"])
+
+    def test_close_target_must_be_unique(self):
+        pick = exv2.WindowsBackend._unique_close_target
+        self.assertEqual(pick(["Chrome", "Untitled - Notepad"], "Notepad"), 1)
+        self.assertEqual(pick(["Calculator"], "Calculator"), 0)
+        with self.assertRaises(exv2.PlanError) as cm:
+            pick(["Yassin draft - Notepad", "Untitled - Notepad"], "Notepad")
+        self.assertIn("window_ambiguous", str(cm.exception))
+        with self.assertRaises(exv2.PlanError) as cm:
+            pick(["Chrome"], "Notepad")
+        self.assertIn("window_not_found", str(cm.exception))
+        # substring alone is not identity
+        with self.assertRaises(exv2.PlanError):
+            pick(["Notepad tips - Chrome"], "Notepad")
+
+
+    def test_close_needs_exact_expect_title(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "ct674a", "steps": [
+            {"verb": "close_app", "app": "notepad"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("close_needs_expect_title", out["error"])
+        self.assertEqual(b.closed, [])
+        pick = exv2.WindowsBackend._unique_close_target
+        titles = ["Yassin draft - Notepad", "Untitled - Notepad"]
+        self.assertEqual(pick(titles, "Notepad", "Untitled - Notepad"), 1)
+        with self.assertRaises(exv2.PlanError):
+            pick(titles, "Notepad", "Other - Notepad")
+        with self.assertRaises(exv2.PlanError):
+            pick(["Untitled - Notepad", "Untitled - Notepad"],
+                 "Notepad", "Untitled - Notepad")
+
+    def test_open_app_mints_no_own_input(self):
+        # Council 674: launch must not explain away Yassin's typing.
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "oi674a", "steps": [
+            {"verb": "open_app", "app": "calculator"}]})
+        self.assertTrue(out["ok"], out)
+        b.last_input_age = 0.2  # Yassin typed during/after launch
+        out = ex.run_plan({"plan_id": "oi674b", "steps": [
+            {"verb": "click_xy", "x": 1, "y": 1}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
 
 
 if __name__ == "__main__":
