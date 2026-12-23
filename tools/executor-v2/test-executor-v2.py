@@ -3907,6 +3907,55 @@ console.log(JSON.stringify(out));
         self.assertFalse(out["ok"], out)
 
 
+    def test_cycle702_radix_fraction_power(self):
+        # Cycle 702 + council 3/3. Pre-fix proven laundering:
+        # absent 500 vs 0x1F4/0o764/0b111110100, 0.5/50% vs
+        # 1/2, 500 vs 5x10^2/5\u00d710\u00b2; action -0x1F4
+        # matched 0x1F4. Absent-only, percent is scale, no
+        # date/context exemption, raw union, action exact.
+        for needle, line in [
+                ("500", "total 0x1F4"), ("500", "total 0X1f4"),
+                ("500", "total 0o764"), ("500", "total 0b111110100"),
+                ("500", "total 0x1_F4"), ("255", "total 0xFF"),
+                ("-500", "total -0x1F4"),
+                ("500 DH", "total 0x1F4 DH"),
+                ("500", "total 0x1F4DH"), ("8013", "total 0x1F4DH"),
+                ("0.5", "total 1/2"), ("50%", "total 1/2"),
+                ("1/2", "total 0.5"), ("50%", "total 0.5"),
+                ("0.5", "total 50%"), ("50", "total 50%"), ("1/3", "total 2/6"),
+                ("0.5", "total \u00bd"), ("-0.5", "total 1/-2"),
+                ("2.4", "date 12/05/2026"),
+                ("500", "total 5x10^2"), ("500", "total 5\u00d710\u00b2"),
+                ("500", "total 5\u00b710^2"), ("100", "total 10^2"),
+                ("100", "total 10\u00b2"),
+                ("0.5", "total 5\u00d710\u207b\u00b9")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500", "total 0x1F5"), ("50%", "total 50"),
+                ("500", "size 5x10"), ("500", "color #1F4"),
+                ("-500", "total 0x1F4"), ("0.5", "total 1/3"),
+                ("500 DH", "total 0x1F4"), ("500", "total 0x")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "total 0x1F4"), ("-0x1F4", "total 0x1F4"),
+                ("0x1F4", "total -0x1F4"), ("1/2", "total 0.5"),
+                ("500", "total 5x10^2")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        self.assertTrue(exv2._text_identity("0x1F4", "total 0x1F4"))
+        forms = ["500", "0x1F4", "-0x1F4", "1/2", "0.5", "50%"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Balance 0x1F4"]})
+        out = ex.run_plan({"plan_id": "c702abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

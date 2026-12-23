@@ -470,7 +470,7 @@ def _affixed_token(t, m):
     # sign/currency/paren affixes -- "$500K" matched "500K" and
     # "-500K" matched "500K" action-side (proven). Affixes bind
     # to any digit-led core; the letter suffix stays raw/exact.
-    if not re.match(r"^(?:\d+(?:r\d+q\d+|d\d+)?|\d+e\d+)[^\W\d_]*$", core):
+    if not re.match(r"^(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|\d+(?:r\d+q\d+|d\d+|f\d+)?|\d+e\d+)[^\W\d_]*$", core):
         return core
     before = t[:i]
     after = t[j:]
@@ -516,7 +516,15 @@ def _affixed_token(t, m):
 
 
 def _ordered_tokens(text, absent=False):
-    t = _strip_marks(_mark_typo_spaces(str(text)).casefold())
+    raw = str(text)
+    if absent:
+        # Mark superscript exponent runs before NFKD folds
+        # 10\u00b2 to 102 (702 council: parse before normalize).
+        raw = re.sub("[" + "".join(_SUPER) + "]+",
+                     lambda m: "^" + "".join(_SUPER[c]
+                                             for c in m.group(0)),
+                     raw)
+    t = _strip_marks(_mark_typo_spaces(raw).casefold())
     t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
     t = t.replace("\u2212", "-")   # true minus; context decides
@@ -567,7 +575,114 @@ _SCI_RE = re.compile(
     r"(?![\w]|\.\d)")
 
 
+_VULGAR = {"\u00bc": (1, 4), "\u00bd": (1, 2), "\u00be": (3, 4),
+           "\u2150": (1, 7), "\u2151": (1, 9), "\u2152": (1, 10),
+           "\u2153": (1, 3), "\u2154": (2, 3), "\u2155": (1, 5),
+           "\u2156": (2, 5), "\u2157": (3, 5), "\u2158": (4, 5),
+           "\u2159": (1, 6), "\u215a": (5, 6), "\u215b": (1, 8),
+           "\u215c": (3, 8), "\u215d": (5, 8), "\u215e": (7, 8)}
+_SUPER = {"\u2070": "0", "\u00b9": "1", "\u00b2": "2",
+          "\u00b3": "3", "\u2074": "4", "\u2075": "5",
+          "\u2076": "6", "\u2077": "7", "\u2078": "8",
+          "\u2079": "9", "\u207b": "-"}
+
+
+def _frac_token(num, den):
+    from fractions import Fraction
+    if den == 0:
+        return None
+    f = Fraction(num, den)
+    return "%df%d" % (f.numerator, f.denominator)
+
+
+# Cycle 702 + council 3/3 (chair synthesis): radix literals,
+# bare fractions, strict x10^ power forms and vulgar glyphs
+# laundered assert_absent -- "500" vs 0x1F4/0o764/0b111110100,
+# "0.5"/"50%" vs 1/2, "500" vs 5x10^2/5x10\u00b2 (proven);
+# action "-0x1F4" matched "0x1F4". Absent-only canonicalize,
+# action exact raw, raw union, no date/ratio/context
+# exemption (exemption = laundering channel; date pairs emit
+# adjacent fractions, false abort is the safe direction).
+# Percent is scale: 50% == 1/2 == 0.5 absent-side both ways,
+# never 50. Parked: mixed numbers, colon ratios, bare hex
+# (#1F4 color), legacy octal 0764, suffix radix, words.
+def _absent_radix_frac_power(t):
+    extra = []
+    for glyph, (num, den) in _VULGAR.items():
+        t = t.replace(glyph, " " + _frac_token(num, den) + " ")
+    # Strict power: mantissa x10^exp / x10<superscript>, or
+    # bare 10^exp / 10<superscript>. 5x10 alone is dimensions.
+    sup = "".join(_SUPER)
+    power_re = re.compile(
+        r"(?<![\w.])(?:(\d+(?:\.\d+)?|[.,]\d+)\s*[x\u00d7\u00b7*]\s*)?"
+        r"10(?:\s*\^\s*\(?([+-]?\d{1,2})\)?|([" + sup + r"]+))"
+        r"(?![\w]|\.\d)")
+
+    def _power(m):
+        mant = m.group(1) or "1"
+        if m.group(2) is not None:
+            exp = int(m.group(2))
+        else:
+            exp = int("".join(_SUPER[c] for c in m.group(3)))
+        if abs(exp) > 30 or len(mant) > 32:
+            return m.group(0)
+        from fractions import Fraction
+        mant = mant.replace(",", ".")
+        if mant.startswith("."):
+            mant = "0" + mant
+        w, _, f = mant.partition(".")
+        val = Fraction(int(w + f), 10 ** len(f)) * Fraction(10) ** exp
+        return _frac_token(val.numerator, val.denominator)
+    t = power_re.sub(_power, t)
+    # Radix literals, maximal digits; known-unit split also
+    # emitted (0x1F4DH = 0x1F4D + H and 0x1F4 + DH).
+    radix_re = re.compile(
+        r"(?<![\w])0([xob])([0-9a-f_]+)([a-z]*)", re.I)
+    bases = {"x": (16, "0123456789abcdef"), "o": (8, "01234567"),
+             "b": (2, "01")}
+
+    def _radix(m):
+        kind, digits, tail = m.group(1).lower(), m.group(2), m.group(3)
+        base, valid = bases[kind]
+        if len(digits) > 64 or digits.endswith("_") \
+                or any(c not in valid + "_" for c in digits.lower()):
+            return m.group(0)
+        clean = digits.replace("_", "")
+        if not clean:
+            return m.group(0)
+        out = str(int(clean, base)) + tail
+        # Split-before-known-unit candidate.
+        for cut in range(len(digits) - 1, 0, -1):
+            suf = digits[cut:].replace("_", "") + tail
+            head = digits[:cut].replace("_", "")
+            if head and suf in ("dh", "mad", "usd", "eur", "gbp",
+                                "k", "m", "b", "kdh", "mdh"):
+                extra.append(str(int(head, base)) + suf)
+                break
+        return out
+    t = radix_re.sub(_radix, t)
+    # Bare fractions a/b and a\u2044b, adjacent pairs in chains
+    # (12/05/2026 emits 12/5 and 5/2026; no date exemption).
+    frac_re = re.compile(r"(?<![\w/.])(\d{1,18})[/\u2044](-?\d{1,18})"
+                         r"(?![\w])")
+    for m in re.finditer(r"(?=(\d{1,18})[/\u2044](-?\d{1,18}))", t):
+        tok = _frac_token(int(m.group(1)), int(m.group(2)))
+        if tok:
+            extra.append(tok)
+
+    def _frac(m):
+        tok = _frac_token(int(m.group(1)), int(m.group(2)))
+        return tok if tok else m.group(0)
+    t = frac_re.sub(_frac, t)
+    extra = [e for e in dict.fromkeys(extra)
+             if e not in t.split()]
+    if extra:
+        t = t + " " + " ".join(extra)
+    return t
+
+
 def _absent_sci_rewrite(t):
+    t = _absent_radix_frac_power(t)
     # Leading-dot plain/magnitude: .5 = 0.5, .5K = 500.
     t = re.sub(r"(?<![\w.])\.(\d+)", r"0.\1", t)
 
@@ -653,6 +768,12 @@ def _absent_parse(tok):
     if m:
         sign, whole, frac, mag, unit, trail = m.groups()
         return sign, whole + "." + frac, mag, unit, trail, None
+    m = re.match(r"^([+\-?\(]?)(-?\d+)f(\d+)"
+                 r"([%"+ _CURRENCY + r"]|dh|franc|riyal|dinar)?"
+                 r"([\)\-]?)$", tok)
+    if m:
+        sign, num, den, unit, trail = m.groups()
+        return sign, num + "/" + den, "", unit, trail, None
     m = _ABSENT_NUM.match(tok)
     if m:
         return m.groups() + (None,)  # sign, core, mag, unit, trail, rng
@@ -729,6 +850,8 @@ def _absent_merge_units(toks):
                     and out[-1] in _ABSENT_UNIT_WORDS:
                 unit = _ABSENT_UNIT_WORDS[out.pop()]
             rtok = ("r%dq%d" % rng) if rng else ""
+            if "/" in core:
+                core = core.replace("/", "f")
             out.append(sign + core + rtok + mag
                        + (unit or "") + trail)
             i = j
@@ -781,6 +904,35 @@ def _absent_token_match(needle_tok, hay_tok):
     elif nsign == "+":
         if hsign not in ("+", "?"):
             return False
+    # Percent is scale (702): 50% == 1/2 == 0.5 either side;
+    # exact values only, no magnitude/range percent here.
+    def _exact(p):
+        if p[2] or p[5]:
+            return None
+        from fractions import Fraction
+        core = p[1]
+        if "/" in core:
+            n, d = core.split("/")
+            return Fraction(int(n), int(d))
+        if "." in core:
+            w, f = core.split(".")
+            return Fraction(int(w + f), 10 ** len(f))
+        return Fraction(int(core))
+    # Bare integer needle still finds the % variant by
+    # containment (699 directionality: 500 finds 500%);
+    # scale compare governs specified-% and fraction/decimal
+    # needles only.
+    if (nm[3] == "%") != (hm[3] == "%") \
+            and nm[3] in (None, "%") and hm[3] in (None, "%") \
+            and not (hm[3] == "%" and nm[3] is None
+                     and nm[1].isdigit()):
+        nv, hv = _exact(nm), _exact(hm)
+        if nv is not None and hv is not None:
+            if nm[3] == "%":
+                nv = nv / 100
+            if hm[3] == "%":
+                hv = hv / 100
+            return nv == hv
     # Specified unit never matches bare/other unit; bare
     # needle finds every variant (cycle 699 directionality).
     if nm[3] and nm[3] != hm[3]:
@@ -789,7 +941,7 @@ def _absent_token_match(needle_tok, hay_tok):
         return True            # same core; bare-mag finds mag
     # Scientific-notation display range (cycle 701): interval
     # overlap predicate, exact Fractions, either side.
-    if nm[5] or hm[5]:
+    if nm[5] or hm[5] or "/" in nm[1] or "/" in hm[1]:
         from fractions import Fraction
 
         def _interval(p):
@@ -803,6 +955,9 @@ def _absent_token_match(needle_tok, hay_tok):
                 lo, hi, scale = rng
                 return Fraction(lo, scale), Fraction(hi, scale)
             core = p[1]
+            if "/" in core:
+                n, d = core.split("/")
+                return (Fraction(int(n), int(d)),) * 2
             if "." in core:
                 w, f = core.split(".")
                 return (Fraction(int(w + f), 10 ** len(f)),) * 2
