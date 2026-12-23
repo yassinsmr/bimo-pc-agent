@@ -1622,7 +1622,18 @@ class Executor:
         if check is None or not check(eff_scope):
             raise PlanError("scope_not_foreground")
 
-    def _activity_guard(self, plan, verb):
+    def _activity_guard(self, plan, verb, after_paste=False):
+        # Cycle 685 + council 3/3: this ran only at step start, so
+        # Yassin starting to type during the identity scan still got
+        # the click/paste/Enter (proven: age flips 10s->0.2s inside
+        # find_text_elements, click_text ok+clicked). move (679) and
+        # the mouse/modifier guards (680/684) already re-check
+        # pre-delivery; activity now does too, as the last check
+        # before the first side effect (clipboard included). The
+        # residual check-to-injection race is narrowed, not closed.
+        # override_activity waives every phase (explicit consent);
+        # after paste the refusal is a distinct partial error --
+        # pasted, Enter withheld, never blind-retry into double paste.
         if verb not in ACTIVITY_GUARDED_VERBS or plan.get("override_activity") is True:
             return
         age = self.backend.last_input_age_s()
@@ -1630,7 +1641,8 @@ class Executor:
         # GetLastInputInfo also sees our synthetic input: only refuse when the
         # recent input is NOT explained by our own last action.
         if age is not None and age < 2.0 and own_age > age + 0.5:
-            raise PlanError("yassin_active_on_pc")
+            raise PlanError(f"{verb}_activity_after_paste" if after_paste
+                            else "yassin_active_on_pc")
 
     def _require_mouse_up(self, verb):
         # Cycle 680: checked early (fail-fast before slow identity
@@ -1714,6 +1726,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.click(s["x"], s["y"])
             return {"clicked": label[:80]}
         elif verb == "move":
@@ -1769,6 +1782,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.click(el["x"], el["y"])
             return {"clicked": el["text"][:80]}
         elif verb == "click_text":
@@ -1789,6 +1803,7 @@ class Executor:
             self._require_foreground_scope(s.get("scope", scope))
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.click(els[0]["x"], els[0]["y"])
             return {"clicked": els[0]["text"][:80]}
         elif verb == "type_paste":
@@ -1803,6 +1818,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
+            self._activity_guard(plan, verb)  # 685: before clipboard
             b.type_paste(s["text"])
         elif verb == "key":
             self._require_foreground_scope(s.get("scope", scope))
@@ -1814,6 +1830,7 @@ class Executor:
             self._require_foreground_scope(s.get("scope", scope))
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)  # council 683/684
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.key(s["vk"])
         elif verb == "wait_for_text":
             deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
@@ -1872,9 +1889,11 @@ class Executor:
             return {"elements": b.elements(s.get("scope", scope), limit)}
         elif verb == "open_app":
             self._require_mouse_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.launch(s["app"])
         elif verb == "close_app":
             self._require_mouse_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.close(s["app"], s["expect_title"])
         elif verb == "read_window":
             return {"lines": b.texts(APP_RECIPES[s["app"]]["title_hint"], limit)}
@@ -1887,11 +1906,13 @@ class Executor:
             # click_selector; separate expect_url/click evals could hit
             # different tabs.
             self._require_mouse_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             return {"result": self.cdp.click_selector(
                 s["selector"], s["expect_url"],
                 confirmed=s.get("confirmed") is True)}
         elif verb == "cdp_type":
             self._require_mouse_up(verb)
+            self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             return {"result": self.cdp.type_selector(
                 s["selector"], s["text"], s["expect_url"],
                 confirmed=s.get("confirmed") is True)}
@@ -1927,6 +1948,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)  # focus may move in scan
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)  # before clipboard/paste
+            self._activity_guard(plan, verb)  # 685: before clipboard
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
             if s.get("verify_payload", True) is not False:
@@ -1936,6 +1958,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)  # last check pre-Enter
             self._require_mouse_up(verb)  # drag may start during verify
             self._require_modifier_up(verb, after_paste=True)
+            self._activity_guard(plan, verb, after_paste=True)  # 685
             b.key(0x0D)
             if hasattr(b, "sent"):
                 b.sent.append(s["text"])
@@ -2098,8 +2121,8 @@ class Executor:
                         and not str(last).endswith(
                             "_modifier_held_after_paste") \
                         and not str(last).endswith("_mouse_button_down") \
-                        and not (s["verb"] == "move"
-                                 and str(last) == "yassin_active_on_pc") \
+                        and str(last) != "yassin_active_on_pc" \
+                        and not str(last).endswith("_activity_after_paste") \
                         and str(last) not in ("cancelled", "plan_deadline_exceeded",
                                               # Council 677: click_xy
                                               # identity refusals abort

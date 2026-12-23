@@ -2637,5 +2637,94 @@ class TestKeyIdentity683(unittest.TestCase):
         self.assertFalse(exv2.MODIFIER_GUARDED_VERBS & exempt)
 
 
+class TestActivityRecheck685(unittest.TestCase):
+    # Cycle 685: activity guard ran only at step start -- Yassin
+    # starting during the identity scan still got the delivery
+    # (proven flip inside find_text_elements). Council 3/3:
+    # re-check last before first side effect, distinct after-paste
+    # partial, refusal halts plan (never on_fail-skipped),
+    # override waives every phase.
+    def _flip_scan(self, b):
+        orig = b.find_text_elements
+        def flip(scope, needle, limit=80, max_matches=2):
+            b.last_input_age = 0.2  # Yassin starts during scan
+            return orig(scope, needle, limit, max_matches)
+        b.find_text_elements = flip
+
+    def test_activity_starting_during_scan_refuses_zero_effects(self):
+        ex, b = make()
+        b.last_input_age = 10.0
+        self._flip_scan(b)
+        out = ex.run_plan({"plan_id": "a685a", "steps": [
+            {"verb": "click_text", "text": "Calculator",
+             "on_fail": "skip"},
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("yassin_active_on_pc", out["error"])
+        self.assertEqual(b.clicks, [])  # halted, not skipped past
+
+    def test_activity_starting_during_expect_refuses_paste(self):
+        ex, b = make()
+        b.last_input_age = 10.0
+        orig = b.contains_text
+        def flip(scope, needle, limit=80):
+            b.last_input_age = 0.2
+            return orig(scope, needle, limit)
+        b.contains_text = flip
+        out = ex.run_plan({"plan_id": "a685b", "steps": [
+            {"verb": "type_paste", "text": "hello",
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("yassin_active_on_pc", out["error"])
+        self.assertEqual(b.typed, [])  # clipboard untouched
+
+    def test_activity_after_paste_partial_error(self):
+        ex, b = make()
+        b.last_input_age = 10.0
+        orig = b.type_paste
+        def paste_then_active(text, restore=True):
+            orig(text, restore)
+            b.last_input_age = 0.2  # Yassin grabs keyboard mid-send
+        b.type_paste = paste_then_active
+        out = ex.run_plan({"plan_id": "a685c", "steps": [
+            {"verb": "send", "text": "hello", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("send_activity_after_paste", out["error"])
+        self.assertEqual(b.typed, ["hello"])  # pasted, Enter withheld
+        self.assertEqual(b.keys, [])
+        self.assertEqual(b.sent, [])
+
+    def test_override_waives_and_positive_control(self):
+        ex, b = make()
+        b.last_input_age = 0.2  # active throughout, explicit consent
+        out = ex.run_plan({"plan_id": "a685d",
+                           "override_activity": True, "steps": [
+            {"verb": "click_text", "text": "Calculator"},
+            {"verb": "send", "text": "hello", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        ex, b = make()
+        b.last_input_age = 10.0  # idle throughout
+        out = ex.run_plan({"plan_id": "a685e", "steps": [
+            {"verb": "click_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(b.clicks), 1)
+
+    def test_own_input_discount_chained_steps(self):
+        # Previous step's synthetic input must not self-refuse the
+        # next: age small but explained by own stamp.
+        ex, b = make()
+        b.last_input_age = 10.0
+        out = ex.run_plan({"plan_id": "a685f", "steps": [
+            {"verb": "click_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        b.last_input_age = 0.1  # our own click, just stamped
+        out = ex.run_plan({"plan_id": "a685g", "steps": [
+            {"verb": "click_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(b.clicks), 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
