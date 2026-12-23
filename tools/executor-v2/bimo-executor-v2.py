@@ -378,8 +378,21 @@ def _join_grouped(t, absent=False):
         if not absent and head.startswith("0"):
             return m.group(0)
         return head.replace(sep, "") + tail
-    t = re.sub(r"(?<!\d)(\d{1,3}(?:[,.\u066c ]\d{3})+)([.,]\d+)(?!\d)",
+    t = re.sub(r"(?<![\d,])(\d{1,3}(?:[,.\u066c ]\d{3})+)([.,]\d+)(?!\d)",
                _both, t)
+    # Cycle 697 + council 3/3: Indian grouping (1,23,456 /
+    # 12,34,567) was not identity either side -- assert_absent
+    # laundered. >=2 commas cannot be a decimal, same class as
+    # the western comma chain, so both sides join. Strict shape
+    # first 1-2 / middles exactly 2 / last exactly 3, whole
+    # token (no partial join in malformed longer chains,
+    # hybrids refused), leading zero action-refused, dot tail
+    # only (1,23,456.78; comma tail is a list, not a decimal).
+    # Contrarian dissent (bare Indian = field list) recorded.
+    t = re.sub(r"(?<![\d,])(\d{1,2}(?:,\d{2})+,\d{3})(\.\d+)(?!\d)",
+               lambda m: m.group(0) if (not absent
+                                        and m.group(1).startswith("0"))
+               else m.group(1).replace(",", "") + m.group(2), t)
     seps = _GROUP_ABSENT if absent else _GROUP_ACTION
     for sep in seps:
         s = re.escape(sep)
@@ -399,6 +412,11 @@ def _join_grouped(t, absent=False):
         pat = r"(?<![\d,])(\d{1,3}(?:,\d{3}){2,})(?![\d]|,\d)"
         t = re.sub(pat, lambda m: m.group(0) if m.group(1).startswith("0")
                    else m.group(1).replace(",", ""), t)
+    # Indian chain, both sides (697, see above).
+    pat = r"(?<![\d,])(\d{1,2}(?:,\d{2})+,\d{3})(?![\d]|,\d)"
+    t = re.sub(pat, lambda m: m.group(0) if (not absent
+                                             and m.group(1).startswith("0"))
+               else m.group(1).replace(",", ""), t)
     return t
 
 

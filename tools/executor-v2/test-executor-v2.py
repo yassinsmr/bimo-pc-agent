@@ -3618,6 +3618,46 @@ console.log(JSON.stringify(out));
         self.assertTrue(out["ok"], out)
         self.assertEqual(b.clicks, [(110, 200)])
 
+    def test_indian_grouping_identity(self):
+        # Cycle 697: Indian grouping joins both sides (council 3/3).
+        for needle, line in [
+                ("123456", "Total 1,23,456"),
+                ("1234567", "Total 12,34,567"),
+                ("12345678", "Total 1,23,45,678"),
+                ("1,23,456", "Total 123456"),
+                ("123456", "المجموع ١,٢٣,٤٥٦"),
+                ("123456.78", "Total 1,23,456.78"),
+                ("1,23,456.78", "Total 123456.78"),
+                ("100000", "Total 1,00,000")]:
+            self.assertTrue(exv2._text_identity(needle, line),
+                            (needle, line))
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        # Action refusals: leading zero, comma tail, malformed,
+        # hybrids, partial chains, single comma unchanged.
+        for needle, line in [
+                ("0123456", "Total 01,23,456"),
+                ("123456.78", "Total 1,23,456,78"),
+                ("1234567", "Total 1,23,4567"),
+                ("123456", "Total 9,1,23,456"),
+                ("123456", "Total 1,23,456,789"),
+                ("123456789", "Total 1,234,56,789"),
+                ("12345", "Total 12,345"),
+                ("123456", "Total 123,45,678"),
+                ("123456", "Total 1,2,345")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        # Western regressions intact.
+        self.assertTrue(exv2._text_identity("1234567",
+                                            "Total 1,234,567"))
+        self.assertTrue(exv2._text_identity("12345678",
+                                            "Total 12,345,678"))
+        # End-to-end: assert_absent not laundered by Indian form.
+        ex, b = make({"foreground": ["Total 1,23,456"]})
+        out = ex.run_plan({"plan_id": "c697abs", "steps": [
+            {"verb": "assert_absent", "text": "123456"}]})
+        self.assertFalse(out["ok"], out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
