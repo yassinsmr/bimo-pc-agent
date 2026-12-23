@@ -470,7 +470,7 @@ def _affixed_token(t, m):
     # sign/currency/paren affixes -- "$500K" matched "500K" and
     # "-500K" matched "500K" action-side (proven). Affixes bind
     # to any digit-led core; the letter suffix stays raw/exact.
-    if not re.match(r"^(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|\d+(?:r\d+q\d+|d\d+|f\d+)?|\d+e\d+)[^\W\d_]*$", core):
+    if not re.match(r"^(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|v?\d+(?:r\d+q\d+|d\d+|f\d+)?|\d+e\d+)[^\W\d_]*$", core):
         return core
     before = t[:i]
     after = t[j:]
@@ -524,6 +524,10 @@ def _ordered_tokens(text, absent=False):
                      lambda m: "^" + "".join(_SUPER[c]
                                              for c in m.group(0)),
                      raw)
+        # Mark vulgar glyphs before NFKD folds 1½ to 11⁄2
+        # (improper 11/2): absent 1½ is mixed 1 + 1/2 (703).
+        for glyph, (num, den) in _VULGAR.items():
+            raw = raw.replace(glyph, " %df%d " % (num, den))
     t = _strip_marks(_mark_typo_spaces(raw).casefold())
     t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
@@ -674,6 +678,208 @@ def _absent_radix_frac_power(t):
         tok = _frac_token(int(m.group(1)), int(m.group(2)))
         return tok if tok else m.group(0)
     t = frac_re.sub(_frac, t)
+    # Cycle 703 + council 3/3: mixed numbers, colon ratios,
+    # bare hex, legacy octal and suffix radix laundered
+    # assert_absent -- 1.5 vs 1 1/2 and 1½ (NFKD made it
+    # improper 11/2), 0.5/50% vs 1:2, 500 vs #1F4 / 0764 /
+    # 1F4h / 764o (proven). Absent-only DUAL emission: raw
+    # constituents stay, typed v-canonical alternatives are
+    # added adjacent (never plain text, never recursive);
+    # sign/currency/unit/percent bind in the span; colon
+    # chains emit adjacent pairs; ratio-percent also emits
+    # the scaled reading (1:2% = 50%); CSS hex emits literal
+    # + expanded; suffix b keeps its magnitude reading.
+    # No time/color/ID exemption (A3 dissent overruled 2-1,
+    # false abort is the safe direction). Caps are by
+    # significant digits; overflow forms stay raw (declared
+    # residual, like 701/702). Words/expressions parked.
+    _unit_alt = (r"kdh|mdh|dh|mad|usd|eur|gbp|jpy|chf|sar|"
+                 r"dirhams?|dollars?|euros?|pounds?|yen|"
+                 r"francs?|riyals?|dinars?|درهم|دراهم|ريال|"
+                 r"دينار|percent|بالمئة|بالمائة|thousand|"
+                 r"million|billion|ألف|الف|آلاف|الاف|مليون|"
+                 r"ملايين|مليار|ملايير|k|m|b")
+    _suf = (r"(?:\s*(%|[" + _CURRENCY + r"])|\s+(" + _unit_alt
+            + r")(?:\s+(" + _unit_alt + r"))?)?")
+    _pre = r"(?<![\w#])([+-]?[%$" + _CURRENCY[1:] + r"]?)"
+    _att = r"(kdh|mdh|dh|mad|usd|eur|gbp|jpy|chf|sar|k|m|b)?"
+    _end = r"(?![\w]|\.\d)"
+
+    def _emit(src, m, prefix, original, values, suffix,
+              attached="", scaled=None):
+        if not values:
+            return m.group(0)
+        sign = prefix[:1] if prefix[:1] in "+-" else ""
+        cur = prefix[len(sign):]
+        signs = [sign]
+        if not sign and m.start() > 0 \
+                and src[m.start() - 1] in "+-":
+            signs.append(src[m.start() - 1])  # ambiguous sign
+        attaches = []
+        if attached:
+            attaches.append(attached)
+        pct, word1, word2 = suffix
+        if pct:
+            attaches.append("%" if pct in "%\u066a" else pct)
+        words = [w for w in (word1, word2) if w]
+        if words:
+            mapped = []
+            for w in words:
+                if w in _ABSENT_MAG_WORDS:
+                    mapped.append((0, _ABSENT_MAG_WORDS[w]))
+                elif w in _ABSENT_UNIT_WORDS:
+                    mapped.append((1, w))
+                else:
+                    mapped.append((1, w))
+            attaches.append("".join(
+                x for _, x in sorted(mapped, key=lambda p: p[0])))
+            attaches.extend(x for _, x in mapped)
+            if attached:
+                attaches.append(
+                    "".join(x for _, x in sorted(
+                        mapped, key=lambda p: p[0])) + attached)
+                attaches.append(attached + "".join(
+                    x for _, x in sorted(mapped,
+                                         key=lambda p: p[0])))
+        if cur:
+            attaches.append("%" if cur in "%\u066a" else cur)
+        if not attaches:
+            attaches = [""]
+        canons = []
+        for val in values:
+            for sgn in signs:
+                v, s = val, sgn
+                if v.startswith("-"):
+                    v = v[1:]
+                    s = "-" if s != "-" else "+"
+                for att in dict.fromkeys(attaches):
+                    canons.append(s + "v" + v + att)
+        if scaled and pct in ("%", "\u066a"):
+            for val in scaled:
+                canons.append(sign + "v" + val + "%")
+        return original + " " + " ".join(
+            dict.fromkeys(canons))
+
+    def _sig(digits):
+        return len(digits.lstrip("0")) or 1
+
+    # Bare hex #1F4 (CSS literal + 3/4-digit expansion),
+    # known-unit split candidate like radix (#1F4DH).
+    src = t
+
+    def _bare_hex(m):
+        prefix, digits, attached = m.group(1), m.group(2), \
+            m.group(3) or ""
+        if _sig(digits) > 32:
+            return m.group(0)
+        values = [str(int(digits, 16))]
+        if not attached and len(digits) in (3, 4):
+            expanded = "".join(c * 2 for c in digits)
+            values.append(str(int(expanded, 16)))
+        if attached and attached[0] in "0123456789abcdef":
+            values.append(str(int(digits + attached[0], 16)))
+        return _emit(src, m, prefix,
+                     prefix + "#" + digits + attached, values,
+                     m.group(4, 5, 6), attached)
+    t = re.sub(_pre + r"#([0-9a-f]{3,64})" + _att + _suf + _end,
+               _bare_hex, t)
+    # Suffix radix: 1F4h / 764o / 101b (b also magnitude).
+    for pat, base in ((r"([0-9][0-9a-f]{0,63})h", 16),
+                      (r"([0-7]{1,64})o", 8),
+                      (r"([01]{1,64})b", 2)):
+        src = t
+
+        def _suffix_radix(m, base=base, src=src):
+            prefix, digits, attached = m.group(1), m.group(2), \
+                m.group(3) or ""
+            if _sig(digits) > 36:
+                return m.group(0)
+            marker = {16: "h", 8: "o", 2: "b"}[base]
+            return _emit(src, m, prefix,
+                         prefix + digits + marker + attached,
+                         [str(int(digits, base))],
+                         m.group(4, 5, 6), attached)
+        t = re.sub(_pre + pat + _att + _suf + _end,
+                   _suffix_radix, t)
+    # Legacy octal 0764 (decimal reading stays as raw token).
+    src = t
+
+    def _legacy_octal(m):
+        prefix, digits, attached = m.group(1), m.group(2), \
+            m.group(3) or ""
+        if _sig(digits) > 36:
+            return m.group(0)
+        return _emit(src, m, prefix, prefix + digits + attached,
+                     [str(int(digits, 8))], m.group(4, 5, 6),
+                     attached)
+    t = re.sub(_pre + r"(0[0-7]{1,63})" + _att + _suf + _end,
+               _legacy_octal, t)
+    # Colon ratio chains 1:2 / 1:2:3 / 12:30 (no time
+    # exemption): adjacent pairs, percent scaled reading.
+    src = t
+
+    def _colon(m):
+        prefix, chain = m.group(1), m.group(2)
+        parts = [int(p) for p in chain.split(":")]
+        values, scaled = [], []
+        for a, b in zip(parts, parts[1:]):
+            if b == 0 or _sig(str(abs(a))) > 18 \
+                    or _sig(str(abs(b))) > 18:
+                continue
+            tok = _frac_token(a, b)
+            if tok:
+                values.append(tok)
+                from fractions import Fraction
+                sc = Fraction(a * 100, b)
+                scaled.append(str(sc.numerator)
+                              if sc.denominator == 1 else
+                              _frac_token(sc.numerator,
+                                          sc.denominator))
+        return _emit(src, m, prefix, prefix + chain, values,
+                     m.group(3, 4, 5), scaled=scaled)
+    t = re.sub(_pre + r"(\d{1,19}(?::-?\d{1,19})+)" + _suf
+               + _end, _colon, t)
+    # Hyphen mixed/subtraction 1-1/2: emit both readings.
+    src = t
+
+    def _hyphen_mixed(m):
+        prefix = m.group(1)
+        w, n, d = (int(m.group(i)) for i in (2, 3, 4))
+        if d == 0:
+            return m.group(0)
+        values = [_frac_token(w * d + n, d),
+                  _frac_token(w * d - n, d)]
+        return _emit(src, m, prefix,
+                     "%s%d-%df%d" % (prefix, w, n, d),
+                     [v for v in values if v], m.group(5, 6, 7))
+    t = re.sub(_pre + r"(\d{1,19})-(\d{1,19})f(\d{1,19})"
+               + _suf + _end, _hyphen_mixed, t)
+    # Spaced/attached mixed 1 1/2, 1½ (vulgar pre-marked).
+    src = t
+
+    def _mixed(m):
+        prefix = m.group(1)
+        w, n, d = (int(m.group(i)) for i in (2, 3, 4))
+        if d == 0:
+            return m.group(0)
+        return _emit(src, m, prefix,
+                     "%s%d %df%d" % (prefix, w, n, d),
+                     [_frac_token(w * d + n, d)],
+                     m.group(5, 6, 7))
+    t = re.sub(_pre + r"(\d{1,19})\s+(\d{1,19})f(\d{1,19})"
+               + _suf + _end, _mixed, t)
+    # Bare fraction percent scaled reading: 1/2% also 50%.
+    def _frac_pct(m):
+        n, d = int(m.group(1)), int(m.group(2))
+        if d == 0:
+            return m.group(0)
+        from fractions import Fraction
+        sc = Fraction(n * 100, d)
+        scaled = str(sc.numerator) if sc.denominator == 1 \
+            else _frac_token(sc.numerator, sc.denominator)
+        return "%df%d%% v%s%%" % (n, d, scaled)
+    t = re.sub(r"(?<![\w])(\d{1,18})f(\d{1,18})\s*%",
+               _frac_pct, t)
     extra = [e for e in dict.fromkeys(extra)
              if e not in t.split()]
     if extra:
@@ -750,7 +956,7 @@ _ABSENT_MAG_WORDS = {
 # Compound MA forms: 500 MDH = 500 million dirhams.
 _ABSENT_COMPOUND = {"mdh": ("m", "dh"), "kdh": ("k", "dh")}
 _ABSENT_NUM = re.compile(
-    r"^([+\-?\(]?)(\d+(?:\.\d+)?)([kmb]?)([%"
+    r"^([+\-?\(]?)v?(\d+(?:\.\d+)?)([kmb]?)([%"
     + _CURRENCY + r"]|dh|franc|riyal|dinar)?([\)\-]?)$")
 
 
@@ -768,17 +974,17 @@ def _absent_parse(tok):
     if m:
         sign, whole, frac, mag, unit, trail = m.groups()
         return sign, whole + "." + frac, mag, unit, trail, None
-    m = re.match(r"^([+\-?\(]?)(-?\d+)f(\d+)"
+    m = re.match(r"^([+\-?\(]?)v?(-?\d+)f(\d+)([kmb]?)"
                  r"([%"+ _CURRENCY + r"]|dh|franc|riyal|dinar)?"
                  r"([\)\-]?)$", tok)
     if m:
-        sign, num, den, unit, trail = m.groups()
-        return sign, num + "/" + den, "", unit, trail, None
+        sign, num, den, mag, unit, trail = m.groups()
+        return sign, num + "/" + den, mag, unit, trail, None
     m = _ABSENT_NUM.match(tok)
     if m:
         return m.groups() + (None,)  # sign, core, mag, unit, trail, rng
     # Attached unit word: 500dh / 500درهم / 500usd / 500kdh.
-    m = re.match(r"^([+\-?\(]?)(\d+)([^\W\d_]+)([\)\-]?)$", tok)
+    m = re.match(r"^([+\-?\(]?)v?(\d+)([^\W\d_]+)([\)\-]?)$", tok)
     if m:
         sign, core, suf, trail = m.groups()
         if suf in _ABSENT_COMPOUND:
@@ -852,7 +1058,8 @@ def _absent_merge_units(toks):
             rtok = ("r%dq%d" % rng) if rng else ""
             if "/" in core:
                 core = core.replace("/", "f")
-            out.append(sign + core + rtok + mag
+            vmark = "v" if re.match(r"^[+\-]?v\d", tok) else ""
+            out.append(sign + vmark + core + rtok + mag
                        + (unit or "") + trail)
             i = j
             continue
@@ -866,7 +1073,7 @@ def _mag_range(core, mag):
     exact integers scaled by 10^frac_digits, or None.
     Rounded-or-truncated union; trailing zeros widen the
     step (500K may be nearest-100K)."""
-    if not mag or len(core) > 15:
+    if not mag or len(core) > 15 or "/" in core:
         return None
     mult = {"k": 10 ** 3, "m": 10 ** 6, "b": 10 ** 9}[mag]
     if "." in core:
@@ -957,7 +1164,10 @@ def _absent_token_match(needle_tok, hay_tok):
             core = p[1]
             if "/" in core:
                 n, d = core.split("/")
-                return (Fraction(int(n), int(d)),) * 2
+                val = Fraction(int(n), int(d)) * {
+                    "k": 10 ** 3, "m": 10 ** 6,
+                    "b": 10 ** 9}.get(p[2], 1)
+                return (val,) * 2
             if "." in core:
                 w, f = core.split(".")
                 return (Fraction(int(w + f), 10 ** len(f)),) * 2
@@ -1008,9 +1218,42 @@ def _absent_identity(needle, line):
     if not nt:
         return False
     lt = _ordered_tokens(line, absent=True)
-    if any(all(_absent_token_match(nt[k], lt[i + k])
-               for k in range(len(nt)))
-           for i in range(len(lt) - len(nt) + 1)):
+    # Cycle 703: v-canonical alternatives share their span.
+    # Alignment may skip a v token (constituent adjacency
+    # preserved) or skip up to two numeric constituents
+    # before a v token (canonical substitutes the span, so
+    # needle "total 500" meets "total 0764" and needle
+    # "total 1 1/2" meets "total 1.5": symmetric closure).
+    def _is_v(tok):
+        return bool(re.match(r"^[+\-]?v\d", tok))
+
+    def _numeric(tok):
+        return bool(re.match(r"^[+\-?\(]?\d", tok))
+    from functools import lru_cache
+
+    @lru_cache(maxsize=None)
+    def _align(i, j):
+        if i == len(nt):
+            return True
+        if j >= len(lt):
+            return False
+        if _absent_token_match(nt[i], lt[j]) \
+                and _align(i + 1, j + 1):
+            return True
+        if _is_v(lt[j]) and _align(i, j + 1):
+            return True
+        if _is_v(nt[i]) and _align(i + 1, j):
+            return True
+        if _numeric(lt[j]) and any(
+                _is_v(x) for x in lt[j + 1:j + 3]) \
+                and _align(i, j + 1):
+            return True
+        if _numeric(nt[i]) and any(
+                _is_v(x) for x in nt[i + 1:i + 3]) \
+                and _align(i + 1, j):
+            return True
+        return False
+    if any(_align(0, start) for start in range(len(lt))):
         return True
     # Raw union (council 701): canonicalization must never
     # shrink matching -- raw token sequence still matches.

@@ -3933,7 +3933,7 @@ console.log(JSON.stringify(out));
                             (needle, line))
         for needle, line in [
                 ("500", "total 0x1F5"), ("50%", "total 50"),
-                ("500", "size 5x10"), ("500", "color #1F4"),
+                ("500", "size 5x10"), ("500", "color #1F5"),
                 ("-500", "total 0x1F4"), ("0.5", "total 1/3"),
                 ("500 DH", "total 0x1F4"), ("500", "total 0x")]:
             self.assertFalse(exv2._absent_identity(needle, line),
@@ -3954,6 +3954,60 @@ console.log(JSON.stringify(out));
                         (needle, line))
         ex, b = make({"foreground": ["Balance 0x1F4"]})
         out = ex.run_plan({"plan_id": "c702abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+    def test_cycle703_mixed_ratio_radix2(self):
+        # Cycle 703 + council 3/3. Pre-fix proven laundering:
+        # absent 1.5 vs 1 1/2 / 1½, 0.5/50% vs 1:2, 500 vs
+        # #1F4 / 0764 / 1F4h / 764o. Absent-only dual v-token
+        # emission, symmetric closure, sign/unit/percent bound,
+        # no time/color/ID exemption, action exact raw.
+        for needle, line in [
+                ("1.5", "total 1 1/2"), ("150%", "total 1 1/2"),
+                ("1 1/2", "total 1.5"), ("1.5", "total 1\u00bd"),
+                ("1.5 DH", "total 1 1/2 DH"),
+                ("total 1.5", "total 1 1/2 DH"),
+                ("-1.5", "total -1 1/2"), ("1.5", "total 1-1/2"),
+                ("0.5", "total 1-1/2"),
+                ("0.5", "ratio 1:2"), ("50%", "ratio 1:2"),
+                ("1:2", "total 0.5"), ("0.5 DH", "ratio 1:2 DH"),
+                ("50%", "ratio 1:2%"), ("0.5%", "ratio 1:2%"),
+                ("-0.5", "ratio -1:2"), ("0.4", "clock 12:30"),
+                ("500", "color #1F4"), ("500 DH", "color #1F4DH"),
+                ("8013", "color #1F4DH"), ("16777215", "color #fff"),
+                ("500", "total 0764"), ("total 500", "total 0764"),
+                ("500 DH", "total 0764 DH"), ("-500", "total -0764"),
+                ("$500", "total $0764"), ("500", "total 0764DH"),
+                ("500", "total 1F4h"), ("500 DH", "total 1F4h DH"),
+                ("500", "total 764o"), ("5", "total 101b"),
+                ("50%", "total 1/2%"), ("0.5%", "total 1/2%"),
+                ("1500", "total 1 1/2 K")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500", "color #1F5"), ("500", "total 0765"),
+                ("-500", "total 0764"), ("500 DH", "total 0764"),
+                ("1.5", "total 1 1/3"), ("0.5", "ratio 1:3"),
+                ("500", "total 07648"), ("500", "total cafeh")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "total 0764"), ("-0764", "total 0764"),
+                ("1.5", "total 1 1/2"), ("0.5", "ratio 1:2"),
+                ("500", "color #1F4")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        forms = ["500", "0764", "-0764", "1 1/2", "1.5", "1:2",
+                 "0.5", "#1F4", "1F4h"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Balance 0764"]})
+        out = ex.run_plan({"plan_id": "c703abs", "steps": [
             {"verb": "assert_absent", "text": "500"}]})
         self.assertFalse(out["ok"], out)
 
