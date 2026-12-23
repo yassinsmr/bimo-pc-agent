@@ -1,0 +1,1354 @@
+#!/usr/bin/env python3
+"""BIMO executor v2.1 — local plan-executor daemon for Yassin's PC.
+
+Council-reviewed 2026-12-22 (5 advisors, all B; fixes applied in 2.1).
+Honest boundary: whoever holds the token controls the PC as Yassin. The verb
+fences are accident guards against BIMO's own wrong plans, not containment.
+confirmed=true is BIMO's discipline flag (set only on Yassin's actual word),
+not independent proof of his confirmation.
+
+- Binds 127.0.0.1 ONLY, bearer token (local file, constant-time compare,
+  rotation procedure in report; Windows ACL set by deploy script via icacls).
+- Whole plan validated before any step runs; allowed verbs only, no shell.
+- send/submit: confirmed=true AND expect_text re-verified in foreground
+  immediately before paste+Enter; never retried, never on_fail-skipped.
+- No retry on non-idempotent verbs. Stop-on-mismatch. Plan deadline + cancel.
+- plan_id mandatory for non-idempotent plans, claimed BEFORE execution.
+- Fail-closed UIA: observation errors raise; assert_absent never passes blind.
+- Audit JSONL: text and error details hashed/coded, never raw.
+- observe defaults to "none" (no snapshot tax); "diff"/"text" opt-in.
+- click_text / snapshot_elements: element-addressed, no screenshot round-trip.
+- Native Win32 clipboard (no PowerShell spawn), save/restore best-effort.
+- CDP predefined actions on dedicated profile only; no free JS eval.
+- Scoped file verbs inside Documents\\BIMO only; write needs confirmed=true.
+- Yassin-activity guard: refuse input verbs if physical input <2s ago.
+- Threaded server: health/cancel stay responsive during long waits;
+  plans themselves are serialized with a lock.
+Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
+"""
+import hashlib, json, math, os, secrets, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "2.1.0"
+PORT = 8766
+CDP_PORT = 9222
+MAX_STEPS = 50
+CACHE_TTL_S = 3600
+WAIT_MAX_S = 120
+MAX_TEXT = 20000
+MAX_BODY = 262144
+MAX_DEADLINE_S = 600
+DEFAULT_DEADLINE_S = 180
+
+ALLOWED_VERBS = {
+    "wait_ms", "click_xy", "move", "click_cached", "cache_selector", "click_text",
+    "type_paste", "key", "wait_for_text", "assert_text", "assert_absent",
+    "snapshot_text", "snapshot_elements", "open_app", "close_app", "read_window",
+    "cdp_health", "cdp_page_text", "cdp_click", "cdp_type", "ocr_text",
+    "if_text", "read_file", "list_dir",
+    "delete", "send", "submit",
+}
+DANGEROUS_VERBS = {"delete", "send", "submit"}
+NON_IDEMPOTENT = {"click_xy", "click_cached", "click_text", "type_paste", "key",
+                  "open_app", "close_app", "delete", "send", "submit",
+                  "cdp_click", "cdp_type"}
+INPUT_VERBS = {"click_xy", "click_cached", "click_text", "type_paste", "key",
+               "send", "submit", "cdp_click", "cdp_type"}
+FORBIDDEN_KEYS = {"shell", "cmd", "command", "exec", "script", "exe", "url_exec"}
+BLOCKED_VK = {0x5B, 0x5C}       # Win keys
+CONFIRMED_VK = {0x2E, 0x0D}     # Delete + Enter (Enter = send by composition)
+
+APP_RECIPES = {
+    "calculator": {"launch": "calc.exe", "title_hint": "Calculator", "closable": True},
+    "notepad":    {"launch": "notepad.exe", "title_hint": "Notepad", "closable": True},
+    "chrome_cdp": {"launch": None, "title_hint": "Chrome", "closable": False},
+    "explorer":   {"launch": "explorer.exe", "title_hint": "File Explorer", "closable": True},
+    "settings":   {"launch": None, "title_hint": "Settings", "closable": False},
+}
+
+
+class PlanError(ValueError):
+    pass
+
+
+def _hash(t):
+    return hashlib.sha256(str(t).encode("utf-8")).hexdigest()[:16]
+
+
+def _sanitize_error(msg):
+    """Audit-safe error: code only, never raw asserted/typed text."""
+    code = str(msg).split(":")[0]
+    return code[:80]
+
+
+# ------------------------------------------------------------------ backends
+class FakeBackend:
+    name = "fake"
+
+    def __init__(self, windows=None):
+        self.windows = windows or {"foreground": ["Calculator", "7", "+", "5", "="]}
+        self.clicks, self.typed, self.keys, self.launched, self.closed = [], [], [], [], []
+        self.deleted, self.sent = [], []
+        self.ocr_lines = None
+        self.uia_error = False
+        self.last_input_age = None     # None = unknown
+        self.elements_list = None      # None = derive from foreground texts
+
+    def texts(self, scope="foreground", limit=80):
+        if self.uia_error:
+            raise PlanError("uia_unavailable")
+        if scope == "all":
+            out = []
+            for v in self.windows.values():
+                out += v
+            return out[:limit]
+        return list(self.windows.get(scope, self.windows.get("foreground", [])))[:limit]
+
+    def texts_ex(self, scope="foreground", limit=80):
+        lines = self.texts(scope, 100000)
+        return lines[:limit], len(lines) > limit
+
+    def contains_text(self, scope, needle, limit=80):
+        return any(needle in t for t in self.texts(scope, limit))
+
+    def elements(self, scope="foreground", limit=80):
+        if self.uia_error:
+            raise PlanError("uia_unavailable")
+        if self.elements_list is not None:
+            return list(self.elements_list)[:limit]
+        return [{"text": t, "x": 100 + 10 * i, "y": 200, "type": "Button"}
+                for i, t in enumerate(self.texts(scope, limit))]
+
+    def find_text_elements(self, scope, needle, limit=80, max_matches=2):
+        return [e for e in self.elements(scope, limit)
+                if needle in e["text"]][:max_matches]
+
+    def click(self, x, y): self.clicks.append((x, y))
+    def move(self, x, y): pass
+    def type_paste(self, text, restore=True):
+        if getattr(self, "clipboard_non_text", False):
+            raise PlanError("clipboard_non_text_refused")
+        self.typed.append(text)
+        self.windows.setdefault("foreground", []).append(text)
+    def key(self, vk): self.keys.append(vk)
+    def launch(self, recipe): self.launched.append(recipe)
+    def close(self, recipe): self.closed.append(recipe)
+    def delete(self, target): self.deleted.append(target)
+    def send(self, text): self.sent.append(text)
+    def last_input_age_s(self): return self.last_input_age
+    def screenshot(self, path): return None
+    def ocr(self, scope="foreground"):
+        if self.ocr_lines is None:
+            raise PlanError("ocr_unavailable")
+        return list(self.ocr_lines)
+
+
+class WindowsBackend:
+    name = "windows"
+
+    def _foreground_handle(self):
+        import ctypes
+        return ctypes.windll.user32.GetForegroundWindow()
+
+    def _wins(self, scope):
+        from pywinauto import Desktop
+        if scope in (None, "foreground"):
+            # Cycle 647: wrap the foreground handle directly instead of
+            # enumerating every top-level window (visible_only=False) and
+            # filtering -- that enumeration is the ~100ms floor under every
+            # GUI verb (hybrid plan 2026-12-22, missing piece 6). Verified
+            # in pywinauto 0.6.9 source: find_elements(handle=...) returns
+            # [UIAElementInfo(handle)] via ElementFromHandle, no search.
+            # Fail closed: no handle, empty result, or handle mismatch all
+            # raise; never fall back to some other window.
+            fg = self._foreground_handle()
+            if not fg:
+                raise PlanError("foreground_window_not_found")
+            match = Desktop(backend="uia").windows(handle=fg)
+            if len(match) != 1 or match[0].handle != fg:
+                raise PlanError("foreground_window_not_found")
+            return match
+        wins = Desktop(backend="uia").windows()
+        if scope == "all":
+            return wins[:12]
+        # Cycle 650: stop at the 2nd match -- the old list comprehension
+        # paid window_text() (a UIA call) for every top-level window and
+        # only then sliced [:2], so read_window/close-by-name scans cost
+        # grew with every open window even when the match was first.
+        # Identical result: same order, same first two matches, same
+        # window_not_found when none match (full scan still paid then).
+        needle = scope.lower()
+        match = []
+        for w in wins:
+            if needle in (w.window_text() or "").lower():
+                match.append(w)
+                if len(match) >= 2:
+                    break
+        if not match:
+            raise PlanError("window_not_found")
+        return match
+
+    def _iter_desc(self, w, limit):
+        """Bounded traversal: stop at limit, never materialise the whole tree."""
+        it = w.iter_descendants() if hasattr(w, "iter_descendants") else iter(w.descendants())
+        n = 0
+        for c in it:
+            yield c
+            n += 1
+            if n >= limit:
+                return
+
+    def texts(self, scope="foreground", limit=80):
+        try:
+            out, seen = [], set()
+            for w in self._wins(scope):
+                t = w.window_text()
+                if t and t not in seen:
+                    seen.add(t); out.append(t[:160])
+                # Cycle 651: once out is full the descendant loop below
+                # breaks on its first iteration -- but only after paying
+                # iter_descendants setup + first UIA step for every later
+                # window. Skip traversal entirely when full; titles above
+                # are still read/appended exactly as before.
+                if len(out) >= limit:
+                    continue
+                for c in self._iter_desc(w, limit):
+                    if len(out) >= limit:
+                        break
+                    try:
+                        ct = c.window_text()
+                    except Exception:
+                        continue
+                    if ct and ct not in seen:
+                        seen.add(ct); out.append(ct[:160])
+                        # Cycle 652: break before the iterator advances
+                        # again -- the loop-top check paid one extra UIA
+                        # step after the result filled. Later window
+                        # titles still append past limit (cycle 651).
+                        if len(out) >= limit:
+                            break
+            return out
+        except PlanError:
+            raise
+        except Exception:
+            raise PlanError("uia_unavailable")
+
+    def contains_text(self, scope, needle, limit=80):
+        """Presence check with early exit (cycle 646): identical result to
+        any(needle in t for t in texts(scope, limit)) -- title first,
+        deduped, bounded by `limit` unique lines -- but stops scanning at
+        the first match instead of materialising the whole list. The
+        wait/expect path pays one window_text() per descendant today even
+        when the needle is the second element."""
+        try:
+            seen = set()
+            for w in self._wins(scope):
+                t = w.window_text()
+                if t and t not in seen:
+                    seen.add(t)
+                    if needle in t[:160]:
+                        return True
+                # Cycle 653: texts() appends later window titles even
+                # past limit (651), so a full seen-set must NOT return
+                # False here -- the needle may sit in a later title
+                # (proven divergence: texts found it, contains missed).
+                # Descendants of a full window cannot enter texts(), so
+                # skip their traversal and only check later titles.
+                if len(seen) >= limit:
+                    continue
+                for c in self._iter_desc(w, limit):
+                    try:
+                        ct = c.window_text()
+                    except Exception:
+                        continue
+                    if ct and ct not in seen:
+                        seen.add(ct)
+                        if needle in ct[:160]:
+                            return True
+                        if len(seen) >= limit:
+                            break
+            return False
+        except PlanError:
+            raise
+        except Exception:
+            raise PlanError("uia_unavailable")
+
+    def texts_ex(self, scope="foreground", limit=80):
+        """(lines, truncated): scan cap separate from return limit.
+
+        Cycle 649: once `out` is full and truncation is proven, further
+        descendant scans cannot change either return value (appends need
+        len(out) < limit; truncated only latches True), so skip them --
+        assert_absent paid up to 3000 window_text() calls to learn what
+        the first overflow already proved. Window titles are still read
+        (the original appends a new title even past limit), and the
+        scanned>=3000 cap still forces a full scan when out is not full,
+        so the returned pair is identical to the old scan."""
+        try:
+            out, seen, scanned, truncated = [], set(), 0, False
+            for w in self._wins(scope):
+                t = w.window_text()
+                if t and t not in seen:
+                    seen.add(t); out.append(t[:160])
+                if truncated and len(out) >= limit:
+                    continue
+                for c in self._iter_desc(w, 3000):
+                    scanned += 1
+                    try:
+                        ct = c.window_text()
+                    except Exception:
+                        continue
+                    if ct and ct not in seen:
+                        seen.add(ct)
+                        if len(out) < limit:
+                            out.append(ct[:160])
+                        else:
+                            truncated = True
+                            break
+                if scanned >= 3000:
+                    truncated = True
+            return out, truncated
+        except PlanError:
+            raise
+        except Exception:
+            raise PlanError("uia_unavailable")
+
+    def elements(self, scope="foreground", limit=80):
+        try:
+            out = []
+            for w in self._wins(scope):
+                # Cycle 651: same skip as texts() -- a full result cannot
+                # gain from later windows' traversals.
+                if len(out) >= limit:
+                    break
+                for c in self._iter_desc(w, limit):
+                    if len(out) >= limit:
+                        break
+                    try:
+                        ct = c.window_text()
+                        if not ct:
+                            continue
+                        r = c.rectangle()
+                        out.append({"text": ct[:160], "x": (r.left + r.right) // 2,
+                                    "y": (r.top + r.bottom) // 2,
+                                    "type": str(c.element_info.control_type or "")})
+                        # Cycle 652: same as texts() -- do not advance
+                        # the iterator once the result is full.
+                        if len(out) >= limit:
+                            break
+                    except Exception:
+                        continue
+            return out
+        except PlanError:
+            raise
+        except Exception:
+            raise PlanError("uia_unavailable")
+
+    def find_text_elements(self, scope, needle, limit=80, max_matches=2):
+        """click_text scan (cycle 648): identical matches to filtering
+        elements(scope, limit) by needle, but rectangle()/control_type
+        (a UIA call each) are paid only for matching elements, and the
+        scan stops at max_matches -- ambiguity needs 2, `first` needs 1.
+        Same descendant bound, same 160-char truncation for the match
+        test, elements whose rectangle() raises are skipped exactly as
+        in elements().
+
+        Cycle 654: `limit` in elements() caps appended elements across
+        ALL windows, but this scan bounded descendants per window, so
+        on multi-window scopes it could click a match elements() never
+        showed (first window full of non-matches, needle in the second)
+        and flip ambiguity the other way (proven both directions).
+        Count text-bearing descendants globally and stop at `limit`,
+        exactly where elements() stops appending; later windows are
+        not traversed once full. A rectangle() failure still counts
+        toward the cap (elements() would not append it): that edge
+        stops earlier -- fail-closed, never a wider click scope."""
+        try:
+            out, text_seen = [], 0
+            for w in self._wins(scope):
+                if text_seen >= limit:
+                    break
+                for c in self._iter_desc(w, limit):
+                    try:
+                        ct = c.window_text()
+                    except Exception:
+                        continue
+                    if not ct:
+                        continue
+                    text_seen += 1
+                    if needle in ct[:160]:
+                        try:
+                            r = c.rectangle()
+                            out.append({"text": ct[:160],
+                                        "x": (r.left + r.right) // 2,
+                                        "y": (r.top + r.bottom) // 2,
+                                        "type": str(c.element_info.control_type or "")})
+                        except Exception:
+                            pass
+                    if len(out) >= max_matches or text_seen >= limit:
+                        return out
+            return out
+        except PlanError:
+            raise
+        except Exception:
+            raise PlanError("uia_unavailable")
+
+    def click(self, x, y):
+        import ctypes
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+        ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(0.015)
+        ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
+
+    def move(self, x, y):
+        import ctypes
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+
+    def _clipboard_set(self, text):
+        """Native Win32 clipboard CF_UNICODETEXT; returns previous text or None."""
+        import ctypes
+        from ctypes import wintypes
+        u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+        # 64-bit pointer prototypes (gate finding 2026-12-22: default int
+        # restype truncated GlobalLock/GlobalAlloc handles -> exception)
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalLock.argtypes = [ctypes.c_void_p]
+        k32.GlobalAlloc.restype = ctypes.c_void_p
+        k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        u32.GetClipboardData.restype = ctypes.c_void_p
+        u32.GetClipboardData.argtypes = [ctypes.c_uint]
+        u32.SetClipboardData.restype = ctypes.c_void_p
+        u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        u32.RegisterClipboardFormatA.restype = ctypes.c_uint
+        u32.RegisterClipboardFormatA.argtypes = [ctypes.c_char_p]
+        prev = None
+        if not u32.OpenClipboard(None):
+            raise PlanError("clipboard_busy")
+        try:
+            # Refuse to destroy an image/files clipboard. Gate finding
+            # 2026-12-22: normal text copies also carry HTML/RTF/private
+            # formats, so an allowlist of 1/7/13/16 refused every paste.
+            # Block only image/file formats: CF_BITMAP 2, CF_METAFILEPICT 3,
+            # CF_DIB 8, CF_HDROP 15, CF_DIBV5 17, registered PNG/JFIF/GIF.
+            blocked = {2, 3, 8, 15, 17}
+            for name in (b"PNG", b"JFIF", b"GIF"):
+                fid = u32.RegisterClipboardFormatA(name)
+                if fid:
+                    blocked.add(fid)
+            fmt = u32.EnumClipboardFormats(0)
+            while fmt:
+                if fmt in blocked:
+                    raise PlanError("clipboard_non_text_refused")
+                fmt = u32.EnumClipboardFormats(fmt)
+            h = u32.GetClipboardData(13)  # CF_UNICODETEXT
+            if h:
+                p = k32.GlobalLock(h)
+                if p:
+                    prev = ctypes.wstring_at(p)
+                    k32.GlobalUnlock(h)
+            u32.EmptyClipboard()
+            data = text.encode("utf-16-le") + b"\x00\x00"
+            hmem = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+            p = k32.GlobalLock(hmem)
+            ctypes.memmove(p, data, len(data))
+            k32.GlobalUnlock(hmem)
+            if not u32.SetClipboardData(13, hmem):
+                raise PlanError("clipboard_set_failed")
+        finally:
+            u32.CloseClipboard()
+        return prev
+
+    def type_paste(self, text, restore=True):
+        import ctypes
+        prev = self._clipboard_set(text)
+        for vk, down in [(0x11, 1), (0x56, 1), (0x56, 0), (0x11, 0)]:
+            ctypes.windll.user32.keybd_event(vk, 0, 0 if down else 2, 0)
+            time.sleep(0.01)
+        time.sleep(0.03)
+        if restore and prev is not None:  # restore Yassin's clipboard best-effort
+            try:
+                self._clipboard_set(prev)
+            except Exception:
+                pass
+
+    def key(self, vk):
+        import ctypes
+        ctypes.windll.user32.keybd_event(int(vk), 0, 0, 0)
+        time.sleep(0.01)  # cycle 642: halved; gate reps prove on re-gate
+        ctypes.windll.user32.keybd_event(int(vk), 0, 2, 0)
+
+    def _foreground_title(self):
+        import ctypes
+        u32 = ctypes.windll.user32
+        hwnd = u32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        n = u32.GetWindowTextLengthW(hwnd)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u32.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value or ""
+
+    def launch(self, recipe):
+        exe = APP_RECIPES[recipe]["launch"]
+        if not exe:
+            raise PlanError(f"app_not_launchable:{recipe}")
+        import subprocess
+        subprocess.Popen([exe])
+        # Gate finding 2026-12-22: Popen alone does not foreground the app
+        # when executor runs in background; input verbs then hit wrong window.
+        # Cycle 642 speed fix: poll the foreground title cheaply (Win32, no
+        # UIA enumeration) and return only on proven foreground match; the
+        # old code slept a blind 0.3s after set_focus and polled UIA every
+        # 0.3s, so focus was both slower AND unproven. UIA scan + set_focus
+        # only if the app has not foregrounded itself within 0.5s, retried
+        # every 0.5s until the same 8s deadline (fail closed, unchanged).
+        hint = APP_RECIPES[recipe]["title_hint"].lower()
+        deadline = time.time() + 8
+        next_scan = time.time() + 0.5
+        while time.time() < deadline:
+            if hint in self._foreground_title().lower():
+                return
+            if time.time() >= next_scan:
+                next_scan = time.time() + 0.5
+                try:
+                    from pywinauto import Desktop
+                    for w in Desktop(backend="uia").windows():
+                        try:
+                            if hint in (w.window_text() or "").lower():
+                                w.set_focus()
+                                break
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            time.sleep(0.02)
+        raise PlanError(f"app_focus_failed:{recipe}")
+
+    def close(self, recipe):
+        if not APP_RECIPES[recipe]["closable"]:
+            raise PlanError(f"app_not_closable:{recipe}")
+        from pywinauto import Desktop
+        hint = APP_RECIPES[recipe]["title_hint"].lower()
+        for w in Desktop(backend="uia").windows():
+            title = (w.window_text() or "").lower()
+            if title == hint or title.endswith(" - " + hint) or title.startswith(hint + " "):
+                w.close()
+                return
+        raise PlanError(f"window_not_found:{recipe}")
+
+    def delete(self, target):
+        raise PlanError("delete_not_implemented")  # permanent delete: Yassin's hand only
+
+    def send(self, text):
+        self.type_paste(text)
+        self.key(0x0D)
+
+    def last_input_age_s(self):
+        try:
+            import ctypes
+            class LASTINPUTINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+            info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+            if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+                return None
+            return (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000.0
+        except Exception:
+            return None
+
+    def screenshot(self, path):
+        try:
+            from PIL import ImageGrab
+            ImageGrab.grab().save(path)
+            return path
+        except Exception:
+            return None
+
+    def ocr(self, scope="foreground"):
+        raise PlanError("ocr_unavailable")  # wire RapidOCR + measure before claiming
+
+
+# ------------------------------------------------------------------ CDP route
+class CdpRoute:
+    """Predefined CDP actions, dedicated profile only, no free JS eval.
+    Caller supplies only a CSS selector / text; JS templates are fixed here
+    with JSON-escaped arguments."""
+    def __init__(self, port=CDP_PORT, transport=None):
+        self.base = f"http://127.0.0.1:{port}"
+        self.transport = transport  # injectable for tests: fn(js)->value
+
+    def health(self):
+        import urllib.request
+        try:
+            with urllib.request.urlopen(self.base + "/json/version", timeout=3) as r:
+                v = json.load(r)
+            return {"ok": True, "browser": v.get("Browser", "?")}
+        except Exception:
+            return {"ok": False, "error": "cdp_unreachable"}
+
+    def _eval(self, js):
+        if self.transport is not None:
+            return self.transport(js)
+        # Real transport: websocket to the page target (websocket-client if present).
+        import urllib.request
+        try:
+            import websocket
+        except ImportError:
+            raise PlanError("cdp_websocket_lib_missing")
+        try:
+            with urllib.request.urlopen(self.base + "/json/list", timeout=3) as r:
+                targets = json.load(r)
+        except Exception:
+            raise PlanError("cdp_unreachable")
+        pages = [t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
+        if not pages:
+            raise PlanError("cdp_no_page")
+        ws = websocket.create_connection(pages[0]["webSocketDebuggerUrl"], timeout=10)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                                "params": {"expression": js, "returnByValue": True}}))
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == 1:
+                    result = msg.get("result", {}).get("result", {})
+                    if "value" in result:
+                        return result["value"]
+                    raise PlanError("cdp_eval_failed")
+        finally:
+            ws.close()
+
+    def page_text(self):
+        return self._eval("document.body ? document.body.innerText.slice(0,8000) : ''")
+
+    def expect_url(self, needle):
+        url = self._eval("location.href")
+        if needle not in str(url):
+            raise PlanError("cdp_url_mismatch")
+        return url
+
+    def click_selector(self, selector):
+        js = ("(()=>{const e=document.querySelector(%s);if(!e)return 'not_found';"
+              "e.scrollIntoView();e.click();return 'clicked'})()") % json.dumps(selector)
+        r = self._eval(js)
+        if r != "clicked":
+            raise PlanError("cdp_selector_not_found")
+        return r
+
+    def type_selector(self, selector, text):
+        js = ("(()=>{const e=document.querySelector(%s);if(!e)return 'not_found';"
+              "e.focus();document.execCommand('selectAll',false,null);"
+              "document.execCommand('insertText',false,%s);return 'typed'})()"
+              ) % (json.dumps(selector), json.dumps(text))
+        r = self._eval(js)
+        if r != "typed":
+            raise PlanError("cdp_selector_not_found")
+        return r
+
+
+# ------------------------------------------------------------------ executor
+class Executor:
+    def __init__(self, backend, base_dir, cache_ttl_s=CACHE_TTL_S, clock=time.time,
+                 cdp=None):
+        self.backend = backend
+        self.base = os.path.abspath(base_dir)
+        self.cache_ttl_s = cache_ttl_s
+        self.clock = clock
+        self.cdp = cdp or CdpRoute()
+        self.cancel_event = threading.Event()
+        self.plan_lock = threading.Lock()
+        self._plan_deadline = None  # cycle 659: set per run_plan
+        os.makedirs(base_dir, exist_ok=True)
+        self.cache_file = os.path.join(base_dir, "selector-cache.json")
+        self.audit_file = os.path.join(base_dir, "audit-v2.jsonl")
+        self.plans_file = os.path.join(base_dir, "executed-plans.json")
+        self.macros_file = os.path.join(base_dir, "macros.json")
+        self.cache = self._load(self.cache_file, {})
+        self.executed = self._load(self.plans_file, {})
+        self.macros = self._load(self.macros_file, {})
+
+    @staticmethod
+    def _load(path, default):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return default
+
+    def _save(self, path, data):
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+
+    def audit(self, record):
+        record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **record}
+        if record.get("error"):
+            record["error"] = _sanitize_error(record["error"])
+        with open(self.audit_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    # ---- validation
+    def validate(self, plan):
+        if not isinstance(plan, dict):
+            raise PlanError("plan_not_object")
+        steps = plan.get("steps")
+        if not isinstance(steps, list) or not steps:
+            raise PlanError("steps_missing")
+        if len(steps) > MAX_STEPS:
+            raise PlanError("too_many_steps")
+        if plan.get("plan_id") is not None and not isinstance(plan["plan_id"], str):
+            raise PlanError("plan_id_not_string")
+        if any(s.get("verb") in NON_IDEMPOTENT for s in steps if isinstance(s, dict)) \
+                and not plan.get("plan_id"):
+            raise PlanError("plan_id_required_for_non_idempotent")
+        limit = plan.get("limit", 80)
+        if not isinstance(limit, int) or not (1 <= limit <= 300):
+            raise PlanError("limit_invalid")
+        if "scope" in plan and (not isinstance(plan["scope"], str) or not plan["scope"]):
+            raise PlanError("scope_invalid")
+        deadline = plan.get("deadline_s", DEFAULT_DEADLINE_S)
+        if not isinstance(deadline, (int, float)) or not (1 <= deadline <= MAX_DEADLINE_S):
+            raise PlanError("deadline_invalid")
+        for i, s in enumerate(steps):
+            self._validate_step(s, i)
+        return steps
+
+    def _validate_step(self, s, i, depth=0):
+        if not isinstance(s, dict):
+            raise PlanError(f"step_{i}_not_object")
+        bad = FORBIDDEN_KEYS & set(s)
+        if bad:
+            raise PlanError(f"step_{i}_forbidden_key")
+        verb = s.get("verb")
+        if verb not in ALLOWED_VERBS:
+            raise PlanError(f"step_{i}_verb_not_allowed")
+        if "scope" in s and (not isinstance(s["scope"], str) or not s["scope"]):
+            raise PlanError(f"step_{i}_scope_invalid")
+        if verb in DANGEROUS_VERBS and s.get("confirmed") is not True:
+            raise PlanError(f"step_{i}_needs_confirmed_true")
+        if verb in DANGEROUS_VERBS and s.get("on_fail") == "skip":
+            raise PlanError(f"step_{i}_dangerous_cannot_skip")
+        if not isinstance(s.get("retry", 0), int) or isinstance(s.get("retry"), bool) \
+                or not (0 <= s.get("retry", 0) <= 3):
+            raise PlanError(f"step_{i}_bad_retry")
+        if verb in NON_IDEMPOTENT and s.get("retry", 0) > 0:
+            raise PlanError(f"step_{i}_non_idempotent_cannot_retry")
+        if verb in ("open_app", "close_app", "read_window"):
+            if s.get("app") not in APP_RECIPES:
+                raise PlanError(f"step_{i}_app_not_allowlisted")
+            if verb == "close_app" and not APP_RECIPES[s["app"]]["closable"]:
+                raise PlanError(f"step_{i}_app_not_closable")
+            if verb == "open_app" and not APP_RECIPES[s["app"]]["launch"]:
+                raise PlanError(f"step_{i}_app_not_launchable")
+        if verb in ("click_xy", "move", "cache_selector"):
+            for k in ("x", "y"):
+                if not isinstance(s.get(k), (int, float)) or not (0 <= s[k] <= 10000):
+                    raise PlanError(f"step_{i}_bad_{k}")
+        if verb in ("cache_selector", "click_cached") and not isinstance(s.get("cache_key"), str):
+            raise PlanError(f"step_{i}_missing_cache_key")
+        # Cycle 661: click_xy's optional cache_key was never validated --
+        # an unhashable key (list) clicked first, then cache_put raised,
+        # so the step reported failure after the click had landed (a
+        # caller replaying with a new plan_id would click twice). Any
+        # cache_key present must be a non-empty string, before any step.
+        if "cache_key" in s and (not isinstance(s["cache_key"], str)
+                                 or not s["cache_key"]):
+            raise PlanError(f"step_{i}_bad_cache_key")
+        if verb in ("wait_for_text", "assert_text", "assert_absent", "click_text", "if_text"):
+            if not isinstance(s.get("text"), str) or not s["text"] or len(s["text"]) > 500:
+                raise PlanError(f"step_{i}_missing_text")
+        if verb in ("type_paste", "send", "submit", "cdp_type"):
+            if not isinstance(s.get("text"), str) or len(s["text"]) > MAX_TEXT:
+                raise PlanError(f"step_{i}_bad_text")
+        if verb in ("send", "submit"):
+            if not isinstance(s.get("expect_text"), str) or not s["expect_text"]:
+                raise PlanError(f"step_{i}_send_needs_expect_text")
+            if isinstance(s.get("text"), str) and ("\n" in s["text"] or "\r" in s["text"]):
+                raise PlanError(f"step_{i}_send_newline_forbidden")
+        if verb == "click_text" and isinstance(s.get("text"), str) and \
+                any(w in s["text"].lower() for w in ("send", "delete", "submit", "إرسال", "حذف")) \
+                and s.get("confirmed") is not True:
+            raise PlanError(f"step_{i}_dangerous_label_needs_confirmed_true")
+        if verb == "cdp_click" and isinstance(s.get("selector"), str) and \
+                any(w in s["selector"].lower() for w in ("send", "delete", "submit")) \
+                and s.get("confirmed") is not True:
+            raise PlanError(f"step_{i}_dangerous_selector_needs_confirmed_true")
+        if verb == "click_cached" and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
+            raise PlanError(f"step_{i}_click_cached_needs_expect_text")
+        if verb == "key":
+            if not isinstance(s.get("vk"), int) or not (1 <= s["vk"] <= 254):
+                raise PlanError(f"step_{i}_bad_vk")
+            if s["vk"] in BLOCKED_VK:
+                raise PlanError(f"step_{i}_vk_blocked")
+            if s["vk"] in CONFIRMED_VK and s.get("confirmed") is not True:
+                raise PlanError(f"step_{i}_vk_needs_confirmed_true")
+            if s["vk"] == 0x0D and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
+                raise PlanError(f"step_{i}_enter_needs_expect_text")
+        if verb == "wait_ms":
+            if not isinstance(s.get("ms", 500), (int, float)) or not (0 <= s.get("ms", 500) <= 10000):
+                raise PlanError(f"step_{i}_bad_ms")
+        if verb == "wait_for_text":
+            if not isinstance(s.get("timeout_s", 30), (int, float)) \
+                    or not (0 < s.get("timeout_s", 30) <= WAIT_MAX_S):
+                raise PlanError(f"step_{i}_bad_timeout")
+            # Cycle 658: NaN poll passed the <0.05 check (all NaN compares
+            # are False; json.loads accepts the NaN literal), then
+            # Event.wait(nan) returned instantly = busy loop, 76,820 scans
+            # in 0.3s vs 7 at poll 0.05. Non-finite poll is rejected.
+            if not isinstance(s.get("poll_s", 0.05), (int, float)) \
+                    or isinstance(s.get("poll_s"), bool) \
+                    or not math.isfinite(s.get("poll_s", 0.05)) \
+                    or s.get("poll_s", 0.05) < 0.05:
+                raise PlanError(f"step_{i}_poll_too_fast")
+        if verb in ("cdp_click", "cdp_type"):
+            if not isinstance(s.get("selector"), str) or not s["selector"] or len(s["selector"]) > 500:
+                raise PlanError(f"step_{i}_bad_selector")
+            if not isinstance(s.get("expect_url"), str) or not s["expect_url"]:
+                raise PlanError(f"step_{i}_cdp_needs_expect_url")
+        if verb in ("read_file", "list_dir"):
+            if not isinstance(s.get("name"), str) or not s["name"]:
+                raise PlanError(f"step_{i}_missing_name")
+            self._scoped_path(s["name"])  # raises if escaping base
+        if verb == "if_text":
+            if depth >= 1:
+                raise PlanError(f"step_{i}_if_text_too_deep")
+            for branch in ("then", "else"):
+                sub = s.get(branch, [])
+                if not isinstance(sub, list) or len(sub) > 20:
+                    raise PlanError(f"step_{i}_bad_{branch}")
+                for j, ss in enumerate(sub):
+                    self._validate_step(ss, j, depth + 1)
+                    if ss.get("verb") not in ("wait_ms", "wait_for_text", "assert_text",
+                                              "assert_absent", "snapshot_text",
+                                              "snapshot_elements"):
+                        raise PlanError(f"step_{i}_if_branch_read_only")
+        if False:  # macros removed by council (baked confirmed/stale selectors)
+            if not isinstance(s.get("name"), str) or not s["name"]:
+                raise PlanError(f"step_{i}_missing_macro_name")
+            if verb == "save_macro":
+                sub = s.get("steps")
+                if not isinstance(sub, list) or not sub or len(sub) > 20:
+                    raise PlanError(f"step_{i}_bad_macro_steps")
+                for j, ss in enumerate(sub):
+                    self._validate_step(ss, j, depth + 1)
+        if verb == "delete":
+            raise PlanError(f"step_{i}_delete_not_implemented")
+
+    DENIED_FILES = {"token.txt", "audit-v2.jsonl", "executed-plans.json",
+                    "selector-cache.json", "macros.json"}
+
+    @staticmethod
+    def _denied_name(base_name):
+        # Cycle 663: Windows opens the same file for "TOKEN.TXT",
+        # "token.txt." and "token.txt " (case-insensitive, trailing
+        # dots/spaces stripped) and for the ADS form "token.txt:$DATA",
+        # none of which matched DENIED_FILES case-sensitively.
+        n = base_name.split(":", 1)[0].rstrip(". ").lower()
+        # Cycle 665: _save writes "<denied>.tmp" then os.replace -- a
+        # crash leaves a full copy of executed-plans/selector-cache/
+        # macros under the sidecar name, which read in full (proven).
+        # The sidecar of a denied file is denied too.
+        while n.endswith(".tmp"):
+            n = n[:-4].rstrip(". ")
+        return n in Executor.DENIED_FILES
+
+    def _scoped_path(self, name):
+        if self._denied_name(os.path.basename(name)):
+            raise PlanError("path_denied")
+        p = os.path.realpath(os.path.join(self.base, name))
+        # Cycle 663: the denied check ran on the REQUESTED name only, so
+        # a symlink inside the base pointing at token.txt / the audit
+        # log read them in full (proven: link name passed, secret
+        # returned). The resolved target's name must be checked too.
+        if self._denied_name(os.path.basename(p)):
+            raise PlanError("path_denied")
+        base = os.path.realpath(self.base)
+        if os.path.commonpath([p, base]) != base:
+            raise PlanError("path_escapes_scope")
+        # Cycle 664: name checks cannot see a HARDLINK -- an innocent
+        # name (note.txt) hardlinked to token.txt / the audit log read
+        # them in full (proven; realpath keeps the innocent name, so
+        # the cycle-663 resolved-name check passes). Compare file
+        # identity against every denied file in the base instead.
+        if os.path.exists(p):
+            for denied in Executor.DENIED_FILES:
+                try:
+                    if os.path.samefile(p, os.path.join(base, denied)):
+                        raise PlanError("path_denied")
+                except OSError:
+                    continue  # denied file absent: nothing to alias
+        return p
+
+    # ---- selector cache (bound to scope + expiry)
+    def cache_put(self, key, x, y, scope="foreground"):
+        self.cache[key] = {"x": x, "y": y, "scope": scope, "ts": self.clock()}
+        self._save(self.cache_file, self.cache)
+
+    def cache_get(self, key, scope=None):
+        e = self.cache.get(key)
+        if not e:
+            raise PlanError("cache_miss")
+        # Cycle 660: the cache claimed scope binding but never enforced
+        # it -- coords cached under scope "Settings" were clicked by a
+        # foreground plan whose expect_text happened to match (proven:
+        # click landed at the other window's coords). Fail closed on
+        # mismatch; the entry stays for a later same-scope plan.
+        if scope is not None and e.get("scope") != scope:
+            raise PlanError("cache_scope_mismatch")
+        if self.clock() - e["ts"] > self.cache_ttl_s:
+            del self.cache[key]
+            self._save(self.cache_file, self.cache)
+            raise PlanError("cache_expired")
+        return e
+
+    def _expect(self, text, scope, limit):
+        if not self.backend.contains_text(scope, text, limit):
+            raise PlanError("expect_text_mismatch")
+
+    def _activity_guard(self, plan, verb):
+        if verb not in INPUT_VERBS or plan.get("override_activity"):
+            return
+        age = self.backend.last_input_age_s()
+        own_age = self.clock() - getattr(self, "_last_own_input", 0)
+        # GetLastInputInfo also sees our synthetic input: only refuse when the
+        # recent input is NOT explained by our own last action.
+        if age is not None and age < 2.0 and own_age > age + 0.5:
+            raise PlanError("yassin_active_on_pc")
+
+    # ---- one step
+    def run_step(self, s, plan, scope, limit):
+        verb, b = s["verb"], self.backend
+        self._activity_guard(plan, verb)
+        if verb in INPUT_VERBS:
+            self._last_own_input = self.clock()
+        if verb == "wait_ms":
+            # Cycle 657: plain sleep ignored cancel for up to 10s (proven:
+            # cancel at 0.1s during wait_ms 3000 still took the full 3s).
+            # Event wait wakes on cancel; the step then fails cancelled.
+            # Cycle 659: the plan deadline was only checked between steps,
+            # so wait_ms 2000 inside deadline_s=1 ran the full 2s and
+            # reported ok (proven). Cap the nap at the plan's remaining
+            # time and fail plan_deadline_exceeded past it.
+            want = min(int(s.get("ms", 500)), 10000) / 1000
+            capped = False
+            if self._plan_deadline is not None:
+                remaining = self._plan_deadline - self.clock()
+                if remaining < want:
+                    want, capped = max(remaining, 0), True
+            if self.cancel_event.wait(want):
+                raise PlanError("cancelled")
+            if capped:
+                raise PlanError("plan_deadline_exceeded")
+        elif verb == "click_xy":
+            b.click(s["x"], s["y"])
+            if s.get("cache_key"):
+                # Cycle 661: honour the step scope like cache_selector --
+                # it stored the plan scope, so a same-scope click_cached
+                # then failed cache_scope_mismatch on its own entry.
+                self.cache_put(s["cache_key"], s["x"], s["y"],
+                               s.get("scope", scope))
+        elif verb == "move":
+            b.move(s["x"], s["y"])
+        elif verb == "cache_selector":
+            self.cache_put(s["cache_key"], s["x"], s["y"], s.get("scope", scope))
+        elif verb == "click_cached":
+            # Cycle 660: honour the step scope like assert/wait/click_text
+            # (it was ignored, so expect_text was checked in the plan
+            # scope even when the step named another window).
+            eff_scope = s.get("scope", scope)
+            self._expect(s["expect_text"], eff_scope, limit)
+            e = self.cache_get(s["cache_key"], eff_scope)
+            b.click(e["x"], e["y"])
+        elif verb == "click_text":
+            els = b.find_text_elements(s.get("scope", scope), s["text"], limit,
+                                       max_matches=1 if s.get("first") else 2)
+            if not els:
+                raise PlanError("click_text_not_found")
+            if len(els) > 1 and not s.get("first"):
+                raise PlanError("click_text_ambiguous")
+            b.click(els[0]["x"], els[0]["y"])
+            return {"clicked": els[0]["text"][:80]}
+        elif verb == "type_paste":
+            b.type_paste(s["text"])
+        elif verb == "key":
+            if s["vk"] == 0x0D:
+                # Cycle 661: step scope honoured (was plan scope) -- an
+                # Enter naming another window verified expect_text in the
+                # foreground and could send there (proven for send).
+                self._expect(s["expect_text"], s.get("scope", scope), limit)
+            b.key(s["vk"])
+        elif verb == "wait_for_text":
+            deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
+            # Cycle 659: same hole -- timeout_s=2 inside deadline_s=1
+            # waited the full 2s (proven); a 120s wait could overrun a
+            # 1s plan deadline by 119s. The plan deadline caps the wait.
+            capped_by_plan = (self._plan_deadline is not None
+                              and self._plan_deadline < deadline)
+            if capped_by_plan:
+                deadline = self._plan_deadline
+            while True:
+                if self.cancel_event.is_set():
+                    raise PlanError("cancelled")
+                # Cycle 643: a foreground-title match is itself proof the
+                # text is present (texts() includes the window title), so
+                # check it cheaply via Win32 before a full UIA descendant
+                # scan. Gate open+input tasks wait on the app title; this
+                # skips the scan without weakening the wait's semantics.
+                # Non-title text still falls through to the full scan.
+                # Cycle 655: texts()/contains_text() truncate every line
+                # to 160 chars, so the shortcut must search only the
+                # first 160 of the title -- searching the full title let
+                # wait_for_text pass on a needle past (or straddling)
+                # char 160 that no snapshot shows and assert_text then
+                # rejects (proven both). Fail closed to the full scan.
+                if s.get("scope", scope) == "foreground":
+                    title_fn = getattr(b, "_foreground_title", None)
+                    if title_fn is not None and s["text"] in (title_fn() or "")[:160]:
+                        break
+                if b.contains_text(s.get("scope", scope), s["text"], limit):
+                    break
+                remaining = deadline - self.clock()
+                if remaining <= 0:
+                    raise PlanError("plan_deadline_exceeded" if capped_by_plan
+                                    else "wait_for_text_timeout")
+                # Cycle 657: poll_s has no upper bound in validation, so
+                # the sleep overshot the wait's own deadline (proven:
+                # timeout_s=0.2, poll_s=2 took 2.0s) and ignored cancel.
+                # Cap the nap at the remaining time and wake on cancel;
+                # the loop head then raises timeout/cancelled promptly.
+                poll = float(s.get("poll_s", 0.05))
+                if not math.isfinite(poll):  # cycle 658 defense in depth
+                    poll = 0.05
+                self.cancel_event.wait(min(max(poll, 0.05), remaining))
+        elif verb == "assert_text":
+            self._expect(s["text"], s.get("scope", scope), limit)
+        elif verb == "assert_absent":
+            lines, truncated = b.texts_ex(s.get("scope", scope), limit)
+            if truncated:
+                raise PlanError("assert_absent_truncated_scan")
+            if any(s["text"] in t for t in lines):
+                raise PlanError("assert_absent_failed")
+        elif verb == "snapshot_text":
+            return {"lines": b.texts(s.get("scope", scope), limit)}
+        elif verb == "snapshot_elements":
+            return {"elements": b.elements(s.get("scope", scope), limit)}
+        elif verb == "open_app":
+            b.launch(s["app"])
+        elif verb == "close_app":
+            b.close(s["app"])
+        elif verb == "read_window":
+            return {"lines": b.texts(APP_RECIPES[s["app"]]["title_hint"], limit)}
+        elif verb == "cdp_health":
+            return self.cdp.health()
+        elif verb == "cdp_page_text":
+            return {"lines": [self.cdp.page_text()]}
+        elif verb == "cdp_click":
+            self.cdp.expect_url(s["expect_url"])
+            return {"result": self.cdp.click_selector(s["selector"])}
+        elif verb == "cdp_type":
+            self.cdp.expect_url(s["expect_url"])
+            return {"result": self.cdp.type_selector(s["selector"], s["text"])}
+        elif verb == "ocr_text":
+            return {"lines": b.ocr(s.get("scope", scope))}
+        elif verb == "if_text":
+            eff_scope = s.get("scope", scope)
+            present = b.contains_text(eff_scope, s["text"], limit)
+            branch = s.get("then", []) if present else s.get("else", [])
+            done = []
+            for ss in branch:
+                # Cycle 662: branch steps inherited the PLAN scope, not
+                # the if_text step scope -- an if_text naming "Settings"
+                # ran its branch assert/snapshot in the foreground
+                # (proven: foreground-only text passed, Settings-only
+                # text failed). A sub-step's own scope still overrides.
+                done.append(self.run_step(ss, plan, eff_scope, limit))
+            return {"branch": "then" if present else "else", "sub_steps": len(done)}
+        elif verb == "read_file":
+            p = self._scoped_path(s["name"])
+            with open(p, encoding="utf-8") as f:
+                return {"content": f.read(MAX_TEXT)}
+        elif verb == "list_dir":
+            p = self._scoped_path(s["name"])
+            return {"entries": sorted(os.listdir(p))[:200]}
+        elif verb in ("send", "submit"):
+            # Cycle 661: step scope honoured for every check (was plan
+            # scope): expect_text present only in the foreground let a
+            # send naming scope "Settings" paste+Enter anyway (proven).
+            eff_scope = s.get("scope", scope)
+            self._expect(s["expect_text"], eff_scope, limit)  # before paste
+            b.type_paste(s["text"], restore=False)
+            self._expect(s["expect_text"], eff_scope, limit)  # before Enter
+            if s.get("verify_payload", True):
+                chunk = s["text"][:40]
+                if chunk and not b.contains_text(eff_scope, chunk, limit):
+                    raise PlanError("send_payload_not_visible")
+            b.key(0x0D)
+            if hasattr(b, "sent"):
+                b.sent.append(s["text"])
+        return {}
+
+    # ---- whole plan
+    def run_plan(self, plan):
+        if not self.plan_lock.acquire(blocking=False):
+            self.audit({"plan_id": plan.get("plan_id") if isinstance(plan, dict) else None,
+                        "ok": False, "error": "executor_busy"})
+            return {"ok": False, "error": "executor_busy", "steps": [],
+                    "total_ms": 0, "diff": [], "version": VERSION}
+        try:
+            return self._run_plan_locked(plan)
+        finally:
+            self.plan_lock.release()
+
+    def _run_plan_locked(self, plan):
+        t0 = time.time()
+        plan_id = plan.get("plan_id") if isinstance(plan, dict) else None
+        try:
+            steps = self.validate(plan)
+        except PlanError as e:
+            self.audit({"plan_id": plan_id, "ok": False, "error": str(e), "stage": "validate"})
+            return {"ok": False, "error": _sanitize_error(e), "steps": [],
+                    "total_ms": 0, "diff": [], "version": VERSION}
+        except Exception:
+            e = PlanError("validation_error")
+            self.audit({"plan_id": plan_id, "ok": False, "error": str(e), "stage": "validate"})
+            return {"ok": False, "error": "validation_error", "steps": [],
+                    "total_ms": 0, "diff": [], "version": VERSION}
+        if plan.get("dry_run"):
+            return {"ok": True, "dry_run": True, "steps_validated": len(steps),
+                    "verbs": [s["verb"] for s in steps], "total_ms": 0,
+                    "diff": [], "version": VERSION}
+        if plan_id:
+            if plan_id in self.executed:
+                self.audit({"plan_id": plan_id, "ok": False, "error": "duplicate_plan_id"})
+                return {"ok": False, "error": "duplicate_plan_id", "steps": [],
+                        "total_ms": 0, "diff": [], "version": VERSION}
+            # claim BEFORE execution: crash mid-plan cannot replay
+            self.executed[plan_id] = {"ts": self.clock(), "status": "started"}
+            if len(self.executed) > 1000:  # prune oldest finished
+                for k in sorted(self.executed, key=lambda k: self.executed[k]["ts"])[:200]:
+                    if self.executed[k].get("status") != "started":
+                        del self.executed[k]
+            self._save(self.plans_file, self.executed)
+        self.cancel_event.clear()
+        scope = plan.get("scope", "foreground")
+        limit = int(plan.get("limit", 80))
+        observe = plan.get("observe", "none")
+        deadline = self.clock() + float(plan.get("deadline_s", DEFAULT_DEADLINE_S))
+        self._plan_deadline = deadline  # cycle 659: enforced inside waits
+        # Cycle 656: the after snapshot below is guarded but this before
+        # snapshot was not -- observe=diff with no foreground window raised
+        # out of run_plan (HTTP 500), left the plan_id claimed "started"
+        # forever, and ran no step. Fail structured instead: no step runs
+        # without its before picture, plan marked failed, audit written.
+        try:
+            before = self.backend.texts(scope, limit) if observe == "diff" else []
+        except Exception as e:
+            err = _sanitize_error(e)
+            if plan_id:
+                self.executed[plan_id] = {"ts": self.clock(), "status": "failed"}
+                self._save(self.plans_file, self.executed)
+            self.audit({"plan_id": plan_id, "ok": False, "error": err,
+                        "stage": "observe_before", "steps_run": 0,
+                        "steps_total": len(steps),
+                        "ms": round((time.time() - t0) * 1000)})
+            return {"ok": False, "error": err, "stopped_at": None,
+                    "steps": [], "total_ms": round((time.time() - t0) * 1000),
+                    "diff": [], "version": VERSION}
+        results, ok, err, stopped_at = [], True, None, None
+        for i, s in enumerate(steps):
+            if self.cancel_event.is_set():
+                ok, err, stopped_at = False, "cancelled", i
+                break
+            if self.clock() > deadline:
+                ok, err, stopped_at = False, "plan_deadline_exceeded", i
+                break
+            ts = time.time()
+            last = None
+            retries = 0 if s["verb"] in NON_IDEMPOTENT else min(int(s.get("retry", 0) or 0), 3)
+            for attempt in range(1 + retries):
+                try:
+                    extra = self.run_step(s, plan, scope, limit)
+                    results.append({"verb": s["verb"], "ok": True,
+                                    "ms": round((time.time() - ts) * 1000), **extra})
+                    last = None
+                    break
+                except Exception as e:
+                    last = e
+                    # Cycle 656: backoff only before a retry that will
+                    # actually run -- the final failed attempt slept 50ms
+                    # (retries=0) for nothing on every failing step.
+                    if attempt < retries and self.clock() > deadline:
+                        # Cycle 659: a retry must not start past the plan
+                        # deadline (the between-steps check never sees it).
+                        last = PlanError("plan_deadline_exceeded")
+                        break
+                    if attempt < retries:
+                        # Cycle 657: cancel during backoff must stop the
+                        # retry, not just delay it -- plain sleep let the
+                        # next attempt run after a cancel.
+                        if self.cancel_event.wait(0.05 * (attempt + 1)):
+                            last = PlanError("cancelled")
+                            break
+            if last is not None:
+                rec = {"verb": s["verb"], "ok": False, "error": _sanitize_error(last),
+                       "ms": round((time.time() - ts) * 1000)}
+                if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
+                        and str(last) not in ("cancelled", "plan_deadline_exceeded"):
+                    # cycle 657/659: cancel/deadline never skip
+                    rec["skipped"] = True
+                    results.append(rec)
+                else:
+                    ok, err, stopped_at = False, _sanitize_error(last), i
+                    results.append(rec)
+                    break
+        after = []
+        if observe in ("diff", "text"):
+            try:
+                after = self.backend.texts(scope, limit)
+            except Exception:
+                after = []
+        diff = [t for t in after if t not in before][-40:] if observe == "diff" else after[-40:]
+        total_ms = round((time.time() - t0) * 1000)
+        out = {"ok": ok, "error": err, "stopped_at": stopped_at, "steps": results,
+               "total_ms": total_ms, "diff": diff, "version": VERSION}
+        if not ok and plan.get("screenshot_on_failure"):
+            path = os.path.join(self.base, f"failure-{int(time.time())}.png")
+            saved = self.backend.screenshot(path)
+            if saved:
+                out["failure_screenshot"] = saved
+                shots = sorted(f for f in os.listdir(self.base)
+                               if f.startswith("failure-") and f.endswith(".png"))
+                for old in shots[:-5]:
+                    try:
+                        os.remove(os.path.join(self.base, old))
+                    except Exception:
+                        pass
+        if plan_id:
+            self.executed[plan_id] = {"ts": self.clock(),
+                                      "status": "done" if ok else "failed"}
+            self._save(self.plans_file, self.executed)
+        self.audit({"plan_id": plan_id, "ok": ok, "error": err, "stopped_at": stopped_at,
+                    "steps_run": len(results), "steps_total": len(steps), "ms": total_ms,
+                    "verbs": [s["verb"] for s in steps],
+                    "text_hashes": [_hash(s["text"]) for s in steps if s.get("text")]})
+        return out
+
+    def cancel(self):
+        self.cancel_event.set()
+        self.audit({"event": "cancel_requested"})
+        return {"ok": True, "cancelled": True}
+
+
+# ------------------------------------------------------------------ HTTP daemon
+def _token(base):
+    # Cycle 666: an existing but empty/short token.txt (crash during
+    # rotate/write, truncated copy) was returned as-is -- with an empty
+    # file the accepted credential became literally "Bearer " and any
+    # local caller authenticated (proven: GET 200). A token shorter
+    # than 32 chars is not a token: regenerate and overwrite it. The
+    # base dir is also created here -- make_server calls _token before
+    # Executor, so a first run with no base dir crashed on write.
+    os.makedirs(base, exist_ok=True)
+    path = os.path.join(base, "token.txt")
+    if os.path.exists(path):
+        with open(path) as f:
+            existing = f.read().strip()
+        if len(existing) >= 32:
+            return existing
+    tok = secrets.token_hex(32)
+    with open(path, "w") as f:
+        f.write(tok)
+    try:
+        os.chmod(path, 0o600)
+    except Exception:
+        pass
+    return tok
+
+
+def rotate_token(base):
+    """Rotation: stop executor, delete token.txt, restart; new token generated.
+    Update BIMO_EXECUTOR_TOKEN on the client side from the PC file. Never chat it."""
+    path = os.path.join(base, "token.txt")
+    if os.path.exists(path):
+        os.remove(path)
+    return _token(base)
+
+
+def make_server(base=None, port=PORT, backend=None, cdp=None):
+    base = base or os.path.join(os.path.expanduser("~"), "Documents", "BIMO", "executor")
+    token = _token(base)
+    ex = Executor(backend or WindowsBackend(), base, cdp=cdp)
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _auth(self):
+            # Cycle 667: compare_digest on str raises TypeError for
+            # non-ASCII input, so an Authorization header with latin-1
+            # bytes crashed the handler thread -- connection dropped,
+            # no 401, no audit. Compare UTF-8 bytes instead.
+            given = self.headers.get("Authorization", "")
+            return secrets.compare_digest(
+                given.encode("utf-8", "surrogateescape"),
+                f"Bearer {token}".encode())
+
+        def _send(self, code, obj):
+            data = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if not self._auth():
+                return self._send(401, {"ok": False, "error": "unauthorized"})
+            self._send(200, {"ok": True, "service": "bimo-executor",
+                             "version": VERSION, "port": port, "bind": "127.0.0.1"})
+
+        def do_POST(self):
+            if not self._auth():
+                return self._send(401, {"ok": False, "error": "unauthorized"})
+            # Cycle 668: routing was "exact /cancel, else run the plan",
+            # so POST /cancel?reason=stop and any typo path EXECUTED the
+            # body as a plan (proven: click landed). Route on the path
+            # component only: "/" runs a plan, "/cancel" cancels (no
+            # body required -- an emergency stop must not need valid
+            # JSON), anything else is a 404 and runs nothing.
+            route = self.path.split("?", 1)[0]
+            if route == "/cancel":
+                return self._send(200, ex.cancel())
+            if route != "/":
+                ex.audit({"ok": False, "error": "unknown_path", "stage": "http"})
+                return self._send(404, {"ok": False, "error": "unknown_path"})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0 or length > MAX_BODY:
+                ex.audit({"ok": False, "error": "bad_body_size", "stage": "http"})
+                return self._send(400, {"ok": False, "error": "bad_body_size"})
+            try:
+                plan = json.loads(self.rfile.read(length))
+            except Exception:
+                ex.audit({"ok": False, "error": "bad_json", "stage": "http"})
+                return self._send(400, {"ok": False, "error": "bad_json"})
+            try:
+                self._send(200, ex.run_plan(plan))
+            except Exception:
+                ex.audit({"ok": False, "error": "internal_error", "stage": "http"})
+                self._send(500, {"ok": False, "error": "internal_error"})
+
+    ex.audit({"event": "executor_start", "bind": "127.0.0.1", "port": port,
+              "version": VERSION})
+    return ThreadingHTTPServer(("127.0.0.1", port), H), ex
+
+
+def serve(base=None, port=PORT, backend=None, cdp=None):
+    server, _ = make_server(base, port, backend, cdp)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    serve(port=int(os.environ.get("BIMO_EXECUTOR_PORT", PORT)))
