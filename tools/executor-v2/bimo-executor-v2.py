@@ -242,6 +242,30 @@ def _visible(text):
     return "".join(c for c in str(text) if c not in _ZERO_WIDTH).strip()
 
 
+# Cycle 690 + council 3/3: one text-hygiene predicate for every
+# text-entry verb. type_paste closed this class in 675/682 but
+# send/submit/cdp_type never inherited it -- proven: send pasted
+# "hi\tthere" and pressed Enter (pasted tab can move focus, so
+# Enter lands past the verified destination), ESC and bidi
+# overrides passed as invisible content alteration, cdp_type
+# blank text was clear-field deletion smuggled as insertion.
+# Forbidden: C0, DEL, C1, bidi overrides/isolates. Explicitly
+# allowed (test-locked): ZWJ/ZWNJ, LRM/RLM marks, combining
+# marks/diacritics, variation selectors, emoji sequences --
+# ordinary Arabic/French text must pass unchanged. No confirmed
+# override: confirmed authorizes a known destination/content,
+# it does not make invisible alteration safe.
+_BIDI_FORBIDDEN = ("\u202a\u202b\u202c\u202d\u202e"
+                   "\u2066\u2067\u2068\u2069")
+
+
+def _has_forbidden_control(text, allow=""):
+    return any(c not in allow and (
+        ord(c) < 0x20 or ord(c) == 0x7f
+        or 0x80 <= ord(c) <= 0x9f
+        or c in _BIDI_FORBIDDEN) for c in str(text))
+
+
 def _hash(t):
     return hashlib.sha256(str(t).encode("utf-8")).hexdigest()[:16]
 
@@ -1405,10 +1429,7 @@ class Executor:
             # content alteration), confirmed stays multiline-only.
             if not _visible(s["text"]):
                 raise PlanError(f"step_{i}_paste_blank_text_forbidden")
-            if any((ord(c) < 0x20 and c not in "\n\r\t") or ord(c) == 0x7f
-                   or (0x80 <= ord(c) <= 0x9f and c != "\u0085")
-                   or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-                   for c in s["text"]):
+            if _has_forbidden_control(s["text"], allow="\n\r\t\u0085"):
                 raise PlanError(f"step_{i}_paste_control_char_forbidden")
             if any(c in s["text"] for c in "\n\r\t\u2028\u2029\u0085"):
                 if s.get("confirmed") is not True:
@@ -1431,8 +1452,29 @@ class Executor:
             if not isinstance(s.get("expect_text"), str) \
                     or len(_visible(s["expect_text"])) < 3:
                 raise PlanError(f"step_{i}_send_needs_expect_text")
-            if isinstance(s.get("text"), str) and ("\n" in s["text"] or "\r" in s["text"]):
+            if isinstance(s.get("text"), str) and any(
+                    c in s["text"] for c in "\n\r\u2028\u2029\u0085"):
                 raise PlanError(f"step_{i}_send_newline_forbidden")
+            # Cycle 690: tab/ESC/C0/C1/bidi in send text passed
+            # validation, pasted, and Enter followed (proven).
+            # Single-line verb: no whitespace class is content here
+            # except plain space; tabbed/multiline content routes
+            # to type_paste's confirmed class, never send.
+            if isinstance(s.get("text"), str) and \
+                    _has_forbidden_control(s["text"]):
+                raise PlanError(f"step_{i}_send_control_char_forbidden")
+        if verb == "cdp_type" and isinstance(s.get("text"), str):
+            # Cycle 690: blank cdp_type is deletion (selectAll +
+            # insertText("")), not insertion -- a clear-field verb
+            # must be named/confirmed/auditable, parked in queue.
+            # Newline stays allowed: insertText is content, not an
+            # Enter keystroke (textarea legit), and the JS
+            # post-value check refuses silent stripping. Tab and
+            # control/bidi refuse like every text-entry verb.
+            if not _visible(s["text"]):
+                raise PlanError(f"step_{i}_cdp_type_blank_text_forbidden")
+            if _has_forbidden_control(s["text"], allow="\n"):
+                raise PlanError(f"step_{i}_cdp_type_control_char_forbidden")
         # Cycle 673: one dangerous-label list for click_text, the CDP
         # selector check and the in-page CDP label check -- divergent
         # lists are how ".btn" -> "Delete account" slipped through.
@@ -1562,6 +1604,13 @@ class Executor:
                 isinstance(s["expect_text"], str)
                 and len(_visible(s["expect_text"])) >= 3):
             raise PlanError(f"step_{i}_click_text_expect_text_too_weak")
+        # Council 690 (Executor): an identity needle carrying
+        # tab/ESC/bidi can never honestly match a destination --
+        # refuse at validation instead of a confusing runtime
+        # mismatch (or a spoofed visual identity).
+        if isinstance(s.get("expect_text"), str) and \
+                _has_forbidden_control(s["expect_text"]):
+            raise PlanError(f"step_{i}_expect_text_control_char_forbidden")
         # Cycle 688: foreign-key refusal last, so the specific named
         # refusals above (cache_key laundering, first-on-cdp, bool
         # flags) keep their precise errors. Branch steps: on_fail/

@@ -3058,6 +3058,79 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
                 {"verb": "assert_text", "text": text}]})
             self.assertTrue(out["ok"], (text, out))
 
+    def test_send_submit_control_chars_refused(self):
+        # Cycle 690: send pasted tab/ESC/bidi and pressed Enter
+        # (proven ok pre-fix); type_paste had closed this class.
+        for verb in ("send", "submit"):
+            for n, text in enumerate(("hi\tthere", "hi\x1b[31m",
+                                      "hi\u202eevil", "hi\u2066evil",
+                                      "hi\x7f", "hi\u0081", "hi\x00")):
+                ex, b = make()
+                out = ex.run_plan({"plan_id": f"c690-{verb}-{n}", "steps": [
+                    {"verb": verb, "text": text, "confirmed": True,
+                     "expect_text": "Calculator",
+                     "verify_payload": False}]})
+                self.assertFalse(out["ok"], (verb, repr(text), out))
+                self.assertIn("send_control_char_forbidden", out["error"])
+                self.assertEqual(b.typed + b.sent + b.keys, [])
+        # Unicode line separators are newline-class, not content.
+        for n, text in enumerate(("a\u2028b", "a\u2029b", "a\u0085b")):
+            ex, b = make()
+            out = ex.run_plan({"plan_id": f"c690n-{n}", "steps": [
+                {"verb": "send", "text": text, "confirmed": True,
+                 "expect_text": "Calculator"}]})
+            self.assertIn("send_newline_forbidden", out["error"], out)
+            self.assertEqual(b.typed + b.sent + b.keys, [])
+
+    def test_cdp_type_blank_and_control_refused_newline_ok(self):
+        def cdp_ex():
+            ex, b = make()
+            calls = []
+            def tr(js):
+                calls.append(js)
+                return ("https://example.test/" if "location.href" in js
+                        else "typed")
+            ex.cdp = exv2.CdpRoute(transport=tr)
+            return ex, b, calls
+        for n, text in enumerate(("", "   ", "\u200b", "a\tb",
+                                  "a\u202eb", "a\x1bb", "a\rb")):
+            ex, b, calls = cdp_ex()
+            out = ex.run_plan({"plan_id": f"c690c-{n}", "steps": [
+                {"verb": "cdp_type", "selector": "#in", "text": text,
+                 "expect_url": "example.test", "confirmed": True}]})
+            self.assertFalse(out["ok"], (repr(text), out))
+            self.assertIn("cdp_type_", out["error"])
+            self.assertEqual(calls, [])  # zero backend side effects
+        ex, b, calls = cdp_ex()
+        out = ex.run_plan({"plan_id": "c690c-ok", "steps": [
+            {"verb": "cdp_type", "selector": "#in", "text": "a\nb",
+             "expect_url": "example.test"}]})
+        self.assertTrue(out["ok"], out)  # textarea content, verified JS-side
+
+    def test_text_hygiene_allows_legit_unicode(self):
+        # Council 690: ZWJ/ZWNJ, LRM/RLM, diacritics, VS, emoji
+        # sequences are content, never control -- test-locked.
+        legit = ("سلام\u064b عليكم", "café résumé",
+                  "famille \U0001f468\u200d\U0001f469\u200d\U0001f467",
+                  "می\u200cخواهم", "abc\u200e def\u200f",
+                  "e\u0301 \u2764\ufe0f")
+        for n, text in enumerate(legit):
+            ex, b = make()
+            out = ex.run_plan({"plan_id": f"c690u-{n}", "steps": [
+                {"verb": "send", "text": text, "confirmed": True,
+                 "expect_text": "Calculator", "verify_payload": False}]})
+            self.assertTrue(out["ok"], (repr(text), out))
+            self.assertEqual(b.sent, [text])
+
+    def test_expect_text_control_char_refused(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "c690e", "steps": [
+            {"verb": "send", "text": "salam", "confirmed": True,
+             "expect_text": "Calc\tulator"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("expect_text_control_char_forbidden", out["error"])
+        self.assertEqual(b.typed + b.sent + b.keys, [])
+
     def test_step_key_table_drift_guard(self):
         # Council 688: table, STEP_KEYS and verb set must agree, so a
         # new verb/key cannot reintroduce silent-ignore by omission.
