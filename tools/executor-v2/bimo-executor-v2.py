@@ -607,15 +607,15 @@ class CdpRoute:
         except Exception:
             return {"ok": False, "error": "cdp_unreachable"}
 
-    def _eval(self, js):
+    def _pages(self):
+        # Cycle 671: every _eval re-listed targets and took pages[0], so
+        # the URL verified by expect_url and the page clicked/typed into
+        # could be different tabs (tab opened/closed between the two
+        # evals), and with several tabs pages[0] was arbitrary. Page
+        # identity is now resolved once and bound to the action.
         if self.transport is not None:
-            return self.transport(js)
-        # Real transport: websocket to the page target (websocket-client if present).
+            return [None]  # one virtual page behind the fake transport
         import urllib.request
-        try:
-            import websocket
-        except ImportError:
-            raise PlanError("cdp_websocket_lib_missing")
         try:
             with urllib.request.urlopen(self.base + "/json/list", timeout=3) as r:
                 targets = json.load(r)
@@ -624,7 +624,21 @@ class CdpRoute:
         pages = [t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
         if not pages:
             raise PlanError("cdp_no_page")
-        ws = websocket.create_connection(pages[0]["webSocketDebuggerUrl"], timeout=10)
+        return pages
+
+    def _eval(self, js, target=None):
+        if self.transport is not None:
+            return self.transport(js)
+        # Real transport: websocket to the page target (websocket-client if present).
+        try:
+            import websocket
+        except ImportError:
+            raise PlanError("cdp_websocket_lib_missing")
+        page = target if target is not None else self._pages()[0]
+        try:
+            ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=10)
+        except Exception:
+            raise PlanError("cdp_unreachable")
         try:
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
                                 "params": {"expression": js, "returnByValue": True}}))
@@ -635,32 +649,156 @@ class CdpRoute:
                     if "value" in result:
                         return result["value"]
                     raise PlanError("cdp_eval_failed")
+        except PlanError:
+            raise
+        except Exception:
+            raise PlanError("cdp_unreachable")
         finally:
             ws.close()
 
-    def page_text(self):
-        return self._eval("document.body ? document.body.innerText.slice(0,8000) : ''")
+    def page_text(self, expect_url=None):
+        # Council 671: page_text read pages[0] unverified -- wrong-tab
+        # text could leak into a plan and drive later actions. It now
+        # resolves the same unique verified target as click/type.
+        target = self.expect_url(expect_url) if expect_url else None
+        return self._eval("document.body ? document.body.innerText.slice(0,8000) : ''",
+                          target)
+
+    @staticmethod
+    def _parse_needle(needle):
+        """Parse an expect_url needle into an origin pin, or None.
+
+        Cycle 671 + council: expect_url was a substring test, so
+        expecting "example.test" passed on example.test.evil.test, on
+        evil.test/?next=example.test and on evil.test/example.test --
+        click/type landed on the wrong site with ok=True (proven).
+        The needle now pins an ORIGIN: [scheme://][*.]host[:port][/path]
+        -- https and the default port unless named, EXACT host unless
+        "*.host" explicitly opts into subdomains (a tenant subdomain
+        is a different site), path case-sensitive. Bare labels are
+        rejected ("localhost" excepted); IDN needles must be punycode
+        (location.href serializes punycode, Unicode fails closed)."""
+        n = str(needle).strip()
+        if not n or " " in n or "@" in n or "?" in n or "#" in n:
+            return None
+        scheme = "https"
+        if "://" in n:
+            scheme, n = n.split("://", 1)
+            scheme = scheme.lower()
+            if not scheme.isalpha():
+                return None
+        hostport, _, path = n.partition("/")
+        wildcard = hostport.startswith("*.")
+        if wildcard:
+            hostport = hostport[2:]
+        host, colon, port_s = hostport.partition(":")
+        host = host.lower().rstrip(".")
+        if not host or ("." not in host and host != "localhost"):
+            return None
+        if not all(c.isalnum() or c in "-." for c in host):
+            return None
+        port = None
+        if colon:
+            if not port_s.isdigit() or not (1 <= int(port_s) <= 65535):
+                return None
+            port = int(port_s)
+        path = ("/" + path).rstrip("/") if path else ""
+        return {"scheme": scheme, "host": host, "port": port,
+                "path": path, "wildcard": wildcard}
+
+    @classmethod
+    def _url_matches(cls, url, needle):
+        pin = cls._parse_needle(needle)
+        if pin is None:
+            return False
+        from urllib.parse import urlparse
+        try:
+            u = urlparse(str(url))
+            host = (u.hostname or "").lower().rstrip(".")
+            uport = u.port
+        except Exception:
+            return False
+        if u.username or u.password:
+            return False
+        if u.scheme.lower() != pin["scheme"]:
+            return False
+        if pin["wildcard"]:
+            if host != pin["host"] and not host.endswith("." + pin["host"]):
+                return False
+        elif host != pin["host"]:
+            return False
+        default_port = {"https": 443, "http": 80}.get(pin["scheme"])
+        want_port = pin["port"] if pin["port"] is not None else default_port
+        if (uport if uport is not None else default_port) != want_port:
+            return False
+        if pin["path"]:
+            if u.path != pin["path"] and not u.path.startswith(pin["path"] + "/"):
+                return False
+        return True
 
     def expect_url(self, needle):
-        url = self._eval("location.href")
-        if needle not in str(url):
+        """Resolve the UNIQUE page whose URL matches the origin pin;
+        return its target so the action binds to the verified tab
+        (cycle 671). Zero = mismatch, several = ambiguous, both fail
+        closed before any click/type. Real targets match on the
+        /json/list url -- evaling every tab let one hung tab abort
+        the action (council 671)."""
+        if self._parse_needle(needle) is None:
+            raise PlanError("cdp_bad_expect_url")
+        matches = []
+        for page in self._pages():
+            url = page.get("url") if isinstance(page, dict) else \
+                self._eval("location.href", page)
+            if self._url_matches(url, needle):
+                matches.append(page)
+        if not matches:
             raise PlanError("cdp_url_mismatch")
-        return url
+        if len(matches) > 1:
+            raise PlanError("cdp_url_ambiguous")
+        return matches[0]
 
-    def click_selector(self, selector):
-        js = ("(()=>{const e=document.querySelector(%s);if(!e)return 'not_found';"
-              "e.scrollIntoView();e.click();return 'clicked'})()") % json.dumps(selector)
-        r = self._eval(js)
+    @classmethod
+    def _guard_js(cls, needle):
+        # Council 671: verify-then-act as separate evals left a
+        # navigation TOCTOU. The origin check runs INSIDE the action
+        # JS -- synchronous JS cannot interleave with navigation, so
+        # check-and-act are one instant. location cannot be spoofed
+        # by page JS.
+        pin = cls._parse_needle(needle)
+        default_port = {"https": 443, "http": 80}.get(pin["scheme"])
+        want_port = pin["port"] if pin["port"] is not None else default_port
+        return ("const _p=%s,_h=location.hostname.toLowerCase().replace(/[.]$/,'');"
+                "if(location.protocol!==_p.scheme+':'||location.username||"
+                "(_p.wildcard?(_h!==_p.host&&!_h.endsWith('.'+_p.host)):_h!==_p.host)||"
+                "(location.port?+location.port:_p.defport)!==_p.port||"
+                "(_p.path&&location.pathname!==_p.path&&"
+                "!location.pathname.startsWith(_p.path+'/')))"
+                "return 'url_mismatch';"
+                % json.dumps({**pin, "port": want_port, "defport": default_port}))
+
+    def click_selector(self, selector, expect_url=None):
+        target = self.expect_url(expect_url) if expect_url else None
+        guard = self._guard_js(expect_url) if expect_url else ""
+        js = ("(()=>{%sconst e=document.querySelector(%s);if(!e)return 'not_found';"
+              "e.scrollIntoView();e.click();return 'clicked'})()"
+              ) % (guard, json.dumps(selector))
+        r = self._eval(js, target)
+        if r == "url_mismatch":
+            raise PlanError("cdp_url_mismatch")
         if r != "clicked":
             raise PlanError("cdp_selector_not_found")
         return r
 
-    def type_selector(self, selector, text):
-        js = ("(()=>{const e=document.querySelector(%s);if(!e)return 'not_found';"
+    def type_selector(self, selector, text, expect_url=None):
+        target = self.expect_url(expect_url) if expect_url else None
+        guard = self._guard_js(expect_url) if expect_url else ""
+        js = ("(()=>{%sconst e=document.querySelector(%s);if(!e)return 'not_found';"
               "e.focus();document.execCommand('selectAll',false,null);"
               "document.execCommand('insertText',false,%s);return 'typed'})()"
-              ) % (json.dumps(selector), json.dumps(text))
-        r = self._eval(js)
+              ) % (guard, json.dumps(selector), json.dumps(text))
+        r = self._eval(js, target)
+        if r == "url_mismatch":
+            raise PlanError("cdp_url_mismatch")
         if r != "typed":
             raise PlanError("cdp_selector_not_found")
         return r
@@ -863,6 +1001,13 @@ class Executor:
                 raise PlanError(f"step_{i}_bad_selector")
             if not isinstance(s.get("expect_url"), str) or not s["expect_url"]:
                 raise PlanError(f"step_{i}_cdp_needs_expect_url")
+        if verb in ("cdp_click", "cdp_type", "cdp_page_text"):
+            # Cycle 671 council: an invalid needle (bare label, query)
+            # only failed at runtime, after earlier steps may already
+            # have caused side effects. Validate the origin pin here.
+            if not isinstance(s.get("expect_url"), str) \
+                    or CdpRoute._parse_needle(s["expect_url"]) is None:
+                raise PlanError(f"step_{i}_cdp_bad_expect_url")
         if verb in ("read_file", "list_dir"):
             if not isinstance(s.get("name"), str) or not s["name"]:
                 raise PlanError(f"step_{i}_missing_name")
@@ -1140,13 +1285,16 @@ class Executor:
         elif verb == "cdp_health":
             return self.cdp.health()
         elif verb == "cdp_page_text":
-            return {"lines": [self.cdp.page_text()]}
+            return {"lines": [self.cdp.page_text(s["expect_url"])]}
         elif verb == "cdp_click":
-            self.cdp.expect_url(s["expect_url"])
-            return {"result": self.cdp.click_selector(s["selector"])}
+            # Cycle 671: verify+act bind to one resolved target inside
+            # click_selector; separate expect_url/click evals could hit
+            # different tabs.
+            return {"result": self.cdp.click_selector(s["selector"],
+                                                      s["expect_url"])}
         elif verb == "cdp_type":
-            self.cdp.expect_url(s["expect_url"])
-            return {"result": self.cdp.type_selector(s["selector"], s["text"])}
+            return {"result": self.cdp.type_selector(s["selector"], s["text"],
+                                                     s["expect_url"])}
         elif verb == "ocr_text":
             return {"lines": b.ocr(s.get("scope", scope))}
         elif verb == "if_text":

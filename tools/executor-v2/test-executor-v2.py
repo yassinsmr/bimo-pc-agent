@@ -244,10 +244,11 @@ class TestV21CouncilFixes(unittest.TestCase):
             return "https://example.test/" if "location.href" in js else ("clicked" if "click" in js else "page body text")
         ex = exv2.Executor(exv2.FakeBackend(), tempfile.mkdtemp(),
                            cdp=exv2.CdpRoute(transport=transport))
-        out = ex.run_plan({"steps": [{"verb": "cdp_page_text"}]})
+        out = ex.run_plan({"steps": [{"verb": "cdp_page_text",
+                                      "expect_url": "example.test"}]})
         self.assertTrue(out["ok"])
         out = ex.run_plan({"plan_id": "cdp1", "steps": [
-            {"verb": "cdp_click", "selector": "#go", "expect_url": "example"}]})
+            {"verb": "cdp_click", "selector": "#go", "expect_url": "example.test"}]})
         self.assertTrue(out["ok"])
 
     def test_audit_no_raw_assert_text(self):
@@ -1532,6 +1533,100 @@ class TestNamedScopeMustBeForeground(unittest.TestCase):
              "expect_text": "Alice", "scope": "Alice"}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.typed, [])
         self.assertEqual(b.keys, []); self.assertEqual(b.sent, [])
+
+
+class TestCdpUrlIdentity(unittest.TestCase):
+    # Cycle 671: expect_url was a substring test -- expecting
+    # "example.test" clicked on example.test.evil.test, on
+    # evil.test/?next=example.test and on evil.test/example.test
+    # (proven). Host identity + unique bound target now.
+    def _run(self, url, needle="example.test"):
+        calls = []
+        def transport(js):
+            calls.append(js)
+            return url if "location.href" in js else "clicked"
+        ex = exv2.Executor(exv2.FakeBackend(), tempfile.mkdtemp(),
+                           cdp=exv2.CdpRoute(transport=transport))
+        out = ex.run_plan({"plan_id": "cu671", "steps": [
+            {"verb": "cdp_click", "selector": "#go", "expect_url": needle}]})
+        return out, calls
+
+    def test_lookalike_hosts_refused_no_click(self):
+        for url in ("https://example.test.evil.test/",
+                    "https://evil.test/?next=example.test",
+                    "https://evil.test/example.test",
+                    "https://notexample.test/"):
+            out, calls = self._run(url)
+            self.assertFalse(out["ok"], url)
+            self.assertFalse(any("click" in c for c in calls), url)
+
+    def test_exact_host_and_subdomain_work(self):
+        for url, needle in (("https://example.test/x", "example.test"),
+                            ("https://web.example.test/", "*.example.test"),
+                            ("https://web.example.test/", "web.example.test")):
+            out, calls = self._run(url, needle)
+            self.assertTrue(out["ok"], (url, out))
+
+    def test_bare_label_and_path_needle(self):
+        out, _ = self._run("https://example.test/", "example")
+        self.assertFalse(out["ok"])
+        out, _ = self._run("https://example.test/chat/1", "example.test/chat")
+        self.assertTrue(out["ok"], out)
+        out, calls = self._run("https://example.test/chatroom", "example.test/chat")
+        self.assertFalse(out["ok"])
+        self.assertFalse(any("click" in c for c in calls))
+
+    def test_ambiguous_tabs_refused(self):
+        cdp = exv2.CdpRoute(transport=lambda js: "https://example.test/")
+        cdp._pages = lambda: [{"id": 1, "url": "https://example.test/a"},
+                              {"id": 2, "url": "https://example.test/b"}]
+        with self.assertRaises(exv2.PlanError) as cm:
+            cdp.click_selector("#go", "example.test")
+        self.assertIn("cdp_url_ambiguous", str(cm.exception))
+
+    def test_navigation_between_resolve_and_act_refused(self):
+        # Council 671: check-and-act are one JS eval; the in-page
+        # guard returns url_mismatch if the tab navigated.
+        calls = []
+        def transport(js):
+            calls.append(js)
+            return "https://example.test/" if "location.href" in js else "url_mismatch"
+        cdp = exv2.CdpRoute(transport=transport)
+        with self.assertRaises(exv2.PlanError) as cm:
+            cdp.click_selector("#go", "example.test")
+        self.assertIn("cdp_url_mismatch", str(cm.exception))
+        action = [c for c in calls if "querySelector" in c][0]
+        self.assertIn("location.hostname", action)  # guard inside action JS
+        self.assertLess(action.index("url_mismatch"), action.index("querySelector"))
+
+    def test_origin_pin_scheme_port_exact_host(self):
+        # Council 671 counterexamples, all previously True.
+        m = exv2.CdpRoute._url_matches
+        self.assertFalse(m("https://attacker.github.io/x", "github.io"))
+        self.assertFalse(m("http://web.example.test:8080/", "web.example.test"))
+        self.assertFalse(m("https://example.test:8443/", "example.test:443"))
+        self.assertFalse(m("file://example.test/x", "example.test"))
+        self.assertFalse(m("https://127.0.0.1/admin", "0.1"))
+        self.assertFalse(m("https://web.example.test/", "example.test"))
+        self.assertFalse(m("https://example.test@evil.test/", "example.test"))
+        self.assertTrue(m("https://example.test:443/", "example.test"))
+        self.assertTrue(m("http://localhost:3000/", "http://localhost:3000"))
+        self.assertTrue(m("https://example.test/Chat", "example.test/Chat"))
+        self.assertFalse(m("https://example.test/chat", "example.test/Chat"))
+        self.assertTrue(m("https://example.test/chat", "example.test/chat/"))
+
+    def test_bad_needle_rejected_at_validation(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "cu672", "steps": [
+            {"verb": "click_xy", "x": 1, "y": 1},
+            {"verb": "cdp_click", "selector": "#go", "expect_url": "example"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(b.clicks, [])  # no earlier side effect
+
+    def test_page_text_bound_to_verified_tab(self):
+        ex, b = make()
+        out = ex.run_plan({"steps": [{"verb": "cdp_page_text"}]})
+        self.assertFalse(out["ok"])  # expect_url now required
 
 
 if __name__ == "__main__":
