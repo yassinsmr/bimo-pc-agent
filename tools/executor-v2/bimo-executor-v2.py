@@ -97,27 +97,43 @@ STEP_KEYS = {"verb", "scope", "confirmed", "on_fail", "retry", "app",
              "x", "y", "cache_key", "text", "expect_text", "selector",
              "expect_url", "vk", "ms", "timeout_s", "poll_s", "name",
              "then", "else", "first", "verify_payload", "expect_title"}
-BLOCKED_VK = {0x5B, 0x5C}       # Win keys
-# Cycle 676: Space/Backspace ran unconfirmed (proven ok) while their
-# twins were gated -- Space activates the focused button (send/delete
-# by composition, like Enter), Backspace deletes text/selection (like
-# Delete). Same gate as the twin each one composes.
-CONFIRMED_VK = {0x2E, 0x0D, 0x20, 0x08,  # Delete, Enter, Space, Backspace
-                0x14, 0x2D, 0x90, 0x91}  # Caps/Insert/Num/Scroll toggles:
-                # persistent keyboard-state mutation (council 676)
-EXPECT_VK = {0x0D, 0x20}        # activation keys: destination identity too
-# Council 676: keys the shell handles globally (browser/media/launch/
-# sleep/printscreen) bypass scope+expect identity entirely, menu-mode
-# keys (Alt/F10/Apps) let a following letter fire a mnemonic command,
-# mouse/exotic/IME vks have no legit executor use and unproven
-# keybd_event behaviour. Blocked, not confirmed -- no destination can
-# be bound for them.
-BLOCKED_VK |= ({0x5D, 0x5F, 0x2C, 0x12, 0xA4, 0xA5, 0x79, 0x13, 0x0C,
-                0x29, 0x2A, 0x2B, 0x2F}
-               | set(range(0x01, 0x07))      # mouse buttons / Cancel
-               | set(range(0x15, 0x1B))      # IME/kana exotic
-               | set(range(0x1C, 0x20))      # Convert/Accept/ModeChange
-               | set(range(0xA6, 0xB8)))     # browser/volume/media/launch
+# Cycle 683 + council 3/3: character keys were blind text entry
+# (proven: 'A'/digit/numpad/OEM period ok into a Sign-in/Password
+# foreground, stale expect_text silently ignored) -- the type_paste
+# hole of cycle 682, still open via key. The VK space was
+# default-allow with enumerated blocks (676), which guarantees the
+# next unlisted codepoint is the next cycle's defect (0xDF OEM_8,
+# 0xE7 PACKET unicode composition, modifiers with zero legit use).
+# Now default-deny: only the explicit allowlist below may be sent,
+# and every allowed key except the persistent-state toggles carries
+# destination identity (expect_text, runtime re-verified) -- blind
+# Tab launders focus so the next gated paste lands on an unknown
+# field, blind Escape/F2/F5/arrows act in whatever window is
+# foreground, and confirmed-but-unbound Backspace/Delete spend
+# consent in the wrong window. Residual, recorded honestly:
+# expect_text binds the window, not the focused field or hotkey
+# context (single-letter web shortcuts, dead-key composition state
+# remain) -- same accepted limitation as paste/send (682).
+TEXT_VK = (set(range(0x30, 0x3A))            # digits
+           | set(range(0x41, 0x5B))          # letters
+           | set(range(0x60, 0x70))          # numpad incl. operators
+           | set(range(0xBA, 0xC3))          # OEM ;=,-./` + ABNT_C1/C2
+           | set(range(0xDB, 0xE0))          # OEM [\]' + OEM_8 (0xDF)
+           | {0xE2})                         # OEM_102 (<> on ISO)
+TOGGLE_VK = {0x14, 0x90, 0x91}  # Caps/Num/Scroll: persistent state,
+                # not window-bound; confirmed, no expect (council 683)
+ALLOWED_VK = (TEXT_VK | TOGGLE_VK
+              | {0x08, 0x09, 0x0D, 0x1B, 0x20,      # Bksp Tab Enter Esc Space
+                 0x21, 0x22, 0x23, 0x24,            # PgUp PgDn End Home
+                 0x25, 0x26, 0x27, 0x28,            # arrows
+                 0x2D, 0x2E}                        # Insert Delete
+              | (set(range(0x70, 0x7C)) - {0x79}))  # F1-F12 minus F10
+                # (menu mode: a following letter fires a mnemonic)
+# Cycle 676: Space/Backspace ran unconfirmed while their twins were
+# gated. Council 683 adds Escape (blind modal cancel) and F5
+# (refresh discards unsaved form state -- irreversible).
+CONFIRMED_VK = {0x2E, 0x0D, 0x20, 0x08, 0x1B, 0x74, 0x2D} | TOGGLE_VK
+EXPECT_VK = ALLOWED_VK - TOGGLE_VK
 
 APP_RECIPES = {
     "calculator": {"launch": "calc.exe", "title_hint": "Calculator", "closable": True},
@@ -160,6 +176,7 @@ class FakeBackend:
         self.clicks, self.typed, self.keys, self.launched, self.closed = [], [], [], [], []
         self.moves = []
         self.mouse_down = False
+        self.modifier_down_flag = False
         self.deleted, self.sent = [], []
         self.ocr_lines = None
         self.uia_error = False
@@ -198,6 +215,7 @@ class FakeBackend:
     def click(self, x, y): self.clicks.append((x, y))
     def move(self, x, y): self.moves.append((x, y))
     def mouse_button_down(self): return self.mouse_down
+    def modifier_down(self): return self.modifier_down_flag
     def type_paste(self, text, restore=True):
         if getattr(self, "clipboard_non_text", False):
             raise PlanError("clipboard_non_text_refused")
@@ -508,6 +526,17 @@ class WindowsBackend:
         import ctypes
         return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000
                    for vk in (0x01, 0x02, 0x04, 0x05, 0x06))
+
+    def modifier_down(self):
+        # Council 683: a synthetic key under a physically held
+        # Ctrl/Alt/Win is a shortcut, not the gated key (Ctrl+W
+        # closes the tab inside a correctly identified window).
+        # A held modifier ages past the activity guard exactly
+        # like the held drag of cycle 680.
+        import ctypes
+        return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000
+                   for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C,
+                              0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5))
 
     def _clipboard_set(self, text):
         """Native Win32 clipboard CF_UNICODETEXT; returns previous text or None."""
@@ -1328,7 +1357,10 @@ class Executor:
             if not isinstance(s.get("vk"), int) or isinstance(s.get("vk"), bool) \
                     or not (1 <= s["vk"] <= 254):
                 raise PlanError(f"step_{i}_bad_vk")
-            if s["vk"] in BLOCKED_VK:
+            if s["vk"] not in ALLOWED_VK:
+                # Council 683: default-deny -- modifiers, Win/Alt,
+                # shell-global, IME/PACKET exotics and every
+                # unclassified codepoint are refused, not gated.
                 raise PlanError(f"step_{i}_vk_blocked")
             if s["vk"] in CONFIRMED_VK and s.get("confirmed") is not True:
                 raise PlanError(f"step_{i}_vk_needs_confirmed_true")
@@ -1720,6 +1752,12 @@ class Executor:
                 self._expect(s["expect_text"], s.get("scope", scope), limit)
             self._require_foreground_scope(s.get("scope", scope))
             self._require_mouse_up(verb)
+            # Council 683: held physical modifier turns the gated
+            # key into a shortcut (Ctrl+W, Shift+Delete); refusal
+            # is not waivable and never on_fail-skipped.
+            mod = getattr(b, "modifier_down", None)
+            if mod is not None and mod():
+                raise PlanError("key_modifier_held")
             b.key(s["vk"])
         elif verb == "wait_for_text":
             deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
@@ -1998,6 +2036,7 @@ class Executor:
                 # not be on_fail-skipped into ok=True with later steps
                 # proceeding on an action that never happened.
                 if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
+                        and str(last) != "key_modifier_held" \
                         and not str(last).endswith("_mouse_button_down") \
                         and not (s["verb"] == "move"
                                  and str(last) == "yassin_active_on_pc") \

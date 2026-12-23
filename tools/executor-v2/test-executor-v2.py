@@ -2000,7 +2000,8 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
              "expect_text": "NotPresent"}]})
         self.assertFalse(out["ok"])  # runtime identity, no key emitted
         out = ex.run_plan({"plan_id": "sb676g", "steps": [
-            {"verb": "key", "vk": 0x08, "confirmed": True}]})
+            {"verb": "key", "vk": 0x08, "confirmed": True,
+             "expect_text": "Calculator"}]})  # identity too (683)
         self.assertTrue(out["ok"], out)
         self.assertEqual(b.keys, [0x20, 0x08])
 
@@ -2093,7 +2094,7 @@ class TestClickXyIdentity677(unittest.TestCase):
         out = ex.run_plan({"plan_id": "cx677g", "steps": [
             {"verb": "click_xy", "x": 900, "y": 900, "on_fail": "skip",
              "expect_text": "Calculator"},
-            {"verb": "key", "vk": 0x26}]})
+            {"verb": "key", "vk": 0x26, "expect_text": "Calculator"}]})  # 683
         self.assertFalse(out["ok"])
         self.assertEqual(b.clicks, [])
         self.assertEqual(b.keys, [])
@@ -2309,7 +2310,7 @@ class TestMouseDown680(unittest.TestCase):
             {"verb": "click_text", "text": "Save"},
             {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"},
             {"verb": "type_paste", "text": "salam", "expect_text": "Save"},
-            {"verb": "key", "vk": 0x41},
+            {"verb": "key", "vk": 0x41, "expect_text": "Save"},  # 683
             {"verb": "send", "text": "salam", "confirmed": True,
              "expect_text": "Save"},
             {"verb": "submit", "text": "salam", "confirmed": True,
@@ -2501,6 +2502,66 @@ class TestPasteIdentity682(unittest.TestCase):
              "expect_text": "Calculator"},
             {"verb": "type_paste", "text": "salam"}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+
+
+class TestKeyIdentity683(unittest.TestCase):
+    # Cycle 683: character keys typed blind into a Sign-in/Password
+    # foreground (proven ok, stale expect ignored) -- type_paste's
+    # hole via key. Council 3/3: default-deny VK allowlist, expect
+    # identity for every allowed key (toggles excepted), Escape/F5
+    # confirmed, held-modifier refusal.
+    def test_blind_and_stale_text_keys_refused_zero_keys(self):
+        ex, b = make({"foreground": ["Sign in", "Password", "Email"]})
+        for i, vk in enumerate((0x41, 0x39, 0x69, 0xBE, 0x09, 0x27,
+                                0x71, 0x08, 0x2E)):
+            step = {"verb": "key", "vk": vk}
+            if vk in (0x08, 0x2E):
+                step["confirmed"] = True
+            out = ex.run_plan({"plan_id": f"k683a-{i}", "steps": [step]})
+            self.assertFalse(out["ok"], hex(vk))
+            self.assertIn("needs_expect_text", out["error"])
+        out = ex.run_plan({"plan_id": "k683stale", "steps": [
+            {"verb": "key", "vk": 0x41, "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])  # stale identity, runtime refusal
+        self.assertEqual(b.keys, [])
+
+    def test_default_deny_unlisted_vks(self):
+        ex, b = make()
+        for i, vk in enumerate((0x10, 0x11, 0xA0, 0xA2, 0x07, 0x0A,
+                                0x3A, 0x88, 0xC3, 0xDA, 0xE1, 0xE5,
+                                0xE7, 0xF6, 0x7C, 0x79)):
+            out = ex.run_plan({"plan_id": f"k683b-{i}", "steps": [
+                {"verb": "key", "vk": vk, "confirmed": True,
+                 "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"], hex(vk))
+            self.assertIn("vk_blocked", out["error"])
+        self.assertEqual(b.keys, [])
+
+    def test_escape_f5_confirmed_and_positive_control(self):
+        ex, b = make()
+        for i, vk in enumerate((0x1B, 0x74)):
+            out = ex.run_plan({"plan_id": f"k683c-{i}", "steps": [
+                {"verb": "key", "vk": vk,
+                 "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"], hex(vk))
+            self.assertIn("needs_confirmed_true", out["error"])
+        out = ex.run_plan({"plan_id": "k683ok", "steps": [
+            {"verb": "key", "vk": 0x39, "expect_text": "Calculator"},
+            {"verb": "key", "vk": 0x09, "expect_text": "Calculator"},
+            {"verb": "key", "vk": 0x14, "confirmed": True}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.keys, [0x39, 0x09, 0x14])
+
+    def test_held_modifier_refused_not_skippable(self):
+        ex, b = make()
+        b.modifier_down_flag = True  # Ctrl held: 'W' would close tab
+        out = ex.run_plan({"plan_id": "k683mod", "steps": [
+            {"verb": "key", "vk": 0x57, "expect_text": "Calculator",
+             "on_fail": "skip"},
+            {"verb": "key", "vk": 0x39, "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("key_modifier_held", out["error"])
+        self.assertEqual(b.keys, [])
 
 
 if __name__ == "__main__":

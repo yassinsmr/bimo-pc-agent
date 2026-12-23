@@ -133,8 +133,11 @@ after seeing results invalidates the run.
    saving. (Cycle 637: v2 key verb is a single VK press/release — no
    Ctrl+A chord exists, so select-all/replace was impossible by
    construction; Backspace edit measures the same edit mechanics.
-   Cycle 676: Backspace vk=0x08 needs confirmed=true, no expect_text —
-   plan construction only, task/assert/timing unchanged.)
+   Cycle 676: Backspace vk=0x08 needs confirmed=true — plan
+   construction only, task/assert/timing unchanged. Cycle 683:
+   every key vk (digits/operators in tasks 2-3, Backspace here)
+   needs expect_text visible>=3 verified before the press, e.g.
+   «Calculator»/«Notepad» title text — construction only.)
 6. Explorer read: open File Explorer, report 3 visible names.
    Assert: names match the window. Reset: close Explorer.
    (Cycle 637: v2 APP_RECIPES settings launch=None and validation
