@@ -1211,6 +1211,23 @@ class Executor:
             raise PlanError(f"step_{i}_dangerous_selector_needs_confirmed_true")
         if verb == "click_cached" and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
             raise PlanError(f"step_{i}_click_cached_needs_expect_text")
+        if verb == "click_xy":
+            # Cycle 677: click_xy was the only click path with zero
+            # destination identity -- blind coordinates clicked ok in
+            # a "Delete account?" dialog, and an expect_text naming a
+            # different (stale-snapshot) window was silently ignored
+            # (proven both). Council 677: expect_text presence alone
+            # is not identity (window holds "Save" and "Delete", point
+            # hits Delete) -- runtime binds the point to the unique
+            # element centered there, label must match expect_text.
+            if not (isinstance(s.get("expect_text"), str)
+                    and len(s["expect_text"].strip()) >= 3):
+                # Trivial expect ("a"/"OK") matches almost anywhere.
+                raise PlanError(f"step_{i}_click_xy_needs_expect_text")
+            if "cache_key" in s:
+                # Council 677: no cache laundering -- a coordinate
+                # click must not mint a trusted cached selector.
+                raise PlanError(f"step_{i}_click_xy_cache_key_forbidden")
         if verb == "key":
             if not isinstance(s.get("vk"), int) or isinstance(s.get("vk"), bool) \
                     or not (1 <= s["vk"] <= 254):
@@ -1433,14 +1450,29 @@ class Executor:
             if capped:
                 raise PlanError("plan_deadline_exceeded")
         elif verb == "click_xy":
-            self._require_foreground_scope(s.get("scope", scope))
+            # Cycle 677 + council: bind the POINT, not just the
+            # window. The unique element centered at (x,y) (snapshot
+            # centers are exact; 6px tolerance for rounding) must
+            # carry expect_text in its label and pass the dangerous
+            # gate -- coordinates from a stale snapshot refuse.
+            eff_scope = s.get("scope", scope)
+            self._require_foreground_scope(eff_scope)
+            near = [e for e in b.elements(eff_scope, limit)
+                    if abs(e["x"] - s["x"]) <= 6 and abs(e["y"] - s["y"]) <= 6]
+            if not near:
+                raise PlanError("click_xy_no_element_at_point")
+            if len(near) > 1:
+                raise PlanError("click_xy_ambiguous_element")
+            label = near[0]["text"]
+            if s["expect_text"] not in label:
+                raise PlanError("click_xy_label_mismatch")
+            if s.get("confirmed") is not True and \
+                    CdpRoute._dangerous_label(label):
+                raise PlanError(
+                    "click_xy_dangerous_label_needs_confirmed_true")
+            self._require_foreground_scope(eff_scope)
             b.click(s["x"], s["y"])
-            if s.get("cache_key"):
-                # Cycle 661: honour the step scope like cache_selector --
-                # it stored the plan scope, so a same-scope click_cached
-                # then failed cache_scope_mismatch on its own entry.
-                self.cache_put(s["cache_key"], s["x"], s["y"],
-                               s.get("scope", scope))
+            return {"clicked": label[:80]}
         elif verb == "move":
             self._require_foreground_scope(s.get("scope", scope))
             b.move(s["x"], s["y"])
@@ -1765,6 +1797,18 @@ class Executor:
                 # proceeding on an action that never happened.
                 if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
                         and str(last) not in ("cancelled", "plan_deadline_exceeded",
+                                              # Council 677: click_xy
+                                              # identity refusals abort
+                                              # -- later steps must not
+                                              # proceed on a refused
+                                              # click. (expect_text_
+                                              # mismatch stays skippable:
+                                              # assert_text skip is a
+                                              # designed pattern.)
+                                              "click_xy_no_element_at_point",
+                                              "click_xy_ambiguous_element",
+                                              "click_xy_label_mismatch",
+                                              "click_xy_dangerous_label_needs_confirmed_true",
                                               "cdp_selector_ambiguous",
                                               "cdp_dangerous_label_needs_confirmed_true",
                                               "cdp_overwrite_needs_confirmed_true",

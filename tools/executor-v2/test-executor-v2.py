@@ -17,16 +17,16 @@ class TestV2(unittest.TestCase):
     def test_batched_plan_one_round(self):
         ex, b = make()
         out = ex.run_plan({"plan_id": "t1", "steps": [
-            {"verb": "click_xy", "x": 10, "y": 20},
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
             {"verb": "type_paste", "text": "salam"},
             {"verb": "assert_text", "text": "Calculator"}]})
         self.assertTrue(out["ok"]); self.assertEqual(len(out["steps"]), 3)
-        self.assertEqual(b.clicks, [(10, 20)]); self.assertEqual(b.typed, ["salam"])
+        self.assertEqual(b.clicks, [(100, 200)]); self.assertEqual(b.typed, ["salam"])
 
     def test_no_free_shell(self):
         ex, b = make()
         for bad in ({"verb": "shell", "cmd": "calc"},
-                    {"verb": "click_xy", "x": 1, "y": 2, "shell": "x"},
+                    {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200, "shell": "x"},
                     {"verb": "run", "path": "C:/evil.exe"}):
             out = ex.run_plan({"steps": [bad]})
             self.assertFalse(out["ok"], bad)
@@ -34,7 +34,7 @@ class TestV2(unittest.TestCase):
 
     def test_validation_before_any_execution(self):
         ex, b = make()
-        out = ex.run_plan({"plan_id": "v1", "steps": [{"verb": "click_xy", "x": 1, "y": 2},
+        out = ex.run_plan({"plan_id": "v1", "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
                                      {"verb": "nope"}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
 
@@ -51,7 +51,7 @@ class TestV2(unittest.TestCase):
     def test_stop_on_mismatch(self):
         ex, b = make()
         out = ex.run_plan({"plan_id": "sm1", "steps": [{"verb": "assert_text", "text": "NOT THERE"},
-                                     {"verb": "click_xy", "x": 5, "y": 5}]})
+                                     {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(out["stopped_at"], 0)
         self.assertEqual(b.clicks, [])  # later step never ran
 
@@ -59,8 +59,8 @@ class TestV2(unittest.TestCase):
         ex, b = make()
         out = ex.run_plan({"plan_id": "sm2", "steps": [
             {"verb": "assert_text", "text": "NOT THERE", "on_fail": "skip"},
-            {"verb": "click_xy", "x": 5, "y": 5}]})
-        self.assertTrue(out["ok"]); self.assertEqual(b.clicks, [(5, 5)])
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
+        self.assertTrue(out["ok"]); self.assertEqual(b.clicks, [(100, 200)])
 
     def test_wait_for_text_ok_and_timeout(self):
         ex, b = make()
@@ -106,7 +106,7 @@ class TestV2(unittest.TestCase):
 
     def test_duplicate_plan_id_refused(self):
         ex, b = make()
-        plan = {"plan_id": "dup1", "steps": [{"verb": "click_xy", "x": 1, "y": 1}]}
+        plan = {"plan_id": "dup1", "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]}
         self.assertTrue(ex.run_plan(plan)["ok"])
         out = ex.run_plan(plan)
         self.assertFalse(out["ok"]); self.assertEqual(out["error"], "duplicate_plan_id")
@@ -114,7 +114,7 @@ class TestV2(unittest.TestCase):
 
     def test_dry_run_executes_nothing(self):
         ex, b = make()
-        out = ex.run_plan({"plan_id": "dry1", "dry_run": True, "steps": [{"verb": "click_xy", "x": 1, "y": 1}]})
+        out = ex.run_plan({"plan_id": "dry1", "dry_run": True, "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertTrue(out["ok"]); self.assertEqual(b.clicks, [])
 
     def test_audit_ledger_hashes_text(self):
@@ -167,11 +167,11 @@ class TestV21CouncilFixes(unittest.TestCase):
 
     def test_plan_id_mandatory_and_preclaimed(self):
         ex, b = make()
-        out = ex.run_plan({"steps": [{"verb": "click_xy", "x": 1, "y": 1}]})
+        out = ex.run_plan({"steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
         # claimed before execution: failing plan still blocks replay
         out = ex.run_plan({"plan_id": "claim1", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 1},
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
             {"verb": "assert_text", "text": "NOT THERE"}]})
         self.assertFalse(out["ok"])
         out = ex.run_plan({"plan_id": "claim1", "steps": [{"verb": "wait_ms", "ms": 0}]})
@@ -223,10 +223,10 @@ class TestV21CouncilFixes(unittest.TestCase):
 
     def test_activity_guard(self):
         ex, b = make(); b.last_input_age = 0.5
-        out = ex.run_plan({"plan_id": "ag1", "steps": [{"verb": "click_xy", "x": 1, "y": 1}]})
+        out = ex.run_plan({"plan_id": "ag1", "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
         out = ex.run_plan({"plan_id": "ag2", "override_activity": True,
-                           "steps": [{"verb": "click_xy", "x": 1, "y": 1}]})
+                           "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertTrue(out["ok"])
 
     def test_close_guard_and_dry_run_honest(self):
@@ -851,7 +851,7 @@ class TestPlanFailureOverhead(unittest.TestCase):
             raise exv2.PlanError("foreground_window_not_found")
         b.texts = boom
         out = ex.run_plan({"plan_id": "f3", "observe": "diff", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 2}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "foreground_window_not_found")
         self.assertEqual(out["steps"], [])
@@ -878,7 +878,7 @@ class TestWaitOvershootCancel(unittest.TestCase):
         t0 = time.time()
         out = ex.run_plan({"plan_id": "w1", "steps": [
             {"verb": "wait_ms", "ms": 3000},
-            {"verb": "click_xy", "x": 1, "y": 1}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(out["error"], "cancelled")
         self.assertEqual(out["stopped_at"], 0); self.assertEqual(b.clicks, [])
         self.assertLess(time.time() - t0, 1.0)
@@ -888,7 +888,7 @@ class TestWaitOvershootCancel(unittest.TestCase):
         threading.Timer(0.1, ex.cancel).start()
         out = ex.run_plan({"plan_id": "w2", "steps": [
             {"verb": "wait_ms", "ms": 3000, "on_fail": "skip"},
-            {"verb": "click_xy", "x": 1, "y": 1}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(out["error"], "cancelled")
         self.assertEqual(b.clicks, [])
 
@@ -944,7 +944,7 @@ class TestPlanDeadlineInsideWaits(unittest.TestCase):
         t0 = time.time()
         out = ex.run_plan({"plan_id": "dl1", "deadline_s": 1, "steps": [
             {"verb": "wait_ms", "ms": 5000},
-            {"verb": "click_xy", "x": 1, "y": 1}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(out["error"], "plan_deadline_exceeded")
         self.assertEqual(b.clicks, [])
         self.assertLess(time.time() - t0, 2.0)
@@ -962,7 +962,7 @@ class TestPlanDeadlineInsideWaits(unittest.TestCase):
         ex, b = make()
         out = ex.run_plan({"plan_id": "dl2", "deadline_s": 1, "steps": [
             {"verb": "wait_ms", "ms": 5000, "on_fail": "skip"},
-            {"verb": "click_xy", "x": 1, "y": 1}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
 
     def test_waits_inside_deadline_unchanged(self):
@@ -1024,14 +1024,16 @@ class TestStepScopeAndCacheKey(unittest.TestCase):
     def test_unhashable_cache_key_rejected_before_click(self):
         ex, b = make()
         out = ex.run_plan({"plan_id": "sk1", "steps": [
-            {"verb": "click_xy", "x": 5, "y": 6, "cache_key": ["bad"]}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200, "cache_key": ["bad"]}]})
         self.assertFalse(out["ok"]); self.assertIn("bad_cache_key", out["error"])
         self.assertEqual(b.clicks, [])
 
-    def test_click_xy_caches_under_step_scope(self):
+    def test_cache_selector_caches_under_step_scope(self):
+        # Cycle 677: click_xy cache_key forbidden (council, no cache
+        # laundering); scope storage is cache_selector's job.
         ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"plan_id": "sk2", "steps": [
-            {"verb": "click_xy", "x": 7, "y": 8, "cache_key": "btn",
+            {"verb": "cache_selector", "x": 7, "y": 8, "cache_key": "btn",
              "scope": "Settings"}]})
         self.assertEqual(ex.cache["btn"]["scope"], "Settings")
         out = ex.run_plan({"plan_id": "sk3", "steps": [
@@ -1349,7 +1351,7 @@ class TestHttpRouting(unittest.TestCase):
             srv.shutdown(); srv.server_close()
 
     _click = {"plan_id": "route1",
-              "steps": [{"verb": "click_xy", "x": 10, "y": 20}]}
+              "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]}
 
     def test_cancel_with_query_cancels_not_executes(self):
         status, data, clicks = self._post("/cancel?reason=stop", self._click)
@@ -1367,7 +1369,7 @@ class TestHttpRouting(unittest.TestCase):
         status, data, clicks = self._post("/", self._click)
         self.assertEqual(status, 200)
         self.assertTrue(data.get("ok"), data)
-        self.assertEqual(clicks, [(10, 20)])
+        self.assertEqual(clicks, [(100, 200)])
 
     def test_cancel_empty_body_works(self):
         status, data, clicks = self._post("/cancel")
@@ -1392,7 +1394,7 @@ class TestCancelDuringStartAndStateShape(unittest.TestCase):
         ex.validate = slow
         threading.Timer(0.1, ex.cancel).start()
         out = ex.run_plan({"plan_id": "c669a", "steps": [
-            {"verb": "click_xy", "x": 5, "y": 6}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(out["error"], "cancelled")
         self.assertEqual(b.clicks, [])
         self.assertEqual(ex.executed["c669a"]["status"], "failed")
@@ -1401,17 +1403,19 @@ class TestCancelDuringStartAndStateShape(unittest.TestCase):
         ex, b = make()
         ex.cancel()  # nothing running: must not poison the next plan
         out = ex.run_plan({"plan_id": "c669b", "steps": [
-            {"verb": "click_xy", "x": 5, "y": 6}]})
-        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(5, 6)])
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(100, 200)])
 
-    def test_wrong_shape_cache_file_clicks_once_and_succeeds(self):
+    def test_wrong_shape_cache_file_recovers(self):
+        # Cycle 677: click_xy no longer stores cache (council); the
+        # wrong-shape recovery is exercised via cache_selector.
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "selector-cache.json"), "w") as f:
             f.write("[]")
         b = exv2.FakeBackend(); ex = exv2.Executor(b, d)
         out = ex.run_plan({"plan_id": "c669c", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 2, "cache_key": "k"}]})
-        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [(1, 2)])
+            {"verb": "cache_selector", "x": 1, "y": 2, "cache_key": "k"}]})
+        self.assertTrue(out["ok"], out); self.assertIn("k", ex.cache)
 
     def test_corrupt_cache_entry_fails_before_click(self):
         ex, b = make({"foreground": ["Calculator"]})
@@ -1446,7 +1450,7 @@ class TestCancelDuringStartAndStateShape(unittest.TestCase):
         self.assertTrue(any(n.startswith("executed-plans.json.corrupt-")
                             for n in os.listdir(d)))
         out = ex.run_plan({"plan_id": "c669f", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 2}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(out["error"], "ledger_corrupt")
         self.assertEqual(b.clicks, [])
         out2 = ex.run_plan({"steps": [{"verb": "wait_ms", "ms": 1}]})
@@ -1516,8 +1520,8 @@ class TestNamedScopeMustBeForeground(unittest.TestCase):
         ex, b = make({"foreground": ["Calculator"],
                       "Settings": ["Settings"]})
         out = ex.run_plan({"plan_id": "fg6", "steps": [
-            {"verb": "click_xy", "x": 7, "y": 8, "scope": "Settings",
-             "cache_key": "btn"}]})
+            {"verb": "click_xy", "expect_text": "Settings", "x": 100, "y": 200,
+             "scope": "Settings"}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
         self.assertNotIn("btn", ex.cache)
 
@@ -1618,7 +1622,7 @@ class TestCdpUrlIdentity(unittest.TestCase):
     def test_bad_needle_rejected_at_validation(self):
         ex, b = make()
         out = ex.run_plan({"plan_id": "cu672", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 1},
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
             {"verb": "cdp_click", "selector": "#go", "expect_url": "example"}]})
         self.assertFalse(out["ok"])
         self.assertEqual(b.clicks, [])  # no earlier side effect
@@ -1640,18 +1644,18 @@ class TestCycle672StrictTypes(unittest.TestCase):
         for bad in ("false", "true", 1, 0):
             out = ex.run_plan({"plan_id": f"ov{bad!r}",
                                "override_activity": bad,
-                               "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+                               "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
             self.assertFalse(out["ok"], bad)
             self.assertIn("override_activity_not_bool", out["error"])
         self.assertEqual(b.clicks, [])
         # Real booleans keep working both ways.
         out = ex.run_plan({"plan_id": "ov-ok", "override_activity": True,
-                           "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+                           "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertTrue(out["ok"], out)
         ex, b = make()  # fresh: own-input explanation must not mask guard
         b.last_input_age = 0.1
         out = ex.run_plan({"plan_id": "ov-no", "override_activity": False,
-                           "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+                           "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"])
         self.assertIn("yassin_active_on_pc", out["error"])
 
@@ -1691,8 +1695,8 @@ class TestCycle672StrictTypes(unittest.TestCase):
             ({"verb": "send", "text": "hi", "confirmed": True,
               "expect_text": "Calculator", "verify_payload": 0},
              "verify_payload_not_bool"),
-            ({"verb": "click_xy", "x": True, "y": 5}, "bad_x"),
-            ({"verb": "click_xy", "x": 5, "y": False}, "bad_y"),
+            ({"verb": "click_xy", "expect_text": "Calculator", "x": True, "y": 5}, "bad_x"),
+            ({"verb": "click_xy", "expect_text": "Calculator", "x": 5, "y": False}, "bad_y"),
             ({"verb": "key", "vk": True}, "bad_vk"),
             ({"verb": "wait_ms", "ms": True}, "bad_ms"),
             ({"verb": "wait_for_text", "text": "Calculator",
@@ -1715,7 +1719,7 @@ class TestCycle672StrictTypes(unittest.TestCase):
         ex, b = make()
         b.last_input_age = 0.1
         out = ex.run_plan({"plan_id": "u1", "override_activty": True,
-                           "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+                           "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"])
         self.assertIn("unknown_plan_key", out["error"])
         out = ex.run_plan({"plan_id": "u2", "steps": [
@@ -1725,7 +1729,7 @@ class TestCycle672StrictTypes(unittest.TestCase):
         for bad in (None, [], {}):
             out = ex.run_plan({"plan_id": f"n{bad!r}",
                                "override_activity": bad,
-                               "steps": [{"verb": "click_xy", "x": 10, "y": 10}]})
+                               "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
             self.assertFalse(out["ok"], bad)
             self.assertIn("override_activity_not_bool", out["error"])
         self.assertEqual(b.clicks, [])
@@ -1742,8 +1746,8 @@ class TestCycle672StrictTypes(unittest.TestCase):
             exv2._loads_plan(b'{"deadline_s":Infinity,"steps":[]}')
         ex, b = make()
         for step, err in (
-                ({"verb": "click_xy", "x": 10.9, "y": 5}, "bad_x"),
-                ({"verb": "click_xy", "x": "10", "y": 5}, "bad_x"),
+                ({"verb": "click_xy", "expect_text": "Calculator", "x": 10.9, "y": 5}, "bad_x"),
+                ({"verb": "click_xy", "expect_text": "Calculator", "x": "10", "y": 5}, "bad_x"),
                 ({"verb": "wait_ms", "ms": 1.5}, "bad_ms")):
             out = ex.run_plan({"plan_id": f"ij{err}{step}", "steps": [step]})
             self.assertFalse(out["ok"], step)
@@ -1753,7 +1757,7 @@ class TestCycle672StrictTypes(unittest.TestCase):
     def test_bad_flag_in_later_step_no_earlier_side_effect(self):
         ex, b = make()
         out = ex.run_plan({"plan_id": "late1", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 1},
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
             {"verb": "click_text", "text": "7", "first": "false"}]})
         self.assertFalse(out["ok"])
         self.assertEqual(b.clicks, [])
@@ -1913,7 +1917,7 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         b.last_input_age = 0.2  # Yassin typed during/after launch
         out = ex.run_plan({"plan_id": "oi674b", "steps": [
-            {"verb": "click_xy", "x": 1, "y": 1}]})
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
 
 
@@ -2015,6 +2019,76 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
         self.assertIn("activation_key_needs_expect_text", out["error"])
         self.assertEqual(b.keys, [])
 
+
+
+class TestClickXyIdentity677(unittest.TestCase):
+    # Cycle 677: click_xy clicked blind coordinates ok in a
+    # "Delete account?" dialog; expect_text naming another window
+    # was ignored (proven). Council 677: bind the point to the
+    # unique element centered there; label match + dangerous gate;
+    # trivial expect and cache_key refused; identity refusal
+    # never on_fail-skipped.
+    def test_blind_and_trivial_and_cache_key_refused(self):
+        ex, b = make({"foreground": ["Delete account?", "Delete", "Cancel"]})
+        for i, step in enumerate((
+                {"verb": "click_xy", "x": 100, "y": 200},
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": "OK"},
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": "Delete", "cache_key": "k"})):
+            out = ex.run_plan({"plan_id": f"cx677-{i}", "steps": [step]})
+            self.assertFalse(out["ok"], step)
+        self.assertEqual(b.clicks, [])
+        self.assertNotIn("k", ex.cache)
+
+    def test_point_binds_element_label_not_window_text(self):
+        # "Save" present in window, point centered on "Delete
+        # account" (elements_list centers): label mismatch, no click.
+        ex, b = make({"foreground": ["Doc", "Save", "Delete account"]})
+        b.elements_list = [
+            {"text": "Save", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Delete account", "x": 300, "y": 200, "type": "Button"}]
+        out = ex.run_plan({"plan_id": "cx677b", "steps": [
+            {"verb": "click_xy", "x": 300, "y": 200,
+             "expect_text": "Save"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("label_mismatch", out["error"])
+        out = ex.run_plan({"plan_id": "cx677c", "steps": [
+            {"verb": "click_xy", "x": 300, "y": 200,
+             "expect_text": "Delete account"}]})
+        self.assertFalse(out["ok"])  # dangerous label, unconfirmed
+        self.assertIn("dangerous_label", out["error"])
+        out = ex.run_plan({"plan_id": "cx677d", "steps": [
+            {"verb": "click_xy", "x": 300, "y": 200, "confirmed": True,
+             "expect_text": "Delete account"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(300, 200)])
+
+    def test_no_element_ambiguous_and_skip_aborts(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "cx677e", "steps": [
+            {"verb": "click_xy", "x": 900, "y": 900,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("no_element_at_point", out["error"])
+        b.elements_list = [
+            {"text": "Calculator", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Calculator 2", "x": 102, "y": 200, "type": "Button"}]
+        out = ex.run_plan({"plan_id": "cx677f", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("ambiguous_element", out["error"])
+        # on_fail=skip must not swallow identity refusal into later
+        # steps proceeding on a click that never happened.
+        b.elements_list = None
+        out = ex.run_plan({"plan_id": "cx677g", "steps": [
+            {"verb": "click_xy", "x": 900, "y": 900, "on_fail": "skip",
+             "expect_text": "Calculator"},
+            {"verb": "key", "vk": 0x26}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(b.clicks, [])
+        self.assertEqual(b.keys, [])
 
 
 if __name__ == "__main__":
