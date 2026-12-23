@@ -1965,6 +1965,56 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
             {"verb": "type_paste", "text": "salam world"}]})
         self.assertTrue(out["ok"], out)  # plain single line unchanged
 
+    # Cycle 676: Space/Backspace ran unconfirmed while their twins
+    # Enter/Delete were gated (Space activates focused button,
+    # Backspace deletes). Council conditions applied same cycle.
+    def test_space_backspace_need_confirmed(self):
+        ex, b = make()
+        for pid, step in (
+                ("sb676a", {"verb": "key", "vk": 0x20}),
+                ("sb676b", {"verb": "key", "vk": 0x20, "confirmed": True}),
+                ("sb676c", {"verb": "key", "vk": 0x08}),
+                ("sb676d", {"verb": "key", "vk": 0x08,
+                            "expect_text": "Calculator"})):
+            out = ex.run_plan({"plan_id": pid, "steps": [step]})
+            self.assertFalse(out["ok"], step)
+        self.assertEqual(b.keys, [])
+        out = ex.run_plan({"plan_id": "sb676e", "steps": [
+            {"verb": "key", "vk": 0x20, "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        out = ex.run_plan({"plan_id": "sb676f", "steps": [
+            {"verb": "key", "vk": 0x20, "confirmed": True,
+             "expect_text": "NotPresent"}]})
+        self.assertFalse(out["ok"])  # runtime identity, no key emitted
+        out = ex.run_plan({"plan_id": "sb676g", "steps": [
+            {"verb": "key", "vk": 0x08, "confirmed": True}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.keys, [0x20, 0x08])
+
+    def test_global_menu_blocked_toggles_confirmed(self):
+        # Council 676 harm conditions: shell-global/menu/mouse/exotic
+        # vks blocked even confirmed; toggles need confirmed;
+        # whitespace expect_text is vacuous identity.
+        ex, b = make()
+        for i, vk in enumerate((0x5D, 0x5F, 0x2C, 0x12, 0xA4, 0x79,
+                                0x01, 0x13, 0x1E, 0x2B, 0xA6, 0xB0, 0xB7)):
+            out = ex.run_plan({"plan_id": f"bk676-{i}", "steps": [
+                {"verb": "key", "vk": vk, "confirmed": True,
+                 "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"], hex(vk))
+            self.assertIn("vk_blocked", out["error"])
+        for i, vk in enumerate((0x14, 0x2D, 0x90, 0x91)):
+            out = ex.run_plan({"plan_id": f"tg676-{i}", "steps": [
+                {"verb": "key", "vk": vk}]})
+            self.assertFalse(out["ok"], hex(vk))
+        out = ex.run_plan({"plan_id": "ws676", "steps": [
+            {"verb": "key", "vk": 0x20, "confirmed": True,
+             "expect_text": " "}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("activation_key_needs_expect_text", out["error"])
+        self.assertEqual(b.keys, [])
+
 
 
 if __name__ == "__main__":

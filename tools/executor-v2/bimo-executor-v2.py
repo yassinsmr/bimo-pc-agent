@@ -76,7 +76,26 @@ STEP_KEYS = {"verb", "scope", "confirmed", "on_fail", "retry", "app",
              "expect_url", "vk", "ms", "timeout_s", "poll_s", "name",
              "then", "else", "first", "verify_payload", "expect_title"}
 BLOCKED_VK = {0x5B, 0x5C}       # Win keys
-CONFIRMED_VK = {0x2E, 0x0D}     # Delete + Enter (Enter = send by composition)
+# Cycle 676: Space/Backspace ran unconfirmed (proven ok) while their
+# twins were gated -- Space activates the focused button (send/delete
+# by composition, like Enter), Backspace deletes text/selection (like
+# Delete). Same gate as the twin each one composes.
+CONFIRMED_VK = {0x2E, 0x0D, 0x20, 0x08,  # Delete, Enter, Space, Backspace
+                0x14, 0x2D, 0x90, 0x91}  # Caps/Insert/Num/Scroll toggles:
+                # persistent keyboard-state mutation (council 676)
+EXPECT_VK = {0x0D, 0x20}        # activation keys: destination identity too
+# Council 676: keys the shell handles globally (browser/media/launch/
+# sleep/printscreen) bypass scope+expect identity entirely, menu-mode
+# keys (Alt/F10/Apps) let a following letter fire a mnemonic command,
+# mouse/exotic/IME vks have no legit executor use and unproven
+# keybd_event behaviour. Blocked, not confirmed -- no destination can
+# be bound for them.
+BLOCKED_VK |= ({0x5D, 0x5F, 0x2C, 0x12, 0xA4, 0xA5, 0x79, 0x13, 0x0C,
+                0x29, 0x2A, 0x2B, 0x2F}
+               | set(range(0x01, 0x07))      # mouse buttons / Cancel
+               | set(range(0x15, 0x1B))      # IME/kana exotic
+               | set(range(0x1C, 0x20))      # Convert/Accept/ModeChange
+               | set(range(0xA6, 0xB8)))     # browser/volume/media/launch
 
 APP_RECIPES = {
     "calculator": {"launch": "calc.exe", "title_hint": "Calculator", "closable": True},
@@ -1200,8 +1219,10 @@ class Executor:
                 raise PlanError(f"step_{i}_vk_blocked")
             if s["vk"] in CONFIRMED_VK and s.get("confirmed") is not True:
                 raise PlanError(f"step_{i}_vk_needs_confirmed_true")
-            if s["vk"] == 0x0D and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
-                raise PlanError(f"step_{i}_enter_needs_expect_text")
+            # Council 676: whitespace expect_text substring-matches
+            # almost any window -- identity check vacuous (Enter too).
+            if s["vk"] in EXPECT_VK and not (isinstance(s.get("expect_text"), str) and s["expect_text"].strip()):
+                raise PlanError(f"step_{i}_activation_key_needs_expect_text")
         if verb == "wait_ms":
             if not isinstance(s.get("ms", 500), int) \
                     or isinstance(s.get("ms"), bool) \
@@ -1465,7 +1486,7 @@ class Executor:
             b.type_paste(s["text"])
         elif verb == "key":
             self._require_foreground_scope(s.get("scope", scope))
-            if s["vk"] == 0x0D:
+            if s["vk"] in EXPECT_VK:
                 # Cycle 661: step scope honoured (was plan scope) -- an
                 # Enter naming another window verified expect_text in the
                 # foreground and could send there (proven for send).
