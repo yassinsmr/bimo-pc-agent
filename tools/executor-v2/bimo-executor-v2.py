@@ -339,14 +339,90 @@ _NEGATION_TOKENS = {
 }
 
 
-def _ordered_tokens(text):
-    t = _strip_marks(str(text).casefold())
+# Cycle 696 + council 3/3: grouped numbers were not identity --
+# "1234" vs "1,234"/"1 234"/"١٬٢٣٤" False both ways (proven), so
+# assert_absent("1234") passed with 1,234 on screen. Asymmetric
+# join (all three advisors): absence over-matches safely (abort),
+# action identity must not -- in MA/FR locale 1,234 is a decimal,
+# 1.234 a version, 1_234 an identifier, "1 234" two fields.
+# Action joins only unambiguous grouping: Arabic ٬, typographic
+# spaces (NBSP/narrow/thin, pre-marked to ٬ before NFKD erases the
+# distinction from plain space), apostrophe, comma chains >=2
+# (decimal impossible), and both-separator forms (1,234.56 /
+# 1.234,56) where grouping vs decimal is unambiguous. Dot chains
+# never join action-side (version/IP). Absent-side joins every
+# separator. Strict shape: first group 1-3 digits (no leading
+# zero action-side: 0,123 is decimal), later groups exactly 3,
+# one consistent separator; Indian grouping deferred (council).
+# Joining is concatenation only: 007 != 7, tail 1234.50 != 1234.5.
+_GROUP_ACTION = "\u066c'"
+_GROUP_ABSENT = "\u066c' ,._"
+_TYPO_SPACES = "\u00a0\u202f\u2009"
+
+
+def _mark_typo_spaces(text):
+    for c in _TYPO_SPACES:
+        text = text.replace(c, "\u066c")
+    return text
+
+
+def _join_grouped(t, absent=False):
+    # Both-separator decimal form first: grouping sep != decimal
+    # sep disambiguates (1,234.56 / 1.234,56 / 1 234,56 absent or
+    # typographic-space action form already marked ٬).
+    def _both(m):
+        head, tail = m.group(1), m.group(2)
+        sep = next(c for c in head if not c.isdigit())
+        if sep == tail[0]:
+            return m.group(0)
+        if not absent and head.startswith("0"):
+            return m.group(0)
+        return head.replace(sep, "") + tail
+    t = re.sub(r"(?<!\d)(\d{1,3}(?:[,.\u066c ]\d{3})+)([.,]\d+)(?!\d)",
+               _both, t)
+    seps = _GROUP_ABSENT if absent else _GROUP_ACTION
+    for sep in seps:
+        s = re.escape(sep)
+        # Comma action-side: chain of >=2 only (single = decimal).
+        reps = "{2,}" if (sep == "," and not absent) else "+"
+        pat = (r"(?<![\d" + s + r"])(\d{1,3}(?:"
+               + s + r"\d{3})" + reps + r")(?![\d]|" + s + r"\d)")
+
+        def _join(m, sep=sep):
+            if not absent and m.group(1).startswith("0"):
+                return m.group(0)
+            return m.group(1).replace(sep, "")
+        t = re.sub(pat, _join, t)
+    if not absent:
+        # Comma chain handled above via _GROUP_ACTION exclusion:
+        # run it explicitly (sep not in action set for singles).
+        pat = r"(?<![\d,])(\d{1,3}(?:,\d{3}){2,})(?![\d]|,\d)"
+        t = re.sub(pat, lambda m: m.group(0) if m.group(1).startswith("0")
+                   else m.group(1).replace(",", ""), t)
+    return t
+
+
+def _ordered_tokens(text, absent=False):
+    t = _strip_marks(_mark_typo_spaces(str(text)).casefold())
+    t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
     return [tok for tok in re.split(r"[\W_]+", t) if tok]
 
 
+def _absent_identity(needle, line):
+    """Cycle 696: assert_absent grouped-number union -- aggressive
+    join, whole line, negation ignored (absent semantics)."""
+    nt = _ordered_tokens(needle, absent=True)
+    if not nt:
+        return False
+    lt = _ordered_tokens(line, absent=True)
+    return any(lt[i:i + len(nt)] == nt
+               for i in range(len(lt) - len(nt) + 1))
+
+
 def _folded(text):
-    return _strip_marks(str(text).casefold())
+    return _join_grouped(
+        _strip_marks(_mark_typo_spaces(str(text)).casefold()))
 
 
 def _text_identity(needle, line):
@@ -366,7 +442,8 @@ def _text_identity(needle, line):
                 return True
             pos = lab.find(n, pos + 1)
         return False
-    for clause in re.split(r"[.!?;:،؛\n]+", str(line)):
+    for clause in re.split(
+            r"(?:(?<!\d)[.!?;:،؛\n]+|[.!?;:،؛\n]+(?!\d))", str(line)):
         lt = _ordered_tokens(clause)
         for i in range(len(lt) - len(nt) + 1):
             if lt[i:i + len(nt)] != nt:
@@ -2305,6 +2382,7 @@ class Executor:
             # ("Do not save"/"Unsaved"/"SAVE" all fail absent
             # "save"); never both-pass with assert_text.
             if any(_text_identity(s["text"], t)
+                   or _absent_identity(s["text"], t)
                    or _folded_contains(s["text"], t) for t in lines):
                 raise PlanError("assert_absent_failed", category="probe")
         elif verb == "snapshot_text":

@@ -3555,6 +3555,69 @@ console.log(JSON.stringify(out));
         self.assertFalse(any(any(ch.isdigit() for ch in t)
                              for t in exv2.CdpRoute._dangerous_tokens()))
 
+    def test_grouped_number_identity_asymmetric(self):
+        # Cycle 696 + council 3/3. Pre-fix proven: "1234" vs
+        # "1,234"/"1 234"/"١٬٢٣٤" False both ways, assert_absent
+        # laundered. Action joins unambiguous grouping only;
+        # absent joins every separator (over-match aborts).
+        action_true = [
+            ("1234", "المجموع ١٬٢٣٤"), ("١٬٢٣٤", "Total 1234"),
+            ("1234", "Total 1\u00a0234"), ("1234", "Total 1\u202f234"),
+            ("1234567", "Total 1,234,567"),
+            ("1234.56", "Total 1,234.56"),
+            ("1234.56", "Total 1.234,56"),
+            ("1234.56", "Total 1\u00a0234,56"),
+            ("12,5", "12.5"),
+        ]
+        action_false = [
+            ("1234", "Total 1,234"),   # MA/FR decimal
+            ("1234", "Total 1.234"),   # decimal/version
+            ("1234", "Total 1 234"),   # plain space: two fields
+            ("1234", "Total 1_234"),   # identifier
+            ("1234567", "v1.234.567"),  # dot chain never action
+            ("1234", "Total 0\u00a0123"),  # leading zero
+            ("1234", "Total 1,23"), ("1234", "Total 12,34"),
+            ("1234.50", "Total 1,234.5"),  # tail preserved
+            ("007", "Total 0\u00a007"),
+        ]
+        for needle, line in action_true:
+            self.assertTrue(exv2._text_identity(needle, line),
+                            (needle, line))
+        for needle, line in action_false:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        # Absent-side: every grouped form blocks.
+        for line in ["1,234", "1.234", "1 234", "١٬٢٣٤", "1_234",
+                     "1'234", "1.234.567"]:
+            self.assertTrue(exv2._absent_identity("1234", line)
+                            or exv2._absent_identity("1234567", line),
+                            line)
+        self.assertFalse(exv2._absent_identity("1234", "1,23"))
+        # End-to-end: assert_absent no longer laundered by grouping.
+        ex, b = make({"foreground": ["المجموع 1,234 درهم"]})
+        out = ex.run_plan({"plan_id": "c696abs", "steps": [
+            {"verb": "assert_absent", "text": "1234"}]})
+        self.assertFalse(out["ok"], out)
+        ex, b = make({"foreground": ["المجموع 1,235 درهم"]})
+        out = ex.run_plan({"plan_id": "c696absok", "steps": [
+            {"verb": "assert_absent", "text": "1234"}]})
+        self.assertTrue(out["ok"], out)
+        # Label identity: unambiguous grouping binds, decimal not.
+        self.assertIsNone(ex._label_identity("Room 1234", "Room ١٬٢٣٤"))
+        self.assertEqual(ex._label_identity("Room 1234", "Room 1,234"),
+                         "label_mismatch")
+        # Click twins 1234 / ١٬٢٣٤ ambiguous; first picks exact.
+        ex, b = make({"foreground": ["Room ١٬٢٣٤", "Room 1234"]})
+        out = ex.run_plan({"plan_id": "c696amb", "steps": [
+            {"verb": "click_text", "text": "Room 1234"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("ambiguous", out["error"])
+        out = ex.run_plan({"plan_id": "c696first", "steps": [
+            {"verb": "click_text", "text": "Room 1234",
+             "first": True}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(110, 200)])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
