@@ -1814,11 +1814,132 @@ def _absent_func_power(t):
     return t
 
 
+# Cycle 707 + council 3/3 majority-narrowed: spaced /
+# separator-joined / glued-scale / pair-phrase forms
+# laundered assert_absent -- "500" vs "5 0 0", "5-0-0",
+# "5,0,0", "5_0_0", "5 00", "50 0", "5hundred",
+# "fivehundred", "2" vs "a pair" all passed falsely
+# (proven). Absent-only v emission, constituents preserved,
+# affixes bind, action raw/exact, raw union. Majority
+# narrowing: spaced sub-runs >=3 (padded runs still catch),
+# 2-component joins parked (two quantities / score / time);
+# separators - , _ only -- . / : parked (version/date/time
+# canonical forms, residual documented); glued tens +
+# singular cent adopted, cents x100 parked (5cents = 5,
+# raw token already protects absent-5); pair phrase-only,
+# bare pair parked (pairing screens). A1 idea adopted:
+# letter-spaced runs (f i v e -> five) feed word grammar.
+def _absent_spaced_glued(t):
+    sp = r"[ \t\u00a0\u066c\u2000-\u200a\u202f]"
+    cur = "[" + _CURRENCY + "]"
+
+    def _emit(raw, sign, digits_list, suffix):
+        vals = []
+        for d in digits_list:
+            v = (sign or "") + "v" + d.lstrip("0").rjust(1, "0") \
+                + (suffix or "")
+            if v not in vals:
+                vals.append(v)
+        return raw + " " + " ".join(vals[:64]) if vals else raw
+
+    def _subruns(digits):
+        out = []
+        n = len(digits)
+        for a in range(n):
+            for b in range(a + 3, min(n, a + 12) + 1):
+                out.append("".join(digits[a:b]))
+        return out
+
+    # Spaced single-digit runs, sub-runs >=3.
+    def _spaced(m):
+        digits = re.findall(r"\d", m.group(3))
+        suffix = m.group(4) or ""
+        return _emit(m.group(0), m.group(1), _subruns(digits),
+                     suffix)
+    t = re.sub(r"(?<![\w])([-+])?(" + cur + r")?"
+               r"(\d(?:" + sp + r"+\d){2,})"
+               r"([%\u066a" + _CURRENCY +
+               r"]|dh|usd|eur|gbp)?(?![\w])",
+               lambda m: _spaced(m) if not m.group(2)
+               else _emit(m.group(0), m.group(1),
+                          _subruns(re.findall(r"\d",
+                                              m.group(3))),
+                          m.group(2)), t)
+    # Zero-continuation two fragments: 5 00 / 50 0 (total
+    # digits >=3, second fragment all zeros).
+    def _zero_cont(m):
+        a, b = m.group(3), m.group(4)
+        if len(a) + len(b) < 3 or a.startswith("0"):
+            return m.group(0)
+        suffix = m.group(5) or m.group(2) or ""
+        return _emit(m.group(0), m.group(1), [a + b], suffix)
+    t = re.sub(r"(?<![\w])([-+])?(" + cur + r")?"
+               r"(\d{1,9})" + sp + r"+(0{1,9})"
+               r"([%\u066a" + _CURRENCY +
+               r"]|dh|usd|eur|gbp)?(?![\w])", _zero_cont, t)
+    # Separator-joined single digits, same separator - , _
+    for sep in ("-", ",", "_"):
+        s = re.escape(sep)
+        t = re.sub(r"(?<![\w" + s + r"])([-+])?"
+                   r"(\d(?:" + s + r"\d){2,})"
+                   r"(?![\w" + s + r"])",
+                   lambda m: _emit(
+                       m.group(0), m.group(1),
+                       _subruns(re.findall(r"\d", m.group(2))),
+                       ""), t)
+    # Glued digit/word + scale, whole token only.
+    scales = {"hundred": 100, "thousand": 1000,
+              "million": 10 ** 6, "billion": 10 ** 9,
+              "tens": 10, "cent": 100}
+    scale_alt = "|".join(sorted(scales, key=len, reverse=True))
+
+    def _glued_digit(m):
+        n = int(m.group(1)) * scales[m.group(2)]
+        return m.group(0) + " v%d" % n if n < 10 ** 12 \
+            else m.group(0)
+    t = re.sub(r"(?<![\w])(\d{1,9})(" + scale_alt +
+               r")(?![\w])", _glued_digit, t)
+    mult_words = {"one": 1, "two": 2, "three": 3, "four": 4,
+                  "five": 5, "six": 6, "seven": 7, "eight": 8,
+                  "nine": 9, "ten": 10, "eleven": 11,
+                  "twelve": 12, "thirteen": 13, "fourteen": 14,
+                  "fifteen": 15, "sixteen": 16,
+                  "seventeen": 17, "eighteen": 18,
+                  "nineteen": 19, "twenty": 20, "thirty": 30,
+                  "forty": 40, "fifty": 50, "sixty": 60,
+                  "seventy": 70, "eighty": 80, "ninety": 90,
+                  "un": 1, "deux": 2, "trois": 3, "quatre": 4,
+                  "cinq": 5, "six": 6, "sept": 7, "huit": 8,
+                  "neuf": 9, "dix": 10}
+    # "six" is both EN/FR 6; dict keeps one entry.
+
+    def _glued_word(m):
+        n = mult_words[m.group(1)] * scales[m.group(2)]
+        return m.group(0) + " v%d" % n
+    t = re.sub(r"(?<![\w])("
+               + "|".join(sorted(mult_words, key=len,
+                                 reverse=True))
+               + r")(" + scale_alt + r")(?![\w])",
+               _glued_word, t)
+    # Pair phrases only; bare pair parked (pairing screens).
+    t = re.sub(r"(?<![\w])(?:a|one)" + sp + r"+pair(?![\w])",
+               lambda m: m.group(0) + " v2", t)
+    t = re.sub(r"(?<![\w])pair" + sp + r"+of(?![\w])",
+               lambda m: m.group(0) + " v2", t)
+    # Letter-spaced runs feed the word/Roman grammar below.
+    t = re.sub(r"(?<![\w])([a-z](?:" + sp + r"[a-z]){2,11})"
+               r"(?![\w])",
+               lambda m: m.group(0) + " "
+               + re.sub(sp, "", m.group(1)), t)
+    return t
+
+
 def _absent_words_expr(t):
     # Arabic orthographic folding, absent-only symmetric.
     t = t.translate({0x0629: 0x0647, 0x0649: 0x064A,
                      0x0625: 0x0627, 0x0623: 0x0627,
                      0x0622: 0x0627})
+    t = _absent_spaced_glued(t)
     # Lowercase multi-letter Roman (xiv, iv -- 706 widened
     # {3,15} to {2,15}, canonical only); single lowercase
     # letters are a parked residual (council 706 majority).

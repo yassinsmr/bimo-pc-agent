@@ -4226,5 +4226,64 @@ console.log(JSON.stringify(out));
         self.assertFalse(out["ok"], out)
 
 
+
+    def test_cycle707_spaced_glued_pair(self):
+        # Cycle 707 + council 3/3 majority-narrowed.
+        # Pre-fix proven: 500 vs 5 0 0 / 5-0-0 / 5,0,0 /
+        # 5_0_0 / 5 00 / 50 0 / 5hundred / fivehundred,
+        # 2 vs a pair. Parked: . / : joins, 2-component,
+        # cents x100, bare pair.
+        for needle, line in [
+                ("500", "total 5 0 0"), ("5 0 0", "total 500"),
+                ("500", "total 5 00"), ("500", "total 50 0"),
+                ("5000", "total 5 0 0 0"),
+                ("500", "total 1 5 0 0 2"),
+                ("500", "total 5\t0\t0"),
+                ("500", "total 5\u00a00\u00a00"),
+                ("500", "total \u0665 \u0660 \u0660"),
+                ("500", "total \u2464 \u24ea \u24ea"),
+                ("500", "total 5-0-0"), ("500", "total 5,0,0"),
+                ("500", "total 5_0_0"),
+                ("500", "total 5hundred"),
+                ("1000", "total 1thousand"),
+                ("500", "total fivehundred"),
+                ("2000", "total twothousand"),
+                ("50", "total 5tens"), ("500", "total 5cent"),
+                ("500", "total cinqcent"),
+                ("-500", "total -5 0 0"),
+                ("$500", "total $5 0 0"),
+                ("500%", "total 5 0 0%"),
+                ("501", "5 0 0+1"),
+                ("500", "total 5 0 0 DH"),
+                ("2", "a pair of shoes"), ("2", "one pair"),
+                ("2", "pair of shoes"),
+                ("5", "f i v e"), ("500", "f i v e hundred"),
+                ("14", "x i v")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500", "version 5.0.0"),
+                ("500", "total 5:0:0"), ("500", "total 5/0/0"),
+                ("50", "total 5 0"), ("50", "total 5-0"),
+                ("2", "Pair device"), ("2", "pairs"),
+                ("500", "total 5cents"),
+                ("500", "total 5hundreds"),
+                ("500", "total 5century"),
+                ("500", "total 15 0 0"),
+                ("501", "total 5 0 0"),
+                ("-500", "total 5 0 0")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "5 0 0"), ("five", "f i v e"),
+                ("2", "a pair"), ("500", "5hundred")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        ex, b = make({"foreground": ["Total 5 0 0"]})
+        out = ex.run_plan({"plan_id": "c707abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
