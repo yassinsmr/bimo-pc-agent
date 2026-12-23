@@ -3658,6 +3658,62 @@ console.log(JSON.stringify(out));
             {"verb": "assert_absent", "text": "123456"}]})
         self.assertFalse(out["ok"], out)
 
+    def test_plain_space_absent_midline_and_superset(self):
+        # Cycle 698 + council 3/3. Pre-fix proven: absent
+        # lookbehind (?<![\d ]) blocked mid-line plain-space
+        # groups -- assert_absent("1234", "المجموع 1 234 درهم")
+        # laundered; bare "1 234" masked it. Absent now joins
+        # any plausible sub-parse; action plain space (single
+        # and chain) stays refused. ’ joins both sides;
+        # ′/figure/math/other Unicode spaces absent-only.
+        for needle, line in [
+                ("1234", "المجموع 1 234 درهم"),
+                ("1234567", "Total 1 234 567 درهم"),
+                ("1234", "2026 1 234"),      # numeric neighbour
+                ("1234", "2 1 234"),         # qty + amount row
+                ("1234", "Total 1 234 56"),  # malformed tail
+                ("1234", "Total 1,234,56"),
+                ("123456", "Total 1,23,456,78"),
+                ("1234", "Total 1\u2019234"),
+                ("1234", "Total 1\u2032234"),
+                ("1234", "Total 1\u2007234"),
+                ("1234", "Total 1\u205f234"),
+                ("1234", "Total 1\u2003234"),
+                ("1234", "Total 1\u3000234")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        # Strict group shape: malformed tail never invents.
+        self.assertFalse(exv2._absent_identity(
+            "123456", "Total 1 234 56"))
+        self.assertFalse(exv2._absent_identity(
+            "234567", "Total 1234 567"))
+        # Action side: plain/prime/figure spaces refused,
+        # curly apostrophe joins.
+        for line in ["Total 1 234", "Total 1 234 567",
+                     "Total 1\u2032234", "Total 1\u2007234"]:
+            self.assertFalse(exv2._text_identity("1234", line), line)
+        self.assertTrue(exv2._text_identity(
+            "1234", "Total 1\u2019234"))
+        # Invariant (council idea, adopted): absent superset of
+        # action over separator x position matrix.
+        seps = ["\u066c", "'", "\u2019", "\u2032", " ", ",", ".",
+                "_", "\u00a0", "\u202f", "\u2009", "\u2007",
+                "\u205f", "\u2003", "\u3000"]
+        for sep in seps:
+            for line in [f"1{sep}234", f"Total 1{sep}234",
+                         f"المجموع 1{sep}234 درهم",
+                         f"Total 1{sep}234{sep}567"]:
+                for needle in ["1234", "1234567"]:
+                    if exv2._text_identity(needle, line):
+                        self.assertTrue(
+                            exv2._absent_identity(needle, line),
+                            (needle, repr(line)))
+        # End-to-end: assert_absent blocked mid-line Arabic.
+        ex, b = make({"foreground": ["المجموع 1 234 درهم"]})
+        out = ex.run_plan({"plan_id": "c698abs", "steps": [
+            {"verb": "assert_absent", "text": "1234"}]})
+        self.assertFalse(out["ok"], out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

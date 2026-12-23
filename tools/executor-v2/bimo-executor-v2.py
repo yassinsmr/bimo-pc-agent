@@ -355,8 +355,14 @@ _NEGATION_TOKENS = {
 # zero action-side: 0,123 is decimal), later groups exactly 3,
 # one consistent separator; Indian grouping deferred (council).
 # Joining is concatenation only: 007 != 7, tail 1234.50 != 1234.5.
-_GROUP_ACTION = "\u066c'"
-_GROUP_ABSENT = "\u066c' ,._"
+# Cycle 698 + council 3/3: curly apostrophe 1’234 (Swiss) joins
+# both sides like straight '; prime 1′234 (feet/arcminutes) and
+# figure/math spaces U+2007/U+205F are absent-only pending
+# real-screen samples (contrarian fence). Every other Unicode
+# space (U+2000-200A, U+3000) NFKD-folds to plain space, so the
+# absent plain-space join below covers it; action refuses it.
+_GROUP_ACTION = "\u066c'\u2019"
+_GROUP_ABSENT = "\u066c'\u2019\u2032 ,._"
 _TYPO_SPACES = "\u00a0\u202f\u2009"
 
 
@@ -378,7 +384,18 @@ def _join_grouped(t, absent=False):
         if not absent and head.startswith("0"):
             return m.group(0)
         return head.replace(sep, "") + tail
-    t = re.sub(r"(?<![\d,])(\d{1,3}(?:[,.\u066c ]\d{3})+)([.,]\d+)(?!\d)",
+    # Cycle 698: absent guards relax to (?<!\d) only -- any
+    # plausible sub-parse joins (over-match aborts safely);
+    # action keeps whole-token guards (false join = wrong click).
+    # The old absent lookbehind (?<![\d ]) blocked every
+    # plain-space group preceded by a word+space, so
+    # assert_absent("1234", "المجموع 1 234 درهم") laundered
+    # (proven; bare "1 234" masked it in tests).
+    # (Comma-chain lookbehind stays both sides: a sub-parse
+    # inside a comma chain would destroy the longer Indian /
+    # western parse -- superset invariant beats sub-parse there.)
+    lb = r"(?<![\d,])"
+    t = re.sub(lb + r"(\d{1,3}(?:[,.\u066c ]\d{3})+)([.,]\d+)(?!\d)",
                _both, t)
     # Cycle 697 + council 3/3: Indian grouping (1,23,456 /
     # 12,34,567) was not identity either side -- assert_absent
@@ -389,7 +406,7 @@ def _join_grouped(t, absent=False):
     # hybrids refused), leading zero action-refused, dot tail
     # only (1,23,456.78; comma tail is a list, not a decimal).
     # Contrarian dissent (bare Indian = field list) recorded.
-    t = re.sub(r"(?<![\d,])(\d{1,2}(?:,\d{2})+,\d{3})(\.\d+)(?!\d)",
+    t = re.sub(lb + r"(\d{1,2}(?:,\d{2})+,\d{3})(\.\d+)(?!\d)",
                lambda m: m.group(0) if (not absent
                                         and m.group(1).startswith("0"))
                else m.group(1).replace(",", "") + m.group(2), t)
@@ -398,8 +415,16 @@ def _join_grouped(t, absent=False):
         s = re.escape(sep)
         # Comma action-side: chain of >=2 only (single = decimal).
         reps = "{2,}" if (sep == "," and not absent) else "+"
-        pat = (r"(?<![\d" + s + r"])(\d{1,3}(?:"
-               + s + r"\d{3})" + reps + r")(?![\d]|" + s + r"\d)")
+        if absent:
+            # Sub-parse join: "2026 1 234" / "1 234 56" still
+            # block assert_absent("1234"); group shape stays
+            # strict, so "1 234 56" never yields 123456.
+            alb = r"(?<!\d)" if sep == " " else r"(?<![\d" + s + r"])"
+            pat = (alb + r"(\d{1,3}(?:"
+                   + s + r"\d{3})" + reps + r")(?!\d)")
+        else:
+            pat = (r"(?<![\d" + s + r"])(\d{1,3}(?:"
+                   + s + r"\d{3})" + reps + r")(?![\d]|" + s + r"\d)")
 
         def _join(m, sep=sep):
             if not absent and m.group(1).startswith("0"):
@@ -412,8 +437,10 @@ def _join_grouped(t, absent=False):
         pat = r"(?<![\d,])(\d{1,3}(?:,\d{3}){2,})(?![\d]|,\d)"
         t = re.sub(pat, lambda m: m.group(0) if m.group(1).startswith("0")
                    else m.group(1).replace(",", ""), t)
-    # Indian chain, both sides (697, see above).
-    pat = r"(?<![\d,])(\d{1,2}(?:,\d{2})+,\d{3})(?![\d]|,\d)"
+    # Indian chain, both sides (697, see above); absent
+    # sub-parse guards per 698.
+    pat = (r"(?<![\d,])(\d{1,2}(?:,\d{2})+,\d{3})(?!\d)" if absent
+           else r"(?<![\d,])(\d{1,2}(?:,\d{2})+,\d{3})(?![\d]|,\d)")
     t = re.sub(pat, lambda m: m.group(0) if (not absent
                                              and m.group(1).startswith("0"))
                else m.group(1).replace(",", ""), t)
