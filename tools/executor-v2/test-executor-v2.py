@@ -835,11 +835,11 @@ class TestPlanFailureOverhead(unittest.TestCase):
     def test_retry_backoff_still_applies_between_attempts(self):
         ex, b = make()
         calls = []
-        orig = b.contains_text
-        def flaky(scope, needle, limit=80):
+        orig = b.contains_match
+        def flaky(scope, fn, limit=80):
             calls.append(1)
-            return len(calls) > 1 and orig(scope, needle, limit)
-        b.contains_text = flaky
+            return len(calls) > 1 and orig(scope, fn, limit)
+        b.contains_match = flaky
         t0 = time.time()
         out = ex.run_plan({"plan_id": "f2", "steps": [
             {"verb": "assert_text", "text": "Calculator", "retry": 1}]})
@@ -1534,11 +1534,10 @@ class TestNamedScopeMustBeForeground(unittest.TestCase):
 
     def test_focus_flip_during_expect_refused(self):
         ex, b = make({"foreground": ["WhatsApp - Alice", "Alice", "hi"]})
-        orig = b.contains_text
-        def flip(scope, needle, limit=80):
+        def flip(scope, fn, limit=80):
             b.windows["foreground"] = ["WhatsApp - Bob", "Bob"]
             return True
-        b.contains_text = flip
+        b.contains_match = flip
         out = ex.run_plan({"plan_id": "fg7", "steps": [
             {"verb": "send", "text": "hi", "confirmed": True,
              "expect_text": "Alice", "scope": "Alice"}]})
@@ -2674,11 +2673,11 @@ class TestActivityRecheck685(unittest.TestCase):
     def test_activity_starting_during_expect_refuses_paste(self):
         ex, b = make()
         b.last_input_age = 10.0
-        orig = b.contains_text
-        def flip(scope, needle, limit=80):
+        orig = b.contains_match
+        def flip(scope, fn, limit=80):
             b.last_input_age = 0.2
-            return orig(scope, needle, limit)
-        b.contains_text = flip
+            return orig(scope, fn, limit)
+        b.contains_match = flip
         out = ex.run_plan({"plan_id": "a685b", "steps": [
             {"verb": "type_paste", "text": "hello",
              "expect_text": "Calculator"}]})
@@ -3256,6 +3255,115 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
         self.assertTrue(out["ok"], out)
 
 
+    def test_expect_identity_not_substring(self):
+        # Cycle 693: _expect raw substring -- send expect "save"
+        # delivered under only "Do not save", paste under
+        # "Unsaved changes" (proven pre-fix).
+        ex, b = make({"foreground": ["Do not save"]})
+        out = ex.run_plan({"plan_id": "c693a", "steps": [
+            {"verb": "send", "text": "salam", "confirmed": True,
+             "expect_text": "save"}]})
+        self.assertFalse(out["ok"], out); self.assertEqual(b.sent, [])
+        self.assertEqual(b.typed, [])
+        ex, b = make({"foreground": ["Unsaved changes"]})
+        out = ex.run_plan({"plan_id": "c693b", "steps": [
+            {"verb": "type_paste", "text": "x", "expect_text": "save"}]})
+        self.assertFalse(out["ok"], out); self.assertEqual(b.typed, [])
+        # Whole negated identity still expresses intent.
+        ex, b = make({"foreground": ["Do not save changes"]})
+        out = ex.run_plan({"plan_id": "c693c", "steps": [
+            {"verb": "assert_text", "text": "do not save"}]})
+        self.assertTrue(out["ok"], out)
+        # Negation in another clause does not veto.
+        ex, b = make({"foreground": ["Do not close. Save copy"]})
+        out = ex.run_plan({"plan_id": "c693d", "steps": [
+            {"verb": "assert_text", "text": "save"}]})
+        self.assertTrue(out["ok"], out)
+        ex, b = make({"foreground": ["Settings - Do not disturb"]})
+        out = ex.run_plan({"plan_id": "c693e", "steps": [
+            {"verb": "assert_text", "text": "Settings"}]})
+        self.assertTrue(out["ok"], out)
+        ex, b = make({"foreground": ["Save not available"]})
+        out = ex.run_plan({"plan_id": "c693f", "steps": [
+            {"verb": "assert_text", "text": "save"}]})
+        self.assertFalse(out["ok"], out)
+
+    def test_text_identity_phrase_digits_folding(self):
+        # Council 693: contiguous ordered sequence, digits in
+        # position, case/diacritic folding.
+        cases = [
+            ("Save As", "Save As...", True),
+            ("Save As", "As you save", False),
+            ("Pay Alice", "Alice will pay Bob", False),
+            ("Save 7", "Save 17", False),
+            ("Save 7", "Save 7 of 17", True),
+            ("calculator", "Calculator", True),
+            ("حفظ", "حَفْظ", True),
+            ("حَفْظ", "حفظ", True),
+            ("été", "ete", True),
+            ("strasse", "Straße", True),
+            ("7", "17", False),
+            ("+", "+18", False),
+            ("+", "a + b", True),
+            ("calcul", "Calculator", False),
+        ]
+        for n, (needle, line, want) in enumerate(cases):
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": f"c693p{n}", "steps": [
+                {"verb": "assert_text", "text": needle}]})
+            self.assertEqual(out["ok"], want, (needle, line, out))
+
+    def test_assert_absent_stronger_union(self):
+        # Council 693: assert_absent fails on identity OR folded
+        # substring, ignoring negation -- never both-pass.
+        for n, line in enumerate(["Do not save", "Unsaved changes",
+                                  "SAVE", "Save"]):
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": f"c693abs{n}", "steps": [
+                {"verb": "assert_absent", "text": "save"}]})
+            self.assertFalse(out["ok"], (line, out))
+        ex, b = make({"foreground": ["Calculator"]})
+        out = ex.run_plan({"plan_id": "c693absok", "steps": [
+            {"verb": "assert_absent", "text": "save"}]})
+        self.assertTrue(out["ok"], out)
+        # 160-char line: absence past the cut unproven.
+        ex, b = make({"foreground": ["x" * 160]})
+        out = ex.run_plan({"plan_id": "c693abstrunc", "steps": [
+            {"verb": "assert_absent", "text": "save"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("truncated", out["error"])
+
+    def test_wait_if_identity_and_empty_needle(self):
+        ex, b = make({"foreground": ["Do not save"]})
+        out = ex.run_plan({"plan_id": "c693w", "steps": [
+            {"verb": "wait_for_text", "text": "save",
+             "timeout_s": 0.05, "poll_s": 0.05}]})
+        self.assertFalse(out["ok"], out)
+        out = ex.run_plan({"plan_id": "c693if", "steps": [
+            {"verb": "if_text", "text": "save",
+             "then": [{"verb": "assert_text", "text": "ZZZ"}],
+             "else": [{"verb": "assert_text", "text": "Do not save"}]}]})
+        self.assertTrue(out["ok"], out)
+        # Diacritic-only needle folds to nothing: validation refusal.
+        out = ex.run_plan({"plan_id": "c693empty", "steps": [
+            {"verb": "assert_text", "text": "\u064b\u064c"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("blank_text_forbidden", out["error"])
+
+    def test_send_payload_cannot_self_satisfy_expect(self):
+        # Council 693: post-paste _expect satisfiable by payload
+        # itself if focus moved. FakeBackend: paste swaps window.
+        ex, b = make({"foreground": ["Alice"]})
+        orig_paste = b.type_paste
+        def moving_paste(text, restore=True):
+            orig_paste(text, restore)
+            b.windows["foreground"] = ["Bob", text]
+        b.type_paste = moving_paste
+        out = ex.run_plan({"plan_id": "c693self", "steps": [
+            {"verb": "send", "text": "Alice salam", "confirmed": True,
+             "expect_text": "Alice"}]})
+        self.assertFalse(out["ok"], out); self.assertEqual(b.sent, [])
+        self.assertNotIn(0x0D, b.keys)
 
 
 if __name__ == "__main__":

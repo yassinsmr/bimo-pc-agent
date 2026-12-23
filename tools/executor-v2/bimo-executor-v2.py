@@ -300,6 +300,72 @@ def _has_forbidden_control(text, allow=""):
         or c in _BIDI_FORBIDDEN) for c in str(text))
 
 
+# Cycle 693 + council 3/3: _expect was the last raw-substring
+# identity -- send expect "save" DELIVERED under only "Do not
+# save", type_paste pasted under "Unsaved changes" (proven), while
+# assert "calculator"/"حفظ" failed vs "Calculator"/"حَفْظ". One
+# text-identity predicate for _expect/assert/wait/if: needle's
+# ordered token/digit sequence occurring contiguously in one
+# clause of a scanned line (substring lifted to the token
+# alphabet -- set-subset was rejected by council as weaker than
+# substring for multi-token needles), case/diacritic folded via
+# _strip_marks+casefold. An occurrence is vetoed by a negation
+# token in its local window (<=3 before, 1 after, same clause);
+# any unvetoed occurrence is present, so "do not save" matches
+# "Do not save changes" and "save" matches "Do not close. Save
+# copy". Payload verification stays raw: content, not identity.
+_NEGATION_TOKENS = {
+    "not", "no", "never", "dont", "don", "without", "cannot",
+    "unable", "disabled", "unavailable", "avoid", "forbidden",
+    "pas", "ne", "non", "jamais", "sans", "aucun", "interdit",
+    "eviter",
+    "لا", "لن", "لم", "عدم", "بدون", "مش", "موش", "بلا", "ممنوع",
+}
+
+
+def _ordered_tokens(text):
+    t = _strip_marks(str(text).casefold())
+    t = t.replace("n't", " not").replace("n\u2019t", " not")
+    return [tok for tok in re.split(r"[\W_]+", t) if tok]
+
+
+def _folded(text):
+    return _strip_marks(str(text).casefold())
+
+
+def _text_identity(needle, line):
+    nt = _ordered_tokens(needle)
+    if not nt:
+        # Tokenless needle ("7", "+"): bounded occurrence on the
+        # folded line -- "7" must not match "17", "+" not "+18".
+        n = _folded(_visible(needle))
+        if not n:
+            return False
+        lab = _folded(line)
+        pos = lab.find(n)
+        while pos >= 0:
+            before = lab[pos - 1] if pos > 0 else ""
+            after = lab[pos + len(n)] if pos + len(n) < len(lab) else ""
+            if not before.isalnum() and not after.isalnum():
+                return True
+            pos = lab.find(n, pos + 1)
+        return False
+    for clause in re.split(r"[.!?;:،؛\n]+", str(line)):
+        lt = _ordered_tokens(clause)
+        for i in range(len(lt) - len(nt) + 1):
+            if lt[i:i + len(nt)] != nt:
+                continue
+            window = lt[max(0, i - 3):i] + lt[i + len(nt):i + len(nt) + 1]
+            if not any(tok in _NEGATION_TOKENS for tok in window):
+                return True
+    return False
+
+
+def _folded_contains(needle, line):
+    n = _folded(_visible(needle))
+    return bool(n) and n in _folded(line)
+
+
 def _hash(t):
     return hashlib.sha256(str(t).encode("utf-8")).hexdigest()[:16]
 
@@ -343,6 +409,9 @@ class FakeBackend:
     def contains_text(self, scope, needle, limit=80):
         return any(needle in t for t in self.texts(scope, limit))
 
+    def contains_match(self, scope, fn, limit=80):
+        return any(fn(t) for t in self.texts(scope, limit))
+
     def elements(self, scope="foreground", limit=80):
         if self.uia_error:
             raise PlanError("uia_unavailable")
@@ -353,7 +422,7 @@ class FakeBackend:
 
     def find_text_elements(self, scope, needle, limit=80, max_matches=2):
         return [e for e in self.elements(scope, limit)
-                if needle in e["text"]][:max_matches]
+                if _folded_contains(needle, e["text"])][:max_matches]
 
     def click(self, x, y): self.clicks.append((x, y))
     def move(self, x, y): self.moves.append((x, y))
@@ -482,19 +551,23 @@ class WindowsBackend:
             raise PlanError("uia_unavailable")
 
     def contains_text(self, scope, needle, limit=80):
+        return self.contains_match(scope, lambda t: needle in t, limit)
+
+    def contains_match(self, scope, fn, limit=80):
         """Presence check with early exit (cycle 646): identical result to
-        any(needle in t for t in texts(scope, limit)) -- title first,
+        any(fn(t) for t in texts(scope, limit)) -- title first,
         deduped, bounded by `limit` unique lines -- but stops scanning at
         the first match instead of materialising the whole list. The
         wait/expect path pays one window_text() per descendant today even
-        when the needle is the second element."""
+        when the needle is the second element. Cycle 693: predicate
+        form so identity matching keeps the early exit."""
         try:
             seen = set()
             for w in self._wins(scope):
                 t = w.window_text()
                 if t and t not in seen:
                     seen.add(t)
-                    if needle in t[:160]:
+                    if fn(t[:160]):
                         return True
                 # Cycle 653: texts() appends later window titles even
                 # past limit (651), so a full seen-set must NOT return
@@ -511,7 +584,7 @@ class WindowsBackend:
                         continue
                     if ct and ct not in seen:
                         seen.add(ct)
-                        if needle in ct[:160]:
+                        if fn(ct[:160]):
                             return True
                         if len(seen) >= limit:
                             break
@@ -624,7 +697,7 @@ class WindowsBackend:
                     if not ct:
                         continue
                     text_seen += 1
-                    if needle in ct[:160]:
+                    if _folded_contains(needle, ct[:160]):
                         try:
                             r = c.rectangle()
                             out.append({"text": ct[:160],
@@ -1134,7 +1207,7 @@ class CdpRoute:
         # label walked through. Expand n't (straight/curly) to "not"
         # before splitting -- covers don't/can't/won't in every verb
         # sharing this tokenizer.
-        t = _strip_marks(str(text).lower())
+        t = _strip_marks(str(text).casefold())
         t = t.replace("n't", " not").replace("n\u2019t", " not")
         # Council 691: token alphabet must cover every letter the
         # floor counts -- [a-z + Arabic] discarded CJK/Greek/Hangul,
@@ -1446,7 +1519,10 @@ class Executor:
         if verb in ("wait_for_text", "assert_text", "assert_absent", "click_text", "if_text"):
             if not isinstance(s.get("text"), str) or not s["text"] or len(s["text"]) > 500:
                 raise PlanError(f"step_{i}_missing_text")
-            if not _visible(s["text"]):
+            if not _visible(s["text"]) or \
+                    not _folded(_visible(s["text"])):
+                # Cycle 693 council: diacritic/tatweel-only needle
+                # folds to nothing -- same universal-match class.
                 # Cycle 689 + council 3/3: visible-blank needle was a
                 # universal match -- wait_for_text " " passed instantly
                 # as a gate, if_text " " took the then-branch,
@@ -1774,7 +1850,7 @@ class Executor:
 
     @staticmethod
     def _norm_label(text):
-        return " ".join(_strip_marks(str(text).lower()).split())
+        return " ".join(_strip_marks(str(text).casefold()).split())
 
     def _bind_point(self, scope, limit, x, y, expect_text, prefix):
         # Cycle 678: one point-binding rule for click_xy and the
@@ -1831,9 +1907,7 @@ class Executor:
         # whole label expresses intent to perform it.
         if self._norm_label(label) != self._norm_label(needle) and \
                 CdpRoute._label_tokens(label) & \
-                {"not", "no", "never", "dont", "don", "without",
-                 "pas", "ne", "non", "jamais", "sans",
-                 "لا", "لن", "لم", "عدم", "بدون"}:
+                _NEGATION_TOKENS:
             return "negated_label"
         return None
 
@@ -1846,8 +1920,19 @@ class Executor:
         # a refusal (never skippable: proven type_paste mismatch
         # skipped, later click_xy proceeded and clicked).
         needle = _visible(text)
-        if not needle or not self.backend.contains_text(scope, needle, limit):
+        if not needle or not self._identity_present(needle, scope, limit):
             raise PlanError("expect_text_mismatch", category=category)
+
+    def _identity_present(self, needle, scope, limit):
+        fn = lambda line: _text_identity(needle, line)
+        match = getattr(self.backend, "contains_match", None)
+        if match is not None:
+            return match(scope, fn, limit)
+        return any(fn(t) for t in self.backend.texts(scope, limit))
+
+    def _identity_lines(self, needle, scope, limit):
+        return {t for t in self.backend.texts(scope, limit)
+                if _text_identity(needle, t)}
 
     def _require_foreground_scope(self, eff_scope):
         # Cycle 670: checks honoured the named scope (661) but delivery
@@ -2126,9 +2211,11 @@ class Executor:
                 # rejects (proven both). Fail closed to the full scan.
                 if s.get("scope", scope) == "foreground":
                     title_fn = getattr(b, "_foreground_title", None)
-                    if title_fn is not None and s["text"] in (title_fn() or "")[:160]:
+                    if title_fn is not None and _text_identity(
+                            s["text"], (title_fn() or "")[:160]):
                         break
-                if b.contains_text(s.get("scope", scope), s["text"], limit):
+                if self._identity_present(s["text"],
+                                          s.get("scope", scope), limit):
                     break
                 remaining = deadline - self.clock()
                 if remaining <= 0:
@@ -2150,13 +2237,19 @@ class Executor:
                          category="probe")
         elif verb == "assert_absent":
             lines, truncated = b.texts_ex(s.get("scope", scope), limit)
-            if truncated:
+            # Council 693: a 160-char line may be cut mid-needle --
+            # absence past the cut is unproven, refuse like count
+            # truncation rather than pass blind.
+            if truncated or any(len(t) >= 160 for t in lines):
                 raise PlanError("assert_absent_truncated_scan")
-            # Cycle 689 council: assert_text matches the visible
-            # needle (_expect strips), assert_absent matched raw --
-            # " Calculator " passed BOTH assert_text and
-            # assert_absent (proven). One needle semantics.
-            if any(_visible(s["text"]) in t for t in lines):
+            # Cycle 689: one needle semantics. Council 693:
+            # assert_absent is the safety probe -- fail on identity
+            # OR folded substring presence, ignoring negation, so
+            # it is monotonically stronger than the old raw check
+            # ("Do not save"/"Unsaved"/"SAVE" all fail absent
+            # "save"); never both-pass with assert_text.
+            if any(_text_identity(s["text"], t)
+                   or _folded_contains(s["text"], t) for t in lines):
                 raise PlanError("assert_absent_failed", category="probe")
         elif verb == "snapshot_text":
             return {"lines": b.texts(s.get("scope", scope), limit)}
@@ -2195,7 +2288,7 @@ class Executor:
             return {"lines": b.ocr(s.get("scope", scope))}
         elif verb == "if_text":
             eff_scope = s.get("scope", scope)
-            present = b.contains_text(eff_scope, s["text"], limit)
+            present = self._identity_present(s["text"], eff_scope, limit)
             branch = s.get("then", []) if present else s.get("else", [])
             done = []
             for ss in branch:
@@ -2220,12 +2313,20 @@ class Executor:
             eff_scope = s.get("scope", scope)
             self._require_foreground_scope(eff_scope)
             self._expect(s["expect_text"], eff_scope, limit)  # before paste
+            # Council 693: post-paste _expect could be satisfied by
+            # the pasted payload itself if focus moved -- require a
+            # pre-paste identity line to still be present after.
+            pre_lines = self._identity_lines(s["expect_text"],
+                                             eff_scope, limit)
             self._require_foreground_scope(eff_scope)  # focus may move in scan
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)  # before clipboard/paste
             self._activity_guard(plan, verb)  # 685: before clipboard
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
+            if pre_lines and not (pre_lines & self._identity_lines(
+                    s["expect_text"], eff_scope, limit)):
+                raise PlanError("expect_text_mismatch")
             if s.get("verify_payload", True) is not False:
                 chunk = s["text"][:40]
                 if chunk and not b.contains_text(eff_scope, chunk, limit):
