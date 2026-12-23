@@ -2123,11 +2123,19 @@ class TestCacheIdentityBinding(unittest.TestCase):
 
     def test_dangerous_cached_label_gated_at_click_time(self):
         ex, b = self._save_delete()
-        out = ex.run_plan({"plan_id": "ci2", "steps": [
+        # Cycle 688: confirmed on cache_selector gated nothing and
+        # was never stored -- foreign key, refused. Caching the
+        # dangerous label itself stays allowed; the gate is at
+        # click time (below), where confirmed is consumed.
+        out = ex.run_plan({"plan_id": "ci2x", "steps": [
             {"verb": "cache_selector", "cache_key": "btn", "x": 300, "y": 200,
              "expect_text": "Delete account", "confirmed": True}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("confirmed_not_for_cache_selector", out["error"])
+        out = ex.run_plan({"plan_id": "ci2", "steps": [
+            {"verb": "cache_selector", "cache_key": "btn", "x": 300, "y": 200,
+             "expect_text": "Delete account"}]})
         self.assertTrue(out["ok"], out)
-        # confirmed at cache time grants nothing later
         out = ex.run_plan({"plan_id": "ci3", "steps": [
             {"verb": "click_cached", "cache_key": "btn",
              "expect_text": "Delete account"}]})
@@ -2867,6 +2875,109 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
             {"verb": "assert_text", "text": "Calculator"}]})
         self.assertFalse(out["ok"], out)
         self.assertEqual(out["error"], "assert_absent_truncated_scan")
+
+
+    # ---- cycle 688: foreign keys refused, click_text expect enforced
+    def test_foreign_keys_refused_before_any_step(self):
+        cases = [
+            ({"verb": "key", "vk": 0x41, "expect_text": "Calculator",
+              "text": "delete everything"}, "text_not_for_key"),
+            ({"verb": "type_paste", "text": "hi", "expect_text": "Calculator",
+              "selector": "#password"}, "selector_not_for_type_paste"),
+            ({"verb": "send", "text": "salam", "confirmed": True,
+              "expect_text": "Calculator", "first": True},
+             "first_not_for_send"),
+            ({"verb": "send", "text": "salam", "confirmed": True,
+              "expect_text": "Calculator", "cache_key": "x"},
+             "cache_key_not_for_send"),
+            ({"verb": "assert_text", "text": "Calculator", "confirmed": True},
+             "confirmed_not_for_assert_text"),
+            ({"verb": "assert_text", "text": "Calculator", "vk": 13},
+             "vk_not_for_assert_text"),
+            ({"verb": "move", "x": 100, "y": 200, "expect_text": "Calculator",
+              "confirmed": True}, "confirmed_not_for_move"),
+            ({"verb": "open_app", "app": "calculator", "scope": "Settings"},
+             "scope_not_for_open_app"),
+            ({"verb": "read_file", "name": "a.txt", "scope": "foreground"},
+             "scope_not_for_read_file"),
+            ({"verb": "wait_ms", "ms": 1, "expect_text": "Calculator"},
+             "expect_text_not_for_wait_ms"),
+            ({"verb": "snapshot_text", "verify_payload": True},
+             "verify_payload_not_for_snapshot_text"),
+            ({"verb": "cdp_health", "expect_url": "https://example.com"},
+             "expect_url_not_for_cdp_health"),
+        ]
+        for n, (step, err) in enumerate(cases):
+            ex, b = make()
+            out = ex.run_plan({"plan_id": f"c688-{n}", "steps": [
+                {"verb": "click_xy", "expect_text": "Calculator",
+                 "x": 100, "y": 200}, step]})
+            self.assertFalse(out["ok"], (step, out))
+            self.assertIn(err, out["error"], (step, out))
+            # atomicity: whole-plan validation, zero backend effects
+            self.assertEqual(b.clicks, [], (step, out))
+            self.assertEqual(b.typed + b.sent, [], (step, out))
+
+    def test_foreign_keys_in_if_branches_refused(self):
+        for branch in ("then", "else"):
+            ex, b = make()
+            step = {"verb": "if_text", "text": "Calculator", branch: [
+                {"verb": "assert_text", "text": "Calculator", "x": 1}]}
+            out = ex.run_plan({"steps": [step]})
+            self.assertFalse(out["ok"], out)
+            self.assertIn("x_not_for_assert_text", out["error"])
+        # on_fail/retry are run_plan machinery, ignored in branches
+        ex, b = make()
+        out = ex.run_plan({"steps": [{"verb": "if_text", "text": "Calculator",
+            "then": [{"verb": "assert_text", "text": "ZZZ",
+                      "on_fail": "skip"}]}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("on_fail_not_for_assert_text", out["error"])
+
+    def test_click_text_expect_text_enforced(self):
+        ex, b = make({"foreground": ["Calculator", "Save"]})
+        out = ex.run_plan({"plan_id": "c688e1", "steps": [
+            {"verb": "click_text", "text": "Save",
+             "expect_text": "NonexistentWindow"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "expect_text_mismatch")
+        self.assertEqual(b.clicks, [])
+        # refusal is not skippable (identity, not probe)
+        out = ex.run_plan({"plan_id": "c688e2", "steps": [
+            {"verb": "click_text", "text": "Save",
+             "expect_text": "NonexistentWindow", "on_fail": "skip"},
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(b.clicks, [])
+        out = ex.run_plan({"plan_id": "c688e3", "steps": [
+            {"verb": "click_text", "text": "Save",
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(b.clicks), 1)
+        out = ex.run_plan({"plan_id": "c688e4", "steps": [
+            {"verb": "click_text", "text": "Save", "expect_text": "ab"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("expect_text_too_weak", out["error"])
+
+    def test_step_key_table_drift_guard(self):
+        # Council 688: table, STEP_KEYS and verb set must agree, so a
+        # new verb/key cannot reintroduce silent-ignore by omission.
+        self.assertEqual(set(exv2.STEP_ALLOWED_KEYS), exv2.ALLOWED_VERBS)
+        union = set(exv2._COMMON_KEYS)
+        for keys in exv2.STEP_ALLOWED_KEYS.values():
+            union |= keys
+        self.assertEqual(union, exv2.STEP_KEYS)
+        # every verb refuses at least one sampled foreign key
+        for verb in sorted(exv2.ALLOWED_VERBS):
+            allowed = exv2._COMMON_KEYS | exv2.STEP_ALLOWED_KEYS[verb]
+            foreign = sorted(exv2.STEP_KEYS - allowed)
+            if not foreign:
+                continue
+            ex, b = make()
+            step = {"verb": verb, foreign[0]: True}
+            out = ex.run_plan({"plan_id": f"c688m-{verb}", "steps": [step]})
+            self.assertFalse(out["ok"], (verb, foreign[0], out))
+
 
 
 

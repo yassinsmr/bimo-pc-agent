@@ -150,6 +150,59 @@ ALLOWED_VK = (TEXT_VK | TOGGLE_VK
 CONFIRMED_VK = {0x2E, 0x0D, 0x20, 0x08, 0x1B, 0x74, 0x2D} | TOGGLE_VK
 EXPECT_VK = ALLOWED_VK - TOGGLE_VK
 
+
+# Cycle 688 + council 3/3: a key valid for OTHER verbs was silently
+# ignored on a verb that never consumes it (proven: click_text with
+# expect_text naming an absent window clicked ok -- author believed
+# destination identity was bound; type_paste+selector pasted;
+# send+first/cache_key sent; assert_text+confirmed/vk ok; branch
+# assert+x/y ok). Unknown keys (672) and first-on-cdp (673) were
+# one-off patches of this class. Invariant: every accepted key must
+# change validation/gating/targeting/execution for THAT verb, else
+# refuse before any step. Table derived from consumption sites in
+# _validate_step/_run_step_inner/run_plan, not intuition: scope only
+# where a scope is read (not wait_ms/open/close/read_window/cdp_*/
+# read_file/list_dir), confirmed only where it gates (not move --
+# council 679 no hover gate; not cache_selector -- it granted
+# nothing and was never stored, council 678; not open/close),
+# first only click_text, verify_payload only send/submit.
+# Metadata keys (note/label) stay refused by decision: inert keys
+# are exactly the false-assurance class. click_text expect_text is
+# the one foreign key converted to enforcement instead of refusal
+# (council 688 contrarian: deleting a safety intent to satisfy the
+# validator leaves an unbound click) -- window identity, opt-in.
+_COMMON_KEYS = {"verb", "on_fail", "retry"}
+_SCOPED = {"scope"}
+STEP_ALLOWED_KEYS = {
+    "wait_ms": {"ms"},
+    "click_xy": _SCOPED | {"x", "y", "expect_text", "confirmed"},
+    "move": _SCOPED | {"x", "y", "expect_text"},
+    "cache_selector": _SCOPED | {"cache_key", "x", "y", "expect_text"},
+    "click_cached": _SCOPED | {"cache_key", "expect_text", "confirmed"},
+    "click_text": _SCOPED | {"text", "first", "confirmed", "expect_text"},
+    "type_paste": _SCOPED | {"text", "expect_text", "confirmed"},
+    "key": _SCOPED | {"vk", "expect_text", "confirmed"},
+    "wait_for_text": _SCOPED | {"text", "timeout_s", "poll_s"},
+    "assert_text": _SCOPED | {"text"},
+    "assert_absent": _SCOPED | {"text"},
+    "snapshot_text": _SCOPED,
+    "snapshot_elements": _SCOPED,
+    "open_app": {"app"},
+    "close_app": {"app", "expect_title"},
+    "read_window": {"app"},
+    "cdp_health": set(),
+    "cdp_page_text": {"expect_url"},
+    "cdp_click": {"selector", "expect_url", "confirmed"},
+    "cdp_type": {"selector", "text", "expect_url", "confirmed"},
+    "ocr_text": _SCOPED,
+    "if_text": _SCOPED | {"text", "then", "else"},
+    "read_file": {"name"},
+    "list_dir": {"name"},
+    "delete": {"name", "confirmed"},
+    "send": _SCOPED | {"text", "expect_text", "confirmed", "verify_payload"},
+    "submit": _SCOPED | {"text", "expect_text", "confirmed", "verify_payload"},
+}
+
 APP_RECIPES = {
     "calculator": {"launch": "calc.exe", "title_hint": "Calculator", "closable": True},
     "notepad":    {"launch": "notepad.exe", "title_hint": "Notepad", "closable": True},
@@ -1479,6 +1532,21 @@ class Executor:
                     raise PlanError(f"step_{i}_bad_macro_steps")
                 for j, ss in enumerate(sub):
                     self._validate_step(ss, j, depth + 1)
+        if verb == "click_text" and "expect_text" in s and not (
+                isinstance(s["expect_text"], str)
+                and len(_visible(s["expect_text"])) >= 3):
+            raise PlanError(f"step_{i}_click_text_expect_text_too_weak")
+        # Cycle 688: foreign-key refusal last, so the specific named
+        # refusals above (cache_key laundering, first-on-cdp, bool
+        # flags) keep their precise errors. Branch steps: on_fail/
+        # retry are run_plan machinery, never honored inside if_text
+        # branches -- foreign there too.
+        allowed = _COMMON_KEYS | STEP_ALLOWED_KEYS[verb]
+        if depth > 0:
+            allowed = allowed - {"on_fail", "retry"}
+        foreign = sorted(set(s) - allowed)
+        if foreign:
+            raise PlanError(f"step_{i}_{foreign[0]}_not_for_{verb}")
         if verb == "delete":
             raise PlanError(f"step_{i}_delete_not_implemented")
 
@@ -1836,6 +1904,11 @@ class Executor:
             return {"clicked": el["text"][:80]}
         elif verb == "click_text":
             self._require_foreground_scope(s.get("scope", scope))
+            if "expect_text" in s:
+                # Cycle 688: opt-in window identity, enforced (was
+                # silently ignored pre-688, proven click under an
+                # absent expect_text). Refusal, never skippable.
+                self._expect(s["expect_text"], s.get("scope", scope), limit)
             # Cycle 686 + council 3/3: substring recall clicked
             # negated/derived labels ("save"->"Do not save",
             # "saved"->"Unsaved changes", proven) -- the identity
