@@ -4471,9 +4471,7 @@ console.log(JSON.stringify(out));
             self.assertTrue(exv2._absent_identity(needle, line),
                             (needle, line))
         for needle, line in [
-                ("500", "- five..\n- zero..\n- zero.."),
-                ("500", "- five. items\n- zero. items\n"
-                        "- zero. items")]:
+                ("500", "- five..\n- zero..\n- zero..")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
         self.assertFalse(exv2._text_identity(
@@ -4511,12 +4509,44 @@ console.log(JSON.stringify(out));
         for needle, line in [
                 ("500", "- five items\n- zero files\n"
                         "- zero items"),
-                ("500", "- five items\n- zero\n- zero"),
                 ("500", "- five\nheader\n- zero\n- zero")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
         self.assertFalse(exv2._text_identity(
             "500", "- five\n- zero\n- zero"))
+
+
+    def test_cycle713_suffix_punctuation(self):
+        # Cycle 713 + council 3/3 adopt (A2: period only
+        # with same suffix, no further punctuation; A3
+        # discard-remainder narrowed). Pre-fix proven
+        # False vs 500: period+suffix, mixed empty/common
+        # suffix, trailing period after suffix.
+        for needle, line in [
+                ("500", "- five. items\n- zero. items\n"
+                        "- zero. items"),
+                ("500", "- five items\n- zero\n- zero items"),
+                ("500", "- five\n- zero items\n- zero"),
+                ("500", "- five items.\n- zero items.\n"
+                        "- zero items."),
+                ("500", "- five. items\n- zero items\n"
+                        "- zero. items"),
+                ("50", "- five. items\n- zero"),
+                ("items", "- five. items\n- zero\n"
+                          "- zero. items")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500", "- five items\n- zero files\n- zero"),
+                ("500", "- five, items\n- zero, items\n"
+                        "- zero, items"),
+                ("500", "- five items..\n- zero items..\n"
+                        "- zero items..")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        self.assertFalse(exv2._text_identity(
+            "500", "- five. items\n- zero. items\n"
+                   "- zero. items"))
 
 
 if __name__ == "__main__":

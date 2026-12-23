@@ -2153,6 +2153,14 @@ def _absent_spaced_glued(t):
     # identical on every line (all empty or same words);
     # period+suffix and mixed empty/non-empty suffix stay
     # parked. Absent-only; suffix preserved in output.
+    # Cycle 713 + council 3/3 adopt (A2 condition: period
+    # only with the same suffix, no further punctuation
+    # variants; A3 discard-remainder narrowed by chair):
+    # period+suffix, mixed empty/common suffix, and one
+    # trailing period after the suffix all laundered
+    # (proven). Rule: separator ./: optional, suffix set
+    # subset of {empty, one common suffix} after stripping
+    # one trailing period; differing suffixes still block.
     _ws = "[ \t\u00a0\u066c]"
     _marker_re = re.compile(
         r"^" + _ws + r"*(-" + _ws + r"+\[[ xX](?: v\d+)?\]|"
@@ -2163,8 +2171,8 @@ def _absent_spaced_glued(t):
 
     def _suffix_ok(m):
         suf = (m.group(4) or "").strip().lower()
-        if m.group(3) == "." and suf:
-            return None
+        if suf.endswith("."):
+            suf = suf[:-1].strip()
         if suf and not re.fullmatch(
                 r"[^\W\d_]+(?:[ \t]+[^\W\d_]+){0,2}", suf):
             return None
@@ -2191,9 +2199,9 @@ def _absent_spaced_glued(t):
             if not _m2 or _suffix_ok(_m2) is None:
                 break
             _grp.append(_m2); _j += 1
-        _sufs = {_suffix_ok(g) for g in _grp}
-        if len(_grp) >= 2 and len(_sufs) == 1:
-            _suf = _sufs.pop()
+        _sufs = {_suffix_ok(g) for g in _grp} - {""}
+        if len(_grp) >= 2 and len(_sufs) <= 1:
+            _suf = _sufs.pop() if _sufs else ""
             _out.append(" ".join(g.group(2) for g in _grp) +
                         (" " + _suf if _suf else ""))
         else:
