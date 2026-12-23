@@ -2288,5 +2288,100 @@ class TestMoveIdentity679(unittest.TestCase):
         self.assertFalse(out["ok"]); self.assertIn("ambiguous", out["error"])
 
 
+
+class TestMouseDown680(unittest.TestCase):
+    # Council 680: synthetic input interleaved with a held physical
+    # drag. Every guarded verb refuses while a button is down --
+    # override_activity/confirmed do not waive, on_fail cannot skip.
+    def _ex(self):
+        ex, b = make({"foreground": ["App", "Save", "Delete account"]})
+        b.elements_list = [
+            {"text": "Save", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Delete account", "x": 300, "y": 200, "type": "Button"}]
+        calls = []
+        ex.cdp = exv2.CdpRoute(transport=lambda js: calls.append(js) or "ok")
+        return ex, b, calls
+
+    def test_every_guarded_verb_refuses_button_down(self):
+        steps = [
+            {"verb": "click_xy", "x": 100, "y": 200, "expect_text": "Save"},
+            {"verb": "click_text", "text": "Save"},
+            {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"},
+            {"verb": "type_paste", "text": "salam"},
+            {"verb": "key", "vk": 0x41},
+            {"verb": "send", "text": "salam", "confirmed": True,
+             "expect_text": "Save"},
+            {"verb": "submit", "text": "salam", "confirmed": True,
+             "expect_text": "Save"},
+            {"verb": "open_app", "app": "calculator"},
+            {"verb": "close_app", "app": "notepad",
+             "expect_title": "Untitled - Notepad"},
+            {"verb": "cdp_click", "selector": "#go",
+             "expect_url": "example.test"},
+            {"verb": "cdp_type", "selector": "#in", "text": "x",
+             "expect_url": "example.test"},
+        ]
+        for n, step in enumerate(steps):
+            ex, b, calls = self._ex()
+            b.mouse_down = True; b.last_input_age = 10  # held-still drag
+            out = ex.run_plan({"plan_id": f"md{n}",
+                               "override_activity": True, "steps": [step]})
+            self.assertFalse(out["ok"], step)
+            self.assertIn("mouse_button_down", out["error"], step)
+            self.assertEqual(b.clicks + b.moves + b.typed + b.keys
+                             + b.launched + b.closed + b.sent, [], step)
+            self.assertEqual(calls, [], step)
+
+    def test_click_cached_refuses_and_keeps_cache(self):
+        ex, b, _ = self._ex()
+        out = ex.run_plan({"plan_id": "mdc1", "steps": [
+            {"verb": "cache_selector", "cache_key": "k", "x": 100,
+             "y": 200, "expect_text": "Save"}]})
+        self.assertTrue(out["ok"], out)
+        b.mouse_down = True
+        out = ex.run_plan({"plan_id": "mdc2", "steps": [
+            {"verb": "click_cached", "cache_key": "k",
+             "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertIn("mouse_button_down",
+                                                  out["error"])
+        self.assertEqual(b.clicks, []); self.assertIn("k", ex.cache)
+
+    def test_refusal_never_on_fail_skipped(self):
+        for n, step in enumerate((
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": "Save", "on_fail": "skip"},
+                {"verb": "type_paste", "text": "salam",
+                 "on_fail": "skip"})):
+            ex, b, _ = self._ex(); b.mouse_down = True
+            out = ex.run_plan({"plan_id": f"mds{n}", "steps": [
+                step, {"verb": "wait_ms", "ms": 1}]})
+            self.assertFalse(out["ok"], step)
+            self.assertEqual(b.clicks + b.typed, [])
+
+    def test_read_only_verbs_still_run_button_down(self):
+        ex, b, _ = self._ex(); b.mouse_down = True
+        out = ex.run_plan({"plan_id": "mdr", "steps": [
+            {"verb": "cache_selector", "cache_key": "k", "x": 100,
+             "y": 200, "expect_text": "Save"},
+            {"verb": "snapshot_text"}, {"verb": "assert_text",
+                                         "text": "Save"}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.clicks, [])
+
+    def test_released_and_sequential_clicks_pass(self):
+        ex, b, _ = self._ex(); b.mouse_down = True
+        out = ex.run_plan({"plan_id": "mdp1", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Save"}]})
+        self.assertFalse(out["ok"])
+        b.mouse_down = False  # drag released: fresh plan re-binds
+        out = ex.run_plan({"plan_id": "mdp2", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Save"},
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Save"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(100, 200), (100, 200)])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

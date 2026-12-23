@@ -69,6 +69,22 @@ INPUT_VERBS = {"click_xy", "click_cached", "click_text", "type_paste", "key",
 # own-input record -- a slow launch would otherwise explain away
 # Yassin's real typing during it and the next click would land.
 ACTIVITY_GUARDED_VERBS = INPUT_VERBS | {"open_app", "close_app"}
+# Cycle 680 + council 3/3: synthetic input interleaved with a held
+# physical gesture. click_xy/click_cached/click_text executed ok
+# while a mouse button was held still mid-drag (activity guard
+# passes: age grows while held) -- backend click SetCursorPos
+# relocates his drag and the synthetic UP releases it at the
+# executor target (file/selection dropped there, target then
+# activated). Same class: type_paste/key/send/submit (paste
+# replaces the dragged selection, Enter confirms, Escape cancels),
+# open_app (foreground theft changes the drop target), close_app
+# (destroys drag source/target), cdp_click/cdp_type (2-1: DOM
+# activation under a same-page drag). Read-only verbs
+# (cache_selector, snapshots, asserts, reads, ocr, cdp_page_text)
+# inject nothing and stay unguarded. Refusal is NOT waivable by
+# override_activity/confirmed -- consent granted before the drag
+# began is not consent to hijack it -- and never on_fail-skipped.
+MOUSE_UP_GUARDED_VERBS = ACTIVITY_GUARDED_VERBS
 FORBIDDEN_KEYS = {"shell", "cmd", "command", "exec", "script", "exe", "url_exec"}
 # Cycle 672 council: a typo'd safety flag (override_activty,
 # dry_rnu, frist) was silently dropped and the plan ran with
@@ -454,13 +470,26 @@ class WindowsBackend:
             raise PlanError("uia_unavailable")
 
     def click(self, x, y):
+        # Council 680: guard at the primitive too, immediately
+        # before SetCursorPos, so no future verb can forget it.
+        # GetAsyncKeyState cannot distinguish physical from
+        # synthetic; our own DOWN..UP is synchronous, and the UP
+        # is finally-guaranteed so a stuck synthetic button cannot
+        # false-refuse every later step. Residual TOCTOU (press
+        # between check and SetCursorPos) is narrowed, not atomic.
+        if self.mouse_button_down():
+            raise PlanError("click_mouse_button_down")
         import ctypes
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
         ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
-        time.sleep(0.015)
-        ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
+        try:
+            time.sleep(0.015)
+        finally:
+            ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
 
     def move(self, x, y):
+        if self.mouse_button_down():
+            raise PlanError("move_mouse_button_down")
         import ctypes
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
 
@@ -1501,6 +1530,14 @@ class Executor:
         if age is not None and age < 2.0 and own_age > age + 0.5:
             raise PlanError("yassin_active_on_pc")
 
+    def _require_mouse_up(self, verb):
+        # Cycle 680: checked early (fail-fast before slow identity
+        # scans, council 2-1) and again immediately before delivery
+        # (authoritative: a drag may start during the scan).
+        down = getattr(self.backend, "mouse_button_down", None)
+        if down is not None and down():
+            raise PlanError(f"{verb}_mouse_button_down")
+
     # ---- one step
     def run_step(self, s, plan, scope, limit):
         # Council 674 (adv3): stamp own-input at verb COMPLETION --
@@ -1515,6 +1552,8 @@ class Executor:
     def _run_step_inner(self, s, plan, scope, limit):
         verb, b = s["verb"], self.backend
         self._activity_guard(plan, verb)
+        if verb in MOUSE_UP_GUARDED_VERBS:
+            self._require_mouse_up(verb)
         if verb == "wait_ms":
             # Cycle 657: plain sleep ignored cancel for up to 10s (proven:
             # cancel at 0.1s during wait_ms 3000 still took the full 3s).
@@ -1548,6 +1587,7 @@ class Executor:
                 raise PlanError(
                     "click_xy_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(eff_scope)
+            self._require_mouse_up(verb)
             b.click(s["x"], s["y"])
             return {"clicked": label[:80]}
         elif verb == "move":
@@ -1561,9 +1601,7 @@ class Executor:
             # waivable by override_activity), land on the bound center.
             self._activity_guard(plan, verb)
             self._require_foreground_scope(eff_scope)
-            down = getattr(b, "mouse_button_down", None)
-            if down is not None and down():
-                raise PlanError("move_mouse_button_down")
+            self._require_mouse_up(verb)
             b.move(el["x"], el["y"])
             return {"hovered": el["text"][:80]}
         elif verb == "cache_selector":
@@ -1603,6 +1641,7 @@ class Executor:
                 raise PlanError(
                     "click_cached_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(eff_scope)
+            self._require_mouse_up(verb)
             b.click(el["x"], el["y"])
             return {"clicked": el["text"][:80]}
         elif verb == "click_text":
@@ -1621,6 +1660,7 @@ class Executor:
                     CdpRoute._dangerous_label(els[0]["text"]):
                 raise PlanError("click_text_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(s.get("scope", scope))
+            self._require_mouse_up(verb)
             b.click(els[0]["x"], els[0]["y"])
             return {"clicked": els[0]["text"][:80]}
         elif verb == "type_paste":
@@ -1632,6 +1672,7 @@ class Executor:
                 # mirroring key Enter / send.
                 self._expect(s["expect_text"], eff_scope, limit)
                 self._require_foreground_scope(eff_scope)
+            self._require_mouse_up(verb)
             b.type_paste(s["text"])
         elif verb == "key":
             self._require_foreground_scope(s.get("scope", scope))
@@ -1641,6 +1682,7 @@ class Executor:
                 # foreground and could send there (proven for send).
                 self._expect(s["expect_text"], s.get("scope", scope), limit)
             self._require_foreground_scope(s.get("scope", scope))
+            self._require_mouse_up(verb)
             b.key(s["vk"])
         elif verb == "wait_for_text":
             deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
@@ -1698,8 +1740,10 @@ class Executor:
         elif verb == "snapshot_elements":
             return {"elements": b.elements(s.get("scope", scope), limit)}
         elif verb == "open_app":
+            self._require_mouse_up(verb)
             b.launch(s["app"])
         elif verb == "close_app":
+            self._require_mouse_up(verb)
             b.close(s["app"], s["expect_title"])
         elif verb == "read_window":
             return {"lines": b.texts(APP_RECIPES[s["app"]]["title_hint"], limit)}
@@ -1711,10 +1755,12 @@ class Executor:
             # Cycle 671: verify+act bind to one resolved target inside
             # click_selector; separate expect_url/click evals could hit
             # different tabs.
+            self._require_mouse_up(verb)
             return {"result": self.cdp.click_selector(
                 s["selector"], s["expect_url"],
                 confirmed=s.get("confirmed") is True)}
         elif verb == "cdp_type":
+            self._require_mouse_up(verb)
             return {"result": self.cdp.type_selector(
                 s["selector"], s["text"], s["expect_url"],
                 confirmed=s.get("confirmed") is True)}
@@ -1748,6 +1794,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)
             self._expect(s["expect_text"], eff_scope, limit)  # before paste
             self._require_foreground_scope(eff_scope)  # focus may move in scan
+            self._require_mouse_up(verb)
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
             if s.get("verify_payload", True) is not False:
@@ -1755,6 +1802,7 @@ class Executor:
                 if chunk and not b.contains_text(eff_scope, chunk, limit):
                     raise PlanError("send_payload_not_visible")
             self._require_foreground_scope(eff_scope)  # last check pre-Enter
+            self._require_mouse_up(verb)  # drag may start during verify
             b.key(0x0D)
             if hasattr(b, "sent"):
                 b.sent.append(s["text"])
@@ -1913,6 +1961,7 @@ class Executor:
                 # not be on_fail-skipped into ok=True with later steps
                 # proceeding on an action that never happened.
                 if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
+                        and not str(last).endswith("_mouse_button_down") \
                         and not (s["verb"] == "move"
                                  and str(last) == "yassin_active_on_pc") \
                         and str(last) not in ("cancelled", "plan_deadline_exceeded",
