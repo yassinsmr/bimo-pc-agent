@@ -1759,5 +1759,106 @@ class TestCycle672StrictTypes(unittest.TestCase):
         self.assertEqual(b.clicks, [])
 
 
+class TestCycle673CdpElementIdentity(unittest.TestCase):
+    """Cycle 673: CDP click/type took the first selector match with
+    no ambiguity/label guard (".btn" clicked "Delete account" first
+    of two, unconfirmed; cdp_type wiped a draft in first of two
+    fields -- proven executing the exact JS under a node stub)."""
+
+    def _cdp(self, ret):
+        calls = []
+        def transport(js):
+            calls.append(js)
+            return "https://example.test/" if "location.href" in js else ret
+        return exv2.CdpRoute(transport=transport), calls
+
+    def test_return_codes_map_distinctly(self):
+        for ret, err in (("ambiguous", "cdp_selector_ambiguous"),
+                         ("dangerous", "cdp_dangerous_label_needs_confirmed_true"),
+                         ("disabled", "cdp_element_disabled"),
+                         ("not_visible", "cdp_element_not_visible"),
+                         ("bad_selector", "cdp_bad_selector"),
+                         ("not_found", "cdp_selector_not_found"),
+                         ("garbage", "cdp_eval_failed")):
+            cdp, _ = self._cdp(ret)
+            with self.assertRaises(exv2.PlanError) as cm:
+                cdp.click_selector(".btn", "example.test")
+            self.assertIn(err, str(cm.exception), ret)
+        for ret, err in (("ambiguous", "cdp_selector_ambiguous"),
+                         ("overwrite", "cdp_overwrite_needs_confirmed_true"),
+                         ("password", "cdp_password_needs_confirmed_true"),
+                         ("not_editable", "cdp_not_editable"),
+                         ("type_failed", "cdp_type_failed"),
+                         ("type_unverified", "cdp_type_unverified"),
+                         ("garbage", "cdp_eval_failed")):
+            cdp, _ = self._cdp(ret)
+            with self.assertRaises(exv2.PlanError) as cm:
+                cdp.type_selector(".field", "x", "example.test")
+            self.assertIn(err, str(cm.exception), ret)
+
+    def test_js_unique_label_actionable_one_eval(self):
+        cdp, calls = self._cdp("clicked")
+        cdp.click_selector(".btn", "example.test")
+        js = [c for c in calls if "querySelectorAll" in c][0]
+        self.assertNotIn("querySelector(", js.replace("querySelectorAll(", ""))
+        self.assertLess(js.index("url_mismatch"), js.index("querySelectorAll"))
+        self.assertLess(js.index("querySelectorAll"), js.index("dangerous"))
+        self.assertLess(js.index("dangerous"), js.index(".click()"))
+        self.assertIn("aria-label", js)
+        self.assertIn("getClientRects", js)
+
+    def test_confirmed_plumbing_exact_bool(self):
+        for confirmed, literal in ((False, "if(!false)"), (True, "if(!true)")):
+            cdp, calls = self._cdp("clicked")
+            cdp.click_selector(".btn", "example.test", confirmed=confirmed)
+            js = [c for c in calls if "querySelectorAll" in c][0]
+            self.assertIn(literal, js)
+        # dispatch: confirmed absent -> false in JS
+        calls = []
+        def transport(js):
+            calls.append(js)
+            return "https://example.test/" if "location.href" in js else "clicked"
+        ex = exv2.Executor(exv2.FakeBackend(), tempfile.mkdtemp(),
+                           cdp=exv2.CdpRoute(transport=transport))
+        out = ex.run_plan({"plan_id": "ci673", "steps": [
+            {"verb": "cdp_click", "selector": ".btn",
+             "expect_url": "example.test"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertIn("if(!false)", [c for c in calls if "querySelectorAll" in c][0])
+
+    def test_first_rejected_on_cdp_and_token_labels(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "f673", "steps": [
+            {"verb": "cdp_click", "selector": ".btn", "first": True,
+             "expect_url": "example.test"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("first_not_supported", out["error"])
+        self.assertFalse(exv2.CdpRoute._dangerous_label("Sender settings"))
+        self.assertTrue(exv2.CdpRoute._dangerous_label("Delete account"))
+        self.assertTrue(exv2.CdpRoute._dangerous_label("حذف الحساب"))
+        self.assertTrue(exv2.CdpRoute._dangerous_label("Supprimer"))
+
+    def test_click_text_matched_label_checked(self):
+        ex, b = make({"foreground": ["App", "Save and delete draft"]})
+        out = ex.run_plan({"plan_id": "ct673", "steps": [
+            {"verb": "click_text", "text": "Save"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("dangerous_label", out["error"])
+        self.assertEqual(b.clicks, [])
+
+    def test_cdp_refusal_not_on_fail_skipped(self):
+        calls = []
+        def transport(js):
+            calls.append(js)
+            return "https://example.test/" if "location.href" in js else "dangerous"
+        ex = exv2.Executor(exv2.FakeBackend(), tempfile.mkdtemp(),
+                           cdp=exv2.CdpRoute(transport=transport))
+        out = ex.run_plan({"plan_id": "sk673", "steps": [
+            {"verb": "cdp_click", "selector": ".btn", "on_fail": "skip",
+             "expect_url": "example.test"},
+            {"verb": "wait_ms", "ms": 0}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

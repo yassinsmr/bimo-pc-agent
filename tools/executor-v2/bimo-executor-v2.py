@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import hashlib, json, math, os, secrets, threading, time
+import hashlib, json, math, os, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -787,31 +787,126 @@ class CdpRoute:
                 "return 'url_mismatch';"
                 % json.dumps({**pin, "port": want_port, "defport": default_port}))
 
-    def click_selector(self, selector, expect_url=None):
+    # Cycle 673: element identity is uniqueness + label, not first
+    # match. querySelector took the FIRST match with no ambiguity
+    # guard (click_text has one) and validation checked dangerous
+    # words only in the selector string -- selector ".btn" clicked
+    # "Delete account" (first of two, second "Save") with no
+    # confirmed=true, and cdp_type selectAll+insertText wiped a
+    # draft in the first of two fields (both proven executing the
+    # exact JS under a node DOM stub). Council 673 conditions:
+    # count+label+act in ONE eval with the URL guard (no DOM TOCTOU),
+    # no `first` escape (CSS is the narrowing language), confirmed
+    # exact-bool default False, distinct error codes, unknown return
+    # is eval failure never not_found. The Python selector-word check
+    # stays as earlier-failing defense in depth.
+    DANGEROUS_LABELS = ["send", "delete", "submit", "remove", "discard",
+                        "pay", "envoyer", "supprimer",
+                        "إرسال", "حذف", "دفع"]
+
+    @staticmethod
+    def _label_tokens(text):
+        # Council 673: token-boundary matching -- substring tripped on
+        # "Sender settings" (send) and trains reflexive confirmed=true.
+        return set(re.split(r"[^a-z\u0600-\u06ff]+",
+                            str(text).lower().replace("\u200b", ""))) - {""}
+
+    @classmethod
+    def _dangerous_label(cls, text):
+        return bool(cls._label_tokens(text) & set(cls.DANGEROUS_LABELS))
+
+    @classmethod
+    def _unique_js(cls, selector):
+        return ("let _els;try{_els=document.querySelectorAll(%s)}"
+                "catch(_e){return 'bad_selector'}"
+                "if(!_els.length)return 'not_found';"
+                "if(_els.length>1)return 'ambiguous';const e=_els[0];"
+                % json.dumps(selector))
+
+    def click_selector(self, selector, expect_url=None, confirmed=False):
         target = self.expect_url(expect_url) if expect_url else None
         guard = self._guard_js(expect_url) if expect_url else ""
-        js = ("(()=>{%sconst e=document.querySelector(%s);if(!e)return 'not_found';"
+        # Council 673: label binding on the RESOLVED element (text/
+        # value/aria-label/title/alt, token-matched; empty label is
+        # unknown and needs confirmed), actionability (disabled/
+        # aria-disabled/not rendered refuse -- e.click() fires on
+        # hidden and no-ops on disabled while reporting "clicked").
+        # confirmed waives the label gate only, never uniqueness or
+        # actionability. Count is over ALL matches (2-1 council):
+        # visibility-filtered uniqueness is a bypass surface.
+        js = ("(()=>{%s%s"
+              "if(e.disabled||(e.getAttribute&&"
+              "e.getAttribute('aria-disabled')==='true'))return 'disabled';"
+              "if(e.getClientRects&&!e.getClientRects().length)"
+              "return 'not_visible';"
+              "if(!%s){const _lab=((e.innerText||e.textContent||'')+' '+"
+              "(e.value||'')+' '+(e.getAttribute?e.getAttribute('aria-label')||'':'')"
+              "+' '+(e.title||'')+' '+(e.alt||''))"
+              ".toLowerCase().replace(/\\u200b/g,'');"
+              "const _tok=new Set(_lab.split(/[^a-z\\u0600-\\u06ff]+/));"
+              "if(!_lab.trim()||%s.some(_w=>_tok.has(_w)))return 'dangerous'}"
               "e.scrollIntoView();e.click();return 'clicked'})()"
-              ) % (guard, json.dumps(selector))
+              ) % (guard, self._unique_js(selector),
+                   json.dumps(confirmed is True),
+                   json.dumps(self.DANGEROUS_LABELS))
         r = self._eval(js, target)
-        if r == "url_mismatch":
-            raise PlanError("cdp_url_mismatch")
+        errors = {"url_mismatch": "cdp_url_mismatch",
+                  "not_found": "cdp_selector_not_found",
+                  "ambiguous": "cdp_selector_ambiguous",
+                  "dangerous": "cdp_dangerous_label_needs_confirmed_true",
+                  "disabled": "cdp_element_disabled",
+                  "not_visible": "cdp_element_not_visible",
+                  "bad_selector": "cdp_bad_selector"}
+        if r in errors:
+            raise PlanError(errors[r])
         if r != "clicked":
-            raise PlanError("cdp_selector_not_found")
+            raise PlanError("cdp_eval_failed")
         return r
 
-    def type_selector(self, selector, text, expect_url=None):
+    def type_selector(self, selector, text, expect_url=None, confirmed=False):
         target = self.expect_url(expect_url) if expect_url else None
         guard = self._guard_js(expect_url) if expect_url else ""
-        js = ("(()=>{%sconst e=document.querySelector(%s);if(!e)return 'not_found';"
-              "e.focus();document.execCommand('selectAll',false,null);"
-              "document.execCommand('insertText',false,%s);return 'typed'})()"
-              ) % (guard, json.dumps(selector), json.dumps(text))
+        # Council 673: uniqueness does not fix destruction in the
+        # RIGHT field -- selectAll+insertText is deletion of an
+        # existing draft, so a non-empty differing value (and any
+        # password field) needs confirmed; editable-only (text-like
+        # input/textarea/contentEditable, not disabled/readOnly);
+        # focus verified before selectAll; execCommand results and
+        # the post-value verified, never silent "typed".
+        js = ("(()=>{%s%sconst _txt=%s,_conf=%s;"
+              "const _tag=(e.tagName||'').toLowerCase(),"
+              "_type=(e.type||'').toLowerCase();"
+              "const _ed=e.isContentEditable||_tag==='textarea'||"
+              "(_tag==='input'&&['','text','search','email','url','tel',"
+              "'number','password'].includes(_type));"
+              "if(!_ed||e.disabled||e.readOnly)return 'not_editable';"
+              "if(_type==='password'&&!_conf)return 'password';"
+              "const _cur=(e.value!==undefined?e.value:e.textContent)||'';"
+              "if(_cur&&_cur!==_txt&&!_conf)return 'overwrite';"
+              "e.focus();if(document.activeElement!==e)return 'type_failed';"
+              "if(!document.execCommand('selectAll',false,null))"
+              "return 'type_failed';"
+              "if(!document.execCommand('insertText',false,_txt))"
+              "return 'type_failed';"
+              "const _after=(e.value!==undefined?e.value:e.textContent)||'';"
+              "if(_after!==_txt)return 'type_unverified';"
+              "return 'typed'})()"
+              ) % (guard, self._unique_js(selector), json.dumps(text),
+                   json.dumps(confirmed is True))
         r = self._eval(js, target)
-        if r == "url_mismatch":
-            raise PlanError("cdp_url_mismatch")
+        errors = {"url_mismatch": "cdp_url_mismatch",
+                  "not_found": "cdp_selector_not_found",
+                  "ambiguous": "cdp_selector_ambiguous",
+                  "bad_selector": "cdp_bad_selector",
+                  "not_editable": "cdp_not_editable",
+                  "password": "cdp_password_needs_confirmed_true",
+                  "overwrite": "cdp_overwrite_needs_confirmed_true",
+                  "type_failed": "cdp_type_failed",
+                  "type_unverified": "cdp_type_unverified"}
+        if r in errors:
+            raise PlanError(errors[r])
         if r != "typed":
-            raise PlanError("cdp_selector_not_found")
+            raise PlanError("cdp_eval_failed")
         return r
 
 
@@ -1003,12 +1098,15 @@ class Executor:
                 raise PlanError(f"step_{i}_send_needs_expect_text")
             if isinstance(s.get("text"), str) and ("\n" in s["text"] or "\r" in s["text"]):
                 raise PlanError(f"step_{i}_send_newline_forbidden")
+        # Cycle 673: one dangerous-label list for click_text, the CDP
+        # selector check and the in-page CDP label check -- divergent
+        # lists are how ".btn" -> "Delete account" slipped through.
         if verb == "click_text" and isinstance(s.get("text"), str) and \
-                any(w in s["text"].lower() for w in ("send", "delete", "submit", "إرسال", "حذف")) \
+                CdpRoute._dangerous_label(s["text"]) \
                 and s.get("confirmed") is not True:
             raise PlanError(f"step_{i}_dangerous_label_needs_confirmed_true")
         if verb == "cdp_click" and isinstance(s.get("selector"), str) and \
-                any(w in s["selector"].lower() for w in ("send", "delete", "submit")) \
+                CdpRoute._dangerous_label(s["selector"]) \
                 and s.get("confirmed") is not True:
             raise PlanError(f"step_{i}_dangerous_selector_needs_confirmed_true")
         if verb == "click_cached" and not (isinstance(s.get("expect_text"), str) and s["expect_text"]):
@@ -1042,6 +1140,10 @@ class Executor:
                     or not math.isfinite(s.get("poll_s", 0.05)) \
                     or s.get("poll_s", 0.05) < 0.05:
                 raise PlanError(f"step_{i}_poll_too_fast")
+        if verb in ("cdp_click", "cdp_type") and "first" in s:
+            # Council 673: `first` is silently ignored by CDP verbs;
+            # an author believing it applied re-creates the defect.
+            raise PlanError(f"step_{i}_first_not_supported_for_cdp")
         if verb in ("cdp_click", "cdp_type"):
             if not isinstance(s.get("selector"), str) or not s["selector"] or len(s["selector"]) > 500:
                 raise PlanError(f"step_{i}_bad_selector")
@@ -1252,6 +1354,13 @@ class Executor:
                 raise PlanError("click_text_not_found")
             if len(els) > 1 and s.get("first") is not True:
                 raise PlanError("click_text_ambiguous")
+            # Council 673: validation checks the author's needle;
+            # needle "Save" matching element "Save and delete draft"
+            # passed. The matched element's label is the evidence;
+            # first=true waives ambiguity, never the label.
+            if s.get("confirmed") is not True and \
+                    CdpRoute._dangerous_label(els[0]["text"]):
+                raise PlanError("click_text_dangerous_label_needs_confirmed_true")
             self._require_foreground_scope(s.get("scope", scope))
             b.click(els[0]["x"], els[0]["y"])
             return {"clicked": els[0]["text"][:80]}
@@ -1336,11 +1445,13 @@ class Executor:
             # Cycle 671: verify+act bind to one resolved target inside
             # click_selector; separate expect_url/click evals could hit
             # different tabs.
-            return {"result": self.cdp.click_selector(s["selector"],
-                                                      s["expect_url"])}
+            return {"result": self.cdp.click_selector(
+                s["selector"], s["expect_url"],
+                confirmed=s.get("confirmed") is True)}
         elif verb == "cdp_type":
-            return {"result": self.cdp.type_selector(s["selector"], s["text"],
-                                                     s["expect_url"])}
+            return {"result": self.cdp.type_selector(
+                s["selector"], s["text"], s["expect_url"],
+                confirmed=s.get("confirmed") is True)}
         elif verb == "ocr_text":
             return {"lines": b.ocr(s.get("scope", scope))}
         elif verb == "if_text":
@@ -1532,8 +1643,16 @@ class Executor:
             if last is not None:
                 rec = {"verb": s["verb"], "ok": False, "error": _sanitize_error(last),
                        "ms": round((time.time() - ts) * 1000)}
+                # Council 673: a dangerous/ambiguous CDP refusal must
+                # not be on_fail-skipped into ok=True with later steps
+                # proceeding on an action that never happened.
                 if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
-                        and str(last) not in ("cancelled", "plan_deadline_exceeded"):
+                        and str(last) not in ("cancelled", "plan_deadline_exceeded",
+                                              "cdp_selector_ambiguous",
+                                              "cdp_dangerous_label_needs_confirmed_true",
+                                              "cdp_overwrite_needs_confirmed_true",
+                                              "cdp_password_needs_confirmed_true",
+                                              "cdp_type_unverified"):
                     # cycle 657/659: cancel/deadline never skip
                     rec["skipped"] = True
                     results.append(rec)
