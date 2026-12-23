@@ -4436,8 +4436,6 @@ console.log(JSON.stringify(out));
                 ("8000", "total 1kb"), ("8001", "total 1KB"),
                 ("-8000", "total 1KB"),
                 ("8000", "total 1KB%"),
-                ("50", "- five\n- zero"),
-                ("500", "1. five\n3. zero\n4. zero"),
                 ("500", "- five apples\n- zero oranges\n"
                         "- zero returns"),
                 ("500", "-five\n-zero\n-zero")]:
@@ -4473,20 +4471,52 @@ console.log(JSON.stringify(out));
             self.assertTrue(exv2._absent_identity(needle, line),
                             (needle, line))
         for needle, line in [
-                ("50", "- [ ] five\n- [ ] zero"),
-                ("50", "+ five\n+ zero"),
-                ("50", "1: five\n2: zero"),
-                ("500", "a. five\nc. zero\nd. zero"),
-                ("500", "y. five\nz. zero\na. zero"),
-                ("500", "(1) five\n(3) zero\n(4) zero"),
                 ("500", "- five..\n- zero..\n- zero.."),
                 ("500", "- five. items\n- zero. items\n"
-                        "- zero. items"),
-                ("500", "- five\n+ zero\n- zero")]:
+                        "- zero. items")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
         self.assertFalse(exv2._text_identity(
             "500", "- [ ] five\n- [ ] zero\n- [ ] zero"))
+
+    def test_cycle712_generalized_marker_lists(self):
+        # Cycle 712 + council generalized list grammar 2-1
+        # (A2 park dissent recorded). Pre-fix proven False:
+        # two-line hyphen, blank-line, mixed families,
+        # non-sequential, noun-suffixed, mixed checkbox,
+        # trailing colon. One rule: contiguous >=2 marker
+        # lines (blank lines ignored, other lines
+        # interrupt), identical suffix on every line.
+        for needle, line in [
+                ("50", "- five\n- zero"),
+                ("50", "- [ ] five\n- [ ] zero"),
+                ("50", "+ five\n+ zero"),
+                ("50", "1: five\n2: zero"),
+                ("500", "- five\n\n- zero\n\n- zero"),
+                ("500", "- five\n* zero\n- zero"),
+                ("500", "- five\n+ zero\n- zero"),
+                ("500", "3. five\n1. zero\n2. zero"),
+                ("500", "a. five\nc. zero\nd. zero"),
+                ("500", "(1) five\n(3) zero\n(4) zero"),
+                ("500", "- five items\n- zero items\n"
+                        "- zero items"),
+                ("500", "- [ ] five\n- zero\n- zero"),
+                ("500", "- five:\n- zero:\n- zero:"),
+                ("500", "- five: items\n- zero: items\n"
+                        "- zero: items"),
+                ("items", "- five items\n- zero items\n"
+                          "- zero items")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("500", "- five items\n- zero files\n"
+                        "- zero items"),
+                ("500", "- five items\n- zero\n- zero"),
+                ("500", "- five\nheader\n- zero\n- zero")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        self.assertFalse(exv2._text_identity(
+            "500", "- five\n- zero\n- zero"))
 
 
 if __name__ == "__main__":

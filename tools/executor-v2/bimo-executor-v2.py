@@ -2140,50 +2140,62 @@ def _absent_spaced_glued(t):
     # Exactly one trailing period after the digit word.
     # Parked: two-line hyphen-like, non-sequential,
     # noun-suffixed, blank-line, mixed families.
+    # Cycle 712 + council (generalized list grammar 2-1;
+    # A2 park dissent on noun/non-sequential/checkbox-mix
+    # recorded): the 711 residuals all laundered (two-line
+    # hyphen, blank-line, mixed families, non-sequential,
+    # noun-suffixed, mixed checkbox, trailing colon,
+    # proven). One rule replaces family/sequence/min-line
+    # enumeration: a contiguous block (blank lines ignored
+    # between items, any other line interrupts) of >=2
+    # marker lines, each marker + one digit word + optional
+    # colon/period + optional suffix, where the suffix is
+    # identical on every line (all empty or same words);
+    # period+suffix and mixed empty/non-empty suffix stay
+    # parked. Absent-only; suffix preserved in output.
     _ws = "[ \t\u00a0\u066c]"
     _marker_re = re.compile(
         r"^" + _ws + r"*(-" + _ws + r"+\[[ xX](?: v\d+)?\]|"
         r"[-+*\u2022>\u2013\u2014]|\(\d{1,3}\)|"
         r"\d{1,3}[.):]|[a-zA-Z](?: v\d+)?[.)])" + _ws + r"+(" +
-        _dw_elem + r")\.?" + _ws + r"*$")
+        _dw_elem + r")([:.])?(?:" + _ws + r"+([^\n]*?))?" +
+        _ws + r"*$")
 
-    def _marker_fam(mk):
-        # (family, sequence value or None, min lines)
-        if mk.startswith("-") and "[" in mk:
-            return ("check", None, 3)
-        if mk[0] == "(":
-            return ("paren", int(mk[1:-1]), 2)
-        if mk[0].isdigit():
-            if mk[-1] == ":":
-                return ("num:", int(mk[:-1]), 3)
-            return ("num", int(mk[:-1]), 2)
-        if mk[0].isalpha():
-            return ("alpha" + mk[-1] +
-                    ("U" if mk[0].isupper() else "l"),
-                    ord(mk[0].lower()), 2)
-        return (mk, None,
-                3 if mk in "-+\u2013\u2014" else 2)
+    def _suffix_ok(m):
+        suf = (m.group(4) or "").strip().lower()
+        if m.group(3) == "." and suf:
+            return None
+        if suf and not re.fullmatch(
+                r"[^\W\d_]+(?:[ \t]+[^\W\d_]+){0,2}", suf):
+            return None
+        return suf
 
     _lines = t.split("\n")
     _out, _i = [], 0
     while _i < len(_lines):
         _m = _marker_re.match(_lines[_i].rstrip("\r"))
-        if not _m:
+        if not _m or _suffix_ok(_m) is None:
             _out.append(_lines[_i]); _i += 1; continue
-        _fam, _, _need = _marker_fam(_m.group(1))
-        _grp = [_m]; _j = _i + 1
+        _grp, _j = [_m], _i + 1
         while _j < len(_lines):
+            if not _lines[_j].strip():
+                _k = _j
+                while _k < len(_lines) and not _lines[_k].strip():
+                    _k += 1
+                _m2 = (_marker_re.match(_lines[_k].rstrip("\r"))
+                       if _k < len(_lines) else None)
+                if not _m2 or _suffix_ok(_m2) is None:
+                    break
+                _j = _k
             _m2 = _marker_re.match(_lines[_j].rstrip("\r"))
-            if not _m2:
-                break
-            if _marker_fam(_m2.group(1))[0] != _fam:
+            if not _m2 or _suffix_ok(_m2) is None:
                 break
             _grp.append(_m2); _j += 1
-        _vals = [_marker_fam(g.group(1))[1] for g in _grp]
-        _seq = _vals[0] is None or all(
-            b == a + 1 for a, b in zip(_vals, _vals[1:]))
-        if len(_grp) >= _need and _seq:
-            _out.append(" ".join(g.group(2) for g in _grp))
+        _sufs = {_suffix_ok(g) for g in _grp}
+        if len(_grp) >= 2 and len(_sufs) == 1:
+            _suf = _sufs.pop()
+            _out.append(" ".join(g.group(2) for g in _grp) +
+                        (" " + _suf if _suf else ""))
         else:
             _out.extend(_lines[_i:_j])
         _i = _j
