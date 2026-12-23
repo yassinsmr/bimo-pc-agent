@@ -2210,5 +2210,83 @@ class TestCacheIdentityBinding(unittest.TestCase):
              "expect_text": "Save"}]})
         self.assertFalse(out["ok"]); self.assertIn("ambiguous", out["error"])
 
+class TestMoveIdentity679(unittest.TestCase):
+    def _ex(self):
+        ex, b = make({"foreground": ["App", "Save", "Delete account"]})
+        b.elements_list = [
+            {"text": "Save", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Delete account", "x": 300, "y": 200, "type": "Button"}]
+        return ex, b
+
+    def test_activity_guard_and_stamp(self):
+        ex, b = self._ex(); b.last_input_age = 0.2
+        out = ex.run_plan({"plan_id": "m1", "steps": [
+            {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertIn("yassin_active", out["error"])
+        self.assertEqual(b.moves, [])
+        b.last_input_age = None
+        out = ex.run_plan({"plan_id": "m2", "steps": [
+            {"verb": "move", "x": 102, "y": 198, "expect_text": "Save"}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.moves, [(100, 200)])
+
+    def test_validation_before_any_step(self):
+        ex, b = self._ex()
+        for n, step in enumerate(({"verb": "move", "x": 100, "y": 200},
+                     {"verb": "move", "x": 100, "y": 200, "expect_text": "OK"},
+                     {"verb": "move", "x": 100, "y": 200, "expect_text": "Save",
+                      "cache_key": "k"},
+                     {"verb": "move", "x": 100, "y": 200, "expect_text": "Save",
+                      "retry": 1})):
+            out = ex.run_plan({"plan_id": f"mv{n}", "steps": [
+                {"verb": "wait_ms", "ms": 1}, step]})
+            self.assertFalse(out["ok"], step)
+        self.assertEqual(b.moves, [])
+        out = ex.run_plan({"steps": [
+            {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"}]})
+        self.assertFalse(out["ok"])  # plan_id required (non-idempotent)
+
+    def test_identity_refusals_abort_not_skip(self):
+        ex, b = self._ex()
+        for n, step in enumerate(({"verb": "move", "x": 999, "y": 888, "expect_text": "Save"},
+                     {"verb": "move", "x": 300, "y": 200, "expect_text": "Save"},
+                     {"verb": "move", "x": 100, "y": 200, "expect_text": "saved"})):
+            out = ex.run_plan({"plan_id": f"mi{n}", "steps": [
+                dict(step, on_fail="skip"), {"verb": "wait_ms", "ms": 1}]})
+            self.assertFalse(out["ok"], step); self.assertEqual(b.moves, [])
+
+    def test_negated_fr_ar_and_button_down(self):
+        ex, b = self._ex()
+        b.elements_list = [
+            {"text": "Ne pas enregistrer", "x": 100, "y": 200, "type": "Button"},
+            {"text": "لا تحفظ", "x": 300, "y": 200, "type": "Button"}]
+        for n, (x, exp) in enumerate(((100, "enregistrer"), (300, "تحفظ"))):
+            out = ex.run_plan({"plan_id": f"mn{n}", "steps": [
+                {"verb": "move", "x": x, "y": 200, "expect_text": exp}]})
+            self.assertFalse(out["ok"]); self.assertIn("negated", out["error"])
+        ex, b = self._ex(); b.mouse_down = True
+        out = ex.run_plan({"plan_id": "md", "override_activity": True, "steps": [
+            {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertIn("mouse_button_down", out["error"])
+        self.assertEqual(b.moves, [])
+
+    def test_dangerous_hover_no_confirmed_but_click_regates(self):
+        ex, b = self._ex()
+        out = ex.run_plan({"plan_id": "mh", "steps": [
+            {"verb": "move", "x": 300, "y": 200, "expect_text": "Delete account"},
+            {"verb": "click_xy", "x": 300, "y": 200,
+             "expect_text": "Delete account"}]})
+        self.assertFalse(out["ok"])  # click still needs confirmed
+        self.assertEqual(b.moves, [(300, 200)]); self.assertEqual(b.clicks, [])
+
+    def test_limit_floor_uniqueness(self):
+        ex, b = self._ex()
+        b.elements_list = [
+            {"text": "Save", "x": 100, "y": 200, "type": "Button"},
+            {"text": "Delete account", "x": 101, "y": 200, "type": "Button"}]
+        out = ex.run_plan({"plan_id": "ml", "limit": 1, "steps": [
+            {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"}]})
+        self.assertFalse(out["ok"]); self.assertIn("ambiguous", out["error"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

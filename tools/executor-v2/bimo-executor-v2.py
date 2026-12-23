@@ -51,14 +51,20 @@ ALLOWED_VERBS = {
 DANGEROUS_VERBS = {"delete", "send", "submit"}
 NON_IDEMPOTENT = {"click_xy", "click_cached", "click_text", "type_paste", "key",
                   "open_app", "close_app", "delete", "send", "submit",
-                  "cdp_click", "cdp_type"}
+                  "cdp_click", "cdp_type", "move"}  # council 679: retry
+                  # outwaits the activity guard / polls for a transient
+                  # dialog; hover side-effects are not replayable.
 # Cycle 674: open_app/close_app were missing here, so the
 # Yassin-activity guard never applied to them -- with physical input
 # 0.2s ago click_xy refused (yassin_active_on_pc) while close_app
 # closed Notepad and open_app stole focus, both ok (proven).
 # Launching/closing a window IS input to his desktop.
 INPUT_VERBS = {"click_xy", "click_cached", "click_text", "type_paste", "key",
-               "send", "submit", "cdp_click", "cdp_type"}
+               "send", "submit", "cdp_click", "cdp_type", "move"}
+# Cycle 679: move was in neither set -- blind SetCursorPos executed ok
+# with physical input 0.2s earlier (Yassin possibly mid-drag: the move
+# relocates his drag destination) while click_xy refused, and no
+# own-input stamp meant a following click could false-refuse.
 # Council 674: open/close are activity-GUARDED but must not mint an
 # own-input record -- a slow launch would otherwise explain away
 # Yassin's real typing during it and the next click would land.
@@ -127,6 +133,8 @@ class FakeBackend:
     def __init__(self, windows=None):
         self.windows = windows or {"foreground": ["Calculator", "7", "+", "5", "="]}
         self.clicks, self.typed, self.keys, self.launched, self.closed = [], [], [], [], []
+        self.moves = []
+        self.mouse_down = False
         self.deleted, self.sent = [], []
         self.ocr_lines = None
         self.uia_error = False
@@ -163,7 +171,8 @@ class FakeBackend:
                 if needle in e["text"]][:max_matches]
 
     def click(self, x, y): self.clicks.append((x, y))
-    def move(self, x, y): pass
+    def move(self, x, y): self.moves.append((x, y))
+    def mouse_button_down(self): return self.mouse_down
     def type_paste(self, text, restore=True):
         if getattr(self, "clipboard_non_text", False):
             raise PlanError("clipboard_non_text_refused")
@@ -454,6 +463,13 @@ class WindowsBackend:
     def move(self, x, y):
         import ctypes
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
+
+    def mouse_button_down(self):
+        # Council 679: a held drag passes the activity guard (age grows
+        # while held still); SetCursorPos then drags his file/selection.
+        import ctypes
+        return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000
+                   for vk in (0x01, 0x02, 0x04, 0x05, 0x06))
 
     def _clipboard_set(self, text):
         """Native Win32 clipboard CF_UNICODETEXT; returns previous text or None."""
@@ -1218,6 +1234,18 @@ class Executor:
             # around click_xy's point binding (proven: cached
             # "Delete account" coords clicked under expect "Save").
             raise PlanError(f"step_{i}_{verb}_needs_expect_text")
+        if verb == "move":
+            # Cycle 679 + council: hover binds its destination like a
+            # click (no blind/parking exception -- "empty" coords can
+            # sit on unlabeled controls or a drag destination; park on
+            # a named benign element). No confirmed gate: hover is not
+            # activation and spending confirmed on it trains reflexive
+            # confirmed=true; activation verbs re-bind/re-gate alone.
+            if not (isinstance(s.get("expect_text"), str)
+                    and len(s["expect_text"].strip()) >= 3):
+                raise PlanError(f"step_{i}_move_needs_expect_text")
+            if "cache_key" in s:
+                raise PlanError(f"step_{i}_move_cache_key_forbidden")
         if verb == "click_xy":
             # Cycle 677: click_xy was the only click path with zero
             # destination identity -- blind coordinates clicked ok in
@@ -1418,18 +1446,29 @@ class Executor:
         # full label carries expect_text, and a negated label
         # ("Do not save" under expect "Save") refuses unless the
         # expect names the whole label.
-        near = [e for e in self.backend.elements(scope, limit)
+        # Council 679: limit is plan-author-controlled down to 1 --
+        # uniqueness over a 1-element scan is vacuous. Internal floor.
+        near = [e for e in self.backend.elements(scope, max(limit, 80))
                 if abs(e["x"] - x) <= 6 and abs(e["y"] - y) <= 6]
         if not near:
             raise PlanError(f"{prefix}_no_element_at_point")
         if len(near) > 1:
             raise PlanError(f"{prefix}_ambiguous_element")
         label = near[0]["text"]
-        if expect_text not in label:
+        # Council 679: substring binds "saved" to "Unsaved changes";
+        # expect tokens must appear as label tokens (fallback substring
+        # only when expect carries no letter tokens, e.g. digits).
+        exp_tokens = CdpRoute._label_tokens(expect_text)
+        if exp_tokens:
+            if not exp_tokens <= CdpRoute._label_tokens(label):
+                raise PlanError(f"{prefix}_label_mismatch")
+        elif expect_text not in label:
             raise PlanError(f"{prefix}_label_mismatch")
         if self._norm_label(label) != self._norm_label(expect_text) and \
                 CdpRoute._label_tokens(label) & \
-                {"not", "no", "never", "dont", "don", "without"}:
+                {"not", "no", "never", "dont", "don", "without",
+                 "pas", "ne", "non", "jamais", "sans",
+                 "لا", "لن", "لم", "عدم", "بدون"}:
             raise PlanError(f"{prefix}_negated_label")
         return near[0]
 
@@ -1512,8 +1551,21 @@ class Executor:
             b.click(s["x"], s["y"])
             return {"clicked": label[:80]}
         elif verb == "move":
-            self._require_foreground_scope(s.get("scope", scope))
-            b.move(s["x"], s["y"])
+            eff_scope = s.get("scope", scope)
+            self._require_foreground_scope(eff_scope)
+            el = self._bind_point(eff_scope, limit, s["x"], s["y"],
+                                  s["expect_text"], "move")
+            # Council 679: bind scan is slow -- re-run activity guard
+            # and foreground check immediately before delivery, refuse
+            # while a mouse button is physically down (held drag; not
+            # waivable by override_activity), land on the bound center.
+            self._activity_guard(plan, verb)
+            self._require_foreground_scope(eff_scope)
+            down = getattr(b, "mouse_button_down", None)
+            if down is not None and down():
+                raise PlanError("move_mouse_button_down")
+            b.move(el["x"], el["y"])
+            return {"hovered": el["text"][:80]}
         elif verb == "cache_selector":
             # Cycle 678 + council: caching binds the point to the
             # live element exactly like a click; background-scope
@@ -1861,6 +1913,8 @@ class Executor:
                 # not be on_fail-skipped into ok=True with later steps
                 # proceeding on an action that never happened.
                 if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
+                        and not (s["verb"] == "move"
+                                 and str(last) == "yassin_active_on_pc") \
                         and str(last) not in ("cancelled", "plan_deadline_exceeded",
                                               # Council 677: click_xy
                                               # identity refusals abort
@@ -1875,6 +1929,13 @@ class Executor:
                                               "click_xy_label_mismatch",
                                               "click_xy_dangerous_label_needs_confirmed_true",
                                               "click_xy_negated_label",
+                                              # Council 679: move
+                                              # identity refusals abort.
+                                              "move_no_element_at_point",
+                                              "move_ambiguous_element",
+                                              "move_label_mismatch",
+                                              "move_negated_label",
+                                              "move_mouse_button_down",
                                               # Council 678: cache
                                               # identity refusals abort.
                                               "cache_selector_no_element_at_point",
