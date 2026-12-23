@@ -1917,5 +1917,55 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
 
 
+    # Cycle 675: type_paste pasted multiline/control text unconfirmed
+    # (Enter by composition -- terminal paste executes each line).
+    def test_multiline_paste_needs_confirmed_and_expect(self):
+        ex, b = make()
+        for pid, step in (
+                ("mp675a", {"verb": "type_paste", "text": "hello\nworld"}),
+                ("mp675b", {"verb": "type_paste", "text": "del file\r",
+                            "expect_text": "Calculator"}),
+                ("mp675c", {"verb": "type_paste", "text": "a\nb",
+                            "confirmed": True}),
+                ("mp675d", {"verb": "type_paste", "text": "a\u2028b"})):
+            out = ex.run_plan({"plan_id": pid, "steps": [step]})
+            self.assertFalse(out["ok"], step)
+            self.assertIn("multiline_paste", out["error"])
+        self.assertEqual(b.typed, [])
+
+    def test_multiline_paste_confirmed_with_expect_ok(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "mp675e", "steps": [
+            {"verb": "type_paste", "text": "line1\nline2",
+             "confirmed": True, "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.typed, ["line1\nline2"])
+        # expect_text mismatch at runtime: nothing pasted
+        out = ex.run_plan({"plan_id": "mp675f", "steps": [
+            {"verb": "type_paste", "text": "x\ny",
+             "confirmed": True, "expect_text": "NotPresent"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(len(b.typed), 1)
+
+    def test_paste_control_chars_refused_single_line_ok(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "pc675a", "steps": [
+            {"verb": "type_paste", "text": "x\x1b[Z", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"]); self.assertIn("control_char", out["error"])
+        # council 675: tab moves focus/completes outside editors --
+        # gated like newline, not banned (indented code paste)
+        out = ex.run_plan({"plan_id": "pc675b", "steps": [
+            {"verb": "type_paste", "text": "salam\tworld"}]})
+        self.assertFalse(out["ok"])
+        out = ex.run_plan({"plan_id": "pc675c", "steps": [
+            {"verb": "type_paste", "text": "salam\tworld",
+             "confirmed": True, "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        out = ex.run_plan({"plan_id": "pc675d", "steps": [
+            {"verb": "type_paste", "text": "salam world"}]})
+        self.assertTrue(out["ok"], out)  # plain single line unchanged
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

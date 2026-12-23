@@ -1157,6 +1157,23 @@ class Executor:
         if verb in ("type_paste", "send", "submit", "cdp_type"):
             if not isinstance(s.get("text"), str) or len(s["text"]) > MAX_TEXT:
                 raise PlanError(f"step_{i}_bad_text")
+        if verb == "type_paste" and isinstance(s.get("text"), str):
+            # Cycle 675: send forbids newline and key Enter needs
+            # confirmed+expect_text, but type_paste pasted arbitrary
+            # multiline text unconfirmed into the foreground (proven:
+            # "del file\r" ok) -- pasted into a terminal each line
+            # EXECUTES, into a chat/form it submits. A newline in a
+            # paste is Enter by composition: same gate as Enter.
+            # Other C0 controls (ESC etc.) have no legit paste use.
+            if any((ord(c) < 0x20 and c not in "\n\r\t") or ord(c) == 0x7f
+                   for c in s["text"]):
+                raise PlanError(f"step_{i}_paste_control_char_forbidden")
+            if any(c in s["text"] for c in "\n\r\t\u2028\u2029\u0085"):
+                if s.get("confirmed") is not True:
+                    raise PlanError(f"step_{i}_multiline_paste_needs_confirmed_true")
+                if not (isinstance(s.get("expect_text"), str)
+                        and s["expect_text"].strip()):
+                    raise PlanError(f"step_{i}_multiline_paste_needs_expect_text")
         if verb in ("send", "submit"):
             if not isinstance(s.get("expect_text"), str) or not s["expect_text"]:
                 raise PlanError(f"step_{i}_send_needs_expect_text")
@@ -1437,7 +1454,14 @@ class Executor:
             b.click(els[0]["x"], els[0]["y"])
             return {"clicked": els[0]["text"][:80]}
         elif verb == "type_paste":
-            self._require_foreground_scope(s.get("scope", scope))
+            eff_scope = s.get("scope", scope)
+            self._require_foreground_scope(eff_scope)
+            if any(c in s["text"] for c in "\n\r\t\u2028\u2029\u0085"):
+                # Cycle 675: destination identity re-verified
+                # immediately before the Enter-equivalent paste,
+                # mirroring key Enter / send.
+                self._expect(s["expect_text"], eff_scope, limit)
+                self._require_foreground_scope(eff_scope)
             b.type_paste(s["text"])
         elif verb == "key":
             self._require_foreground_scope(s.get("scope", scope))
