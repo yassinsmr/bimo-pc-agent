@@ -987,7 +987,8 @@ class TestCacheScopeBinding(unittest.TestCase):
         self.assertEqual(b.clicks, [])
 
     def test_same_scope_via_step_scope_works(self):
-        ex, b = make({"foreground": ["Calculator"], "Settings": ["Settings"]})
+        # Cycle 670: named scope must be the foreground window.
+        ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"steps": [{"verb": "cache_selector", "cache_key": "btn",
                                 "x": 7, "y": 8, "scope": "Settings"}]})
         out = ex.run_plan({"plan_id": "cs2", "steps": [
@@ -1027,7 +1028,7 @@ class TestStepScopeAndCacheKey(unittest.TestCase):
         self.assertEqual(b.clicks, [])
 
     def test_click_xy_caches_under_step_scope(self):
-        ex, b = make({"foreground": ["Calculator"], "Settings": ["Settings"]})
+        ex, b = make({"foreground": ["Settings"]})
         ex.run_plan({"plan_id": "sk2", "steps": [
             {"verb": "click_xy", "x": 7, "y": 8, "cache_key": "btn",
              "scope": "Settings"}]})
@@ -1038,8 +1039,7 @@ class TestStepScopeAndCacheKey(unittest.TestCase):
         self.assertTrue(out["ok"], out)
 
     def test_enter_expect_checked_in_step_scope(self):
-        ex, b = make({"foreground": ["Calculator"],
-                      "Settings": ["Settings", "Chat"]})
+        ex, b = make({"foreground": ["Settings", "Chat"]})
         out = ex.run_plan({"plan_id": "sk4", "steps": [
             {"verb": "key", "vk": 13, "confirmed": True,
              "expect_text": "Chat", "scope": "Settings"}]})
@@ -1055,8 +1055,7 @@ class TestStepScopeAndCacheKey(unittest.TestCase):
         self.assertEqual(b.typed, [])
 
     def test_send_in_step_scope_works(self):
-        ex, b = make({"foreground": ["Calculator"],
-                      "Settings": ["Settings", "Chat"]})
+        ex, b = make({"foreground": ["Settings", "Chat"]})
         out = ex.run_plan({"plan_id": "sk6", "steps": [
             {"verb": "send", "text": "hi", "confirmed": True,
              "expect_text": "Chat", "scope": "Settings",
@@ -1466,6 +1465,73 @@ class TestCancelDuringStartAndStateShape(unittest.TestCase):
             self.assertFalse(out["ok"], entry)
             self.assertNotIn(f"k{i}", ex.cache)
         self.assertEqual(b.clicks, [])
+
+
+class TestNamedScopeMustBeForeground(unittest.TestCase):
+    # Cycle 670: send verified in background scope, delivered to
+    # foreground (proven wrong-recipient). Fail closed pre-input.
+    def test_send_named_scope_background_refused(self):
+        ex, b = make({"foreground": ["WhatsApp - Bob", "Bob"],
+                      "Alice": ["WhatsApp - Alice", "Alice", "hi"]})
+        out = ex.run_plan({"plan_id": "fg1", "steps": [
+            {"verb": "send", "text": "hi", "confirmed": True,
+             "expect_text": "Alice", "scope": "Alice"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("scope_not_foreground", out["error"])
+        self.assertEqual(b.typed, []); self.assertEqual(b.sent, [])
+        self.assertEqual(b.keys, [])
+
+    def test_send_named_scope_foreground_works(self):
+        ex, b = make({"foreground": ["WhatsApp - Alice", "Alice", "hi"]})
+        out = ex.run_plan({"plan_id": "fg2", "steps": [
+            {"verb": "send", "text": "hi", "confirmed": True,
+             "expect_text": "Alice", "scope": "Alice"}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.sent, ["hi"])
+
+    def test_click_text_and_all_scope_background_refused(self):
+        ex, b = make({"foreground": ["Calculator"],
+                      "Settings": ["Settings", "Chat"]})
+        out = ex.run_plan({"plan_id": "fg3", "steps": [
+            {"verb": "click_text", "text": "Chat", "scope": "Settings"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+        out = ex.run_plan({"plan_id": "fg4", "steps": [
+            {"verb": "key", "vk": 13, "confirmed": True,
+             "expect_text": "Chat", "scope": "all"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.keys, [])
+
+
+    def test_ambiguous_scope_refused(self):
+        # Council 670: scope=WhatsApp matches fg Bob + bg Alice;
+        # expect passes in Alice, delivery would land in Bob.
+        ex, b = make({"foreground": ["WhatsApp - Bob", "Bob"],
+                      "Alice": ["WhatsApp - Alice", "Alice", "hi"]})
+        out = ex.run_plan({"plan_id": "fg5", "steps": [
+            {"verb": "send", "text": "hi", "confirmed": True,
+             "expect_text": "Alice", "scope": "WhatsApp"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.typed, [])
+        self.assertEqual(b.keys, []); self.assertEqual(b.sent, [])
+
+    def test_click_xy_background_scope_no_click_no_cache(self):
+        ex, b = make({"foreground": ["Calculator"],
+                      "Settings": ["Settings"]})
+        out = ex.run_plan({"plan_id": "fg6", "steps": [
+            {"verb": "click_xy", "x": 7, "y": 8, "scope": "Settings",
+             "cache_key": "btn"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+        self.assertNotIn("btn", ex.cache)
+
+    def test_focus_flip_during_expect_refused(self):
+        ex, b = make({"foreground": ["WhatsApp - Alice", "Alice", "hi"]})
+        orig = b.contains_text
+        def flip(scope, needle, limit=80):
+            b.windows["foreground"] = ["WhatsApp - Bob", "Bob"]
+            return True
+        b.contains_text = flip
+        out = ex.run_plan({"plan_id": "fg7", "steps": [
+            {"verb": "send", "text": "hi", "confirmed": True,
+             "expect_text": "Alice", "scope": "Alice"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.typed, [])
+        self.assertEqual(b.keys, []); self.assertEqual(b.sent, [])
 
 
 if __name__ == "__main__":

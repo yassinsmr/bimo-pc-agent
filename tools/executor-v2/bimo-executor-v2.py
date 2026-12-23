@@ -136,6 +136,18 @@ class FakeBackend:
     def delete(self, target): self.deleted.append(target)
     def send(self, text): self.sent.append(text)
     def last_input_age_s(self): return self.last_input_age
+    def _foreground_title(self):
+        fg = self.windows.get("foreground") or []
+        return fg[0] if fg else ""
+    def scope_is_unique_foreground(self, scope):
+        # Cycle 670 council: substring is not identity -- scope must
+        # match exactly one window title and it must be foreground.
+        needle = scope.lower()
+        fg = self._foreground_title()
+        titles = [fg] + [v[0] for k, v in self.windows.items()
+                         if k != "foreground" and v]
+        matches = [t for t in titles if needle in t.lower()]
+        return len(matches) == 1 and needle in fg.lower()
     def screenshot(self, path): return None
     def ocr(self, scope="foreground"):
         if self.ocr_lines is None:
@@ -488,6 +500,15 @@ class WindowsBackend:
         buf = ctypes.create_unicode_buffer(n + 1)
         u32.GetWindowTextW(hwnd, buf, n + 1)
         return buf.value or ""
+
+    def scope_is_unique_foreground(self, scope):
+        # Cycle 670 council: foreground HWND must be the UNIQUE window
+        # the scope matches; duplicates/ambiguity fail closed.
+        try:
+            wins = self._wins(scope)
+        except Exception:
+            return False
+        return len(wins) == 1 and wins[0].handle == self._foreground_handle()
 
     def launch(self, recipe):
         exe = APP_RECIPES[recipe]["launch"]
@@ -959,6 +980,21 @@ class Executor:
         if not self.backend.contains_text(scope, text, limit):
             raise PlanError("expect_text_mismatch")
 
+    def _require_foreground_scope(self, eff_scope):
+        # Cycle 670: checks honoured the named scope (661) but delivery
+        # never did -- paste/Enter/click land in the FOREGROUND window
+        # while _wins(scope) matches any top-level window, so a send
+        # verified in background "Alice" delivered to foreground "Bob"
+        # and reported ok (proven). Input verbs with a named scope
+        # fail closed unless that scope is the foreground title.
+        if eff_scope == "foreground":
+            return
+        if eff_scope == "all":
+            raise PlanError("scope_not_foreground")
+        check = getattr(self.backend, "scope_is_unique_foreground", None)
+        if check is None or not check(eff_scope):
+            raise PlanError("scope_not_foreground")
+
     def _activity_guard(self, plan, verb):
         if verb not in INPUT_VERBS or plan.get("override_activity"):
             return
@@ -994,6 +1030,7 @@ class Executor:
             if capped:
                 raise PlanError("plan_deadline_exceeded")
         elif verb == "click_xy":
+            self._require_foreground_scope(s.get("scope", scope))
             b.click(s["x"], s["y"])
             if s.get("cache_key"):
                 # Cycle 661: honour the step scope like cache_selector --
@@ -1002,6 +1039,7 @@ class Executor:
                 self.cache_put(s["cache_key"], s["x"], s["y"],
                                s.get("scope", scope))
         elif verb == "move":
+            self._require_foreground_scope(s.get("scope", scope))
             b.move(s["x"], s["y"])
         elif verb == "cache_selector":
             self.cache_put(s["cache_key"], s["x"], s["y"], s.get("scope", scope))
@@ -1010,26 +1048,33 @@ class Executor:
             # (it was ignored, so expect_text was checked in the plan
             # scope even when the step named another window).
             eff_scope = s.get("scope", scope)
+            self._require_foreground_scope(eff_scope)
             self._expect(s["expect_text"], eff_scope, limit)
             e = self.cache_get(s["cache_key"], eff_scope)
+            self._require_foreground_scope(eff_scope)
             b.click(e["x"], e["y"])
         elif verb == "click_text":
+            self._require_foreground_scope(s.get("scope", scope))
             els = b.find_text_elements(s.get("scope", scope), s["text"], limit,
                                        max_matches=1 if s.get("first") else 2)
             if not els:
                 raise PlanError("click_text_not_found")
             if len(els) > 1 and not s.get("first"):
                 raise PlanError("click_text_ambiguous")
+            self._require_foreground_scope(s.get("scope", scope))
             b.click(els[0]["x"], els[0]["y"])
             return {"clicked": els[0]["text"][:80]}
         elif verb == "type_paste":
+            self._require_foreground_scope(s.get("scope", scope))
             b.type_paste(s["text"])
         elif verb == "key":
+            self._require_foreground_scope(s.get("scope", scope))
             if s["vk"] == 0x0D:
                 # Cycle 661: step scope honoured (was plan scope) -- an
                 # Enter naming another window verified expect_text in the
                 # foreground and could send there (proven for send).
                 self._expect(s["expect_text"], s.get("scope", scope), limit)
+            self._require_foreground_scope(s.get("scope", scope))
             b.key(s["vk"])
         elif verb == "wait_for_text":
             deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
@@ -1129,13 +1174,16 @@ class Executor:
             # scope): expect_text present only in the foreground let a
             # send naming scope "Settings" paste+Enter anyway (proven).
             eff_scope = s.get("scope", scope)
+            self._require_foreground_scope(eff_scope)
             self._expect(s["expect_text"], eff_scope, limit)  # before paste
+            self._require_foreground_scope(eff_scope)  # focus may move in scan
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
             if s.get("verify_payload", True):
                 chunk = s["text"][:40]
                 if chunk and not b.contains_text(eff_scope, chunk, limit):
                     raise PlanError("send_payload_not_visible")
+            self._require_foreground_scope(eff_scope)  # last check pre-Enter
             b.key(0x0D)
             if hasattr(b, "sent"):
                 b.sent.append(s["text"])
