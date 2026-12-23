@@ -3150,6 +3150,111 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
             out = ex.run_plan({"plan_id": f"c688m-{verb}", "steps": [step]})
             self.assertFalse(out["ok"], (verb, foreign[0], out))
 
+    def test_padded_weak_expect_identity_refused(self):
+        # Cycle 691: point-bound floor was len(strip()) -- "A"
+        # clicked ok under expect "a\u200b\u200b" (visible 1) and
+        # "a\u0301\u0301" (combining tokenizes away), "OK" under
+        # "ok\u200b" (visible 2). One base-character floor now.
+        for n, (label, expect) in enumerate((
+                ("A", "a\u200b\u200b"), ("A", "a\u0301\u0301"),
+                ("OK", "ok\u200b"), ("OK", "ok\ufe0f"),
+                ("Save", "s\u200b\u200b"), ("A", "a!!"),
+                ("OK", "ok!"), ("A", "a b"), ("A", "a\u0640\u0640"),
+                ("A", "a\U000e0020\U000e0020"))):
+            ex, b = make({"foreground": ["App", label]})
+            b.elements_list = [{"text": label, "x": 100, "y": 200,
+                                "type": "Button"}]
+            out = ex.run_plan({"plan_id": f"c691-{n}", "steps": [
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": expect}]})
+            self.assertFalse(out["ok"], (label, repr(expect), out))
+            self.assertIn("needs_expect_text", out["error"])
+            self.assertEqual(b.clicks, [])
+        # Same floor on move/cache and on send/type/key expect.
+        ex, b = make({"foreground": ["App", "A"]})
+        b.elements_list = [{"text": "A", "x": 100, "y": 200,
+                            "type": "Button"}]
+        for n, step in enumerate((
+                {"verb": "move", "x": 100, "y": 200,
+                 "expect_text": "a\u200b\u200b"},
+                {"verb": "cache_selector", "cache_key": "k", "x": 100,
+                 "y": 200, "expect_text": "a\u0301\u0301"},
+                {"verb": "send", "text": "hi", "confirmed": True,
+                 "expect_text": "a\u0301\u0301"},
+                {"verb": "type_paste", "text": "hi",
+                 "expect_text": "ok\u200b"},
+                {"verb": "key", "vk": 0x41,
+                 "expect_text": "a\u200b\u200b"})):
+            out = ex.run_plan({"plan_id": f"c691v-{n}", "steps": [step]})
+            self.assertFalse(out["ok"], (step, out))
+            self.assertIn("expect_text", out["error"])
+        self.assertEqual(b.clicks + b.moves + b.typed + b.keys, [])
+
+    def test_identity_len_legit_labels_still_pass(self):
+        # Diacritics decorate identity, base letters carry it:
+        # حفظ with marks, été decomposed, plain Save all bind.
+        for n, (label, expect) in enumerate((
+                ("Save", "Save"), ("حفظ", "حَفْظ"),
+                ("été", "e\u0301te\u0301"))):
+            ex, b = make({"foreground": ["App", label]})
+            b.elements_list = [{"text": label, "x": 100, "y": 200,
+                                "type": "Button"}]
+            out = ex.run_plan({"plan_id": f"c691ok-{n}", "steps": [
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": expect}]})
+            self.assertTrue(out["ok"], (label, repr(expect), out))
+            self.assertEqual(b.clicks, [(100, 200)])
+
+    def test_diacritic_dangerous_label_needs_confirmed(self):
+        # Cycle 691: marks stayed inside Arabic tokens, so
+        # _dangerous_label("حَذْف") was False and click_xy clicked
+        # it unconfirmed (proven); de\u0301lete likewise.
+        for n, label in enumerate(("حَذْف", "de\u0301lete",
+                                   "del\u2060ete", "إرْسال", "ح\u0640ذف")):
+            ex, b = make({"foreground": ["App", label]})
+            b.elements_list = [{"text": label, "x": 100, "y": 200,
+                                "type": "Button"}]
+            out = ex.run_plan({"plan_id": f"c691d-{n}", "steps": [
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": label}]})
+            self.assertFalse(out["ok"], (label, out))
+            self.assertIn("dangerous_label_needs_confirmed", out["error"])
+            self.assertEqual(b.clicks, [])
+            out = ex.run_plan({"plan_id": f"c691dc-{n}", "steps": [
+                {"verb": "click_xy", "x": 100, "y": 200,
+                 "expect_text": label, "confirmed": True}]})
+            self.assertTrue(out["ok"], (label, out))
+
+    def test_accented_identity_not_collapsed(self):
+        # Council 691: ete tokenizes whole, never {t}.
+        ex, b = make({"foreground": ["App", "T"]})
+        b.elements_list = [{"text": "T", "x": 100, "y": 200,
+                            "type": "Button"}]
+        out = ex.run_plan({"plan_id": "c691t", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "été"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(b.clicks, [])
+
+    def test_unicode_token_alphabet(self):
+        # Council 691: floor counted CJK letters the tokenizer
+        # discarded -- expect "a漢漢" bound label "A" via {a}.
+        ex, b = make({"foreground": ["App", "A"]})
+        b.elements_list = [{"text": "A", "x": 100, "y": 200,
+                            "type": "Button"}]
+        out = ex.run_plan({"plan_id": "c691u1", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "a漢漢"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(b.clicks, [])
+        ex, b = make({"foreground": ["App", "保存文件"]})
+        b.elements_list = [{"text": "保存文件", "x": 100, "y": 200,
+                            "type": "Button"}]
+        out = ex.run_plan({"plan_id": "c691u2", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "保存文件"}]})
+        self.assertTrue(out["ok"], out)
+
 
 
 

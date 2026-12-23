@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import hashlib, json, math, os, re, secrets, threading, time
+import hashlib, json, math, os, re, secrets, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -240,6 +240,40 @@ _ZERO_WIDTH = ("\u200b\u200c\u200d\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c"
 
 def _visible(text):
     return "".join(c for c in str(text) if c not in _ZERO_WIDTH).strip()
+
+
+def _identity_len(text):
+    """Cycle 691 + council: identity strength counts base characters
+    only. The point-bound verbs measured len(strip()) while siblings
+    measured len(_visible()) -- proven: element "A" clicked ok with
+    expect_text "a\u200b\u200b" (visible 1) and "a\u0301\u0301"
+    (combining marks tokenize away in _label_identity), "OK" with
+    "ok\u200b" (visible 2). Zero-width, combining marks (Mn/Me,
+    incl. variation selectors and Arabic/French diacritics) and
+    surrounding space are padding, never identity; base letters of
+    a diacritic-bearing label still count (حفظ / été decomposed)."""
+    # Council 691: punctuation/space/tag padding is the same defect
+    # in another alphabet -- "ok!", "a b", "a!!" reached 3 while
+    # tokenizing to {ok}/{a}. Only letters/digits are identity.
+    # Accepted cost (pre-existing floor): OK/Go/تم, 2-char CJK words
+    # and symbol labels cannot be expect_text; click_text exact
+    # label binding remains their route.
+    return sum(1 for c in _strip_marks(_visible(text))
+               if unicodedata.category(c)[0] in "LN")
+
+
+def _strip_marks(text):
+    """Cycle 691: one mark/zero-width normalization for identity.
+    _label_tokens kept combining marks inside Arabic tokens, so
+    _dangerous_label("حَذْف") and ("de\u0301lete") were False and
+    click_xy clicked a diacritic Delete label unconfirmed (proven),
+    while legit expect "حَفْظ" mismatched label "حفظ". NFKD folds
+    precomposed/presentation forms before marks are stripped, so
+    été tokenizes as ete instead of collapsing to {t}."""
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", str(text))
+        if c not in _ZERO_WIDTH and c != "\u0640"  # tatweel: elongation, never identity
+        and unicodedata.category(c) not in ("Mn", "Me"))
 
 
 # Cycle 690 + council 3/3: one text-hygiene predicate for every
@@ -1100,13 +1134,24 @@ class CdpRoute:
         # label walked through. Expand n't (straight/curly) to "not"
         # before splitting -- covers don't/can't/won't in every verb
         # sharing this tokenizer.
-        t = str(text).lower().replace("\u200b", "")
+        t = _strip_marks(str(text).lower())
         t = t.replace("n't", " not").replace("n\u2019t", " not")
-        return set(re.split(r"[^a-z\u0600-\u06ff]+", t)) - {""}
+        # Council 691: token alphabet must cover every letter the
+        # floor counts -- [a-z + Arabic] discarded CJK/Greek/Hangul,
+        # so expect "a漢漢" passed the floor yet tokenized to {a}
+        # and bound label "A". Letters-only keeps digit runs as
+        # separate identity (686). JS side mirrors with \p{L}.
+        return set(re.split(r"[\W\d_]+", t)) - {""}
 
     @classmethod
     def _dangerous_label(cls, text):
-        return bool(cls._label_tokens(text) & set(cls.DANGEROUS_LABELS))
+        # Cycle 691: the list itself must pass the same tokenizer --
+        # إرسال normalizes to ارسال, so comparing normalized tokens
+        # against the raw list silently un-gated it (proven).
+        danger = set()
+        for w in cls.DANGEROUS_LABELS:
+            danger |= cls._label_tokens(w)
+        return bool(cls._label_tokens(text) & danger)
 
     @classmethod
     def _unique_js(cls, selector):
@@ -1135,8 +1180,13 @@ class CdpRoute:
               "if(!%s){const _lab=((e.innerText||e.textContent||'')+' '+"
               "(e.value||'')+' '+(e.getAttribute?e.getAttribute('aria-label')||'':'')"
               "+' '+(e.title||'')+' '+(e.alt||''))"
-              ".toLowerCase().replace(/\\u200b/g,'');"
-              "const _tok=new Set(_lab.split(/[^a-z\\u0600-\\u06ff]+/));"
+              # Cycle 691: same mark normalization as Python --
+              # diacritic/zero-width Delete must not slip the gate.
+              ".toLowerCase().normalize('NFKD')"
+              ".replace(/[\\u200b-\\u200f\\u2060\\ufeff\\u00ad\\u061c"
+              "\\u034f\\u180e\\u2800\\u3164\\uffa0\\u0640]/g,'')"
+              ".replace(/\\p{Mn}|\\p{Me}/gu,'');"
+              "const _tok=new Set(_lab.split(/[^\\p{L}]+/u));"
               "if(!_lab.trim()||%s.some(_w=>_tok.has(_w)))return 'dangerous'}"
               "e.scrollIntoView();e.click();return 'clicked'})()"
               ) % (guard, self._unique_js(selector),
@@ -1435,10 +1485,10 @@ class Executor:
                 if s.get("confirmed") is not True:
                     raise PlanError(f"step_{i}_multiline_paste_needs_confirmed_true")
                 if not (isinstance(s.get("expect_text"), str)
-                        and len(_visible(s["expect_text"])) >= 3):
+                        and _identity_len(s["expect_text"]) >= 3):
                     raise PlanError(f"step_{i}_multiline_paste_needs_expect_text")
             elif not (isinstance(s.get("expect_text"), str)
-                      and len(_visible(s["expect_text"])) >= 3):
+                      and _identity_len(s["expect_text"]) >= 3):
                 raise PlanError(f"step_{i}_type_paste_needs_expect_text")
         if verb in ("send", "submit"):
             # Cycle 681: blank send pressed Enter on Yassin's
@@ -1450,7 +1500,7 @@ class Executor:
             if isinstance(s.get("text"), str) and not _visible(s["text"]):
                 raise PlanError(f"step_{i}_send_blank_text_forbidden")
             if not isinstance(s.get("expect_text"), str) \
-                    or len(_visible(s["expect_text"])) < 3:
+                    or _identity_len(s["expect_text"]) < 3:
                 raise PlanError(f"step_{i}_send_needs_expect_text")
             if isinstance(s.get("text"), str) and any(
                     c in s["text"] for c in "\n\r\u2028\u2029\u0085"):
@@ -1488,7 +1538,7 @@ class Executor:
             raise PlanError(f"step_{i}_dangerous_selector_needs_confirmed_true")
         if verb in ("click_cached", "cache_selector") and not (
                 isinstance(s.get("expect_text"), str)
-                and len(s["expect_text"].strip()) >= 3):
+                and _identity_len(s["expect_text"]) >= 3):
             # Cycle 678: cache_selector stored blind coords and
             # click_cached clicked them with expect_text merely
             # present somewhere in scope -- the laundering path
@@ -1503,7 +1553,7 @@ class Executor:
             # activation and spending confirmed on it trains reflexive
             # confirmed=true; activation verbs re-bind/re-gate alone.
             if not (isinstance(s.get("expect_text"), str)
-                    and len(s["expect_text"].strip()) >= 3):
+                    and _identity_len(s["expect_text"]) >= 3):
                 raise PlanError(f"step_{i}_move_needs_expect_text")
             if "cache_key" in s:
                 raise PlanError(f"step_{i}_move_cache_key_forbidden")
@@ -1517,7 +1567,7 @@ class Executor:
             # hits Delete) -- runtime binds the point to the unique
             # element centered there, label must match expect_text.
             if not (isinstance(s.get("expect_text"), str)
-                    and len(s["expect_text"].strip()) >= 3):
+                    and _identity_len(s["expect_text"]) >= 3):
                 # Trivial expect ("a"/"OK") matches almost anywhere.
                 raise PlanError(f"step_{i}_click_xy_needs_expect_text")
             if "cache_key" in s:
@@ -1537,7 +1587,7 @@ class Executor:
                 raise PlanError(f"step_{i}_vk_needs_confirmed_true")
             # Council 676: whitespace expect_text substring-matches
             # almost any window -- identity check vacuous (Enter too).
-            if s["vk"] in EXPECT_VK and not (isinstance(s.get("expect_text"), str) and len(_visible(s["expect_text"])) >= 3):
+            if s["vk"] in EXPECT_VK and not (isinstance(s.get("expect_text"), str) and _identity_len(s["expect_text"]) >= 3):
                 raise PlanError(f"step_{i}_activation_key_needs_expect_text")
         if verb == "wait_ms":
             if not isinstance(s.get("ms", 500), int) \
@@ -1602,7 +1652,7 @@ class Executor:
                     self._validate_step(ss, j, depth + 1)
         if verb == "click_text" and "expect_text" in s and not (
                 isinstance(s["expect_text"], str)
-                and len(_visible(s["expect_text"])) >= 3):
+                and _identity_len(s["expect_text"]) >= 3):
             raise PlanError(f"step_{i}_click_text_expect_text_too_weak")
         # Council 690 (Executor): an identity needle carrying
         # tab/ESC/bidi can never honestly match a destination --
@@ -1724,7 +1774,7 @@ class Executor:
 
     @staticmethod
     def _norm_label(text):
-        return " ".join(str(text).lower().replace("\u200b", "").split())
+        return " ".join(_strip_marks(str(text).lower()).split())
 
     def _bind_point(self, scope, limit, x, y, expect_text, prefix):
         # Cycle 678: one point-binding rule for click_xy and the
