@@ -4011,5 +4011,77 @@ console.log(JSON.stringify(out));
             {"verb": "assert_absent", "text": "500"}]})
         self.assertFalse(out["ok"], out)
 
+    def test_cycle704_words_roman_expr(self):
+        # Cycle 704 + council 3/3. Pre-fix proven laundering:
+        # absent 500 vs five hundred / cinq cents / خمسمائة /
+        # D / 250+250 / 2*250, 0.5 vs half. Absent-only
+        # v-token emission, symmetric, action exact raw,
+        # no pronoun/vitamin exemption (A3 park overruled).
+        for needle, line in [
+                ("500", "total five hundred dirhams"),
+                ("500", "total cinq cents dirhams"),
+                ("500", "المجموع خمسمائة درهم"),
+                ("500", "total D dirhams"),
+                ("14", "chapter XIV"), ("14", "chapter xiv"),
+                ("4", "chapter IIII"), ("900", "total DCCCC"),
+                ("500", "total 250+250"),
+                ("500", "total 2*250"), ("500", "total 2x250"),
+                ("500", "total 1000\u00f72"),
+                ("500", "total 100+100+300"),
+                ("500", "range 450-550"),
+                ("-100", "total 450-550"),
+                ("500", "total 0xFA+0xFA"),
+                ("500", "250 plus 250"),
+                ("0.5", "half"), ("50%", "half"),
+                ("2", "two items"), ("500", "five-hundred"),
+                ("1000", "one thousand"),
+                ("1500", "mille cinq cents"),
+                ("105", "one hundred and five"),
+                ("90", "quatre-vingt-dix"),
+                ("77", "soixante-dix-sept"),
+                ("70", "septante"), ("500", "خمس مية"),
+                ("500", "نص ألف"), ("5000", "خمسة آلاف"),
+                ("500", "خمسمئة"), ("200", "ميتين"),
+                ("12", "a dozen"),
+                ("500000", "half a million"),
+                ("500", "5 hundred"), ("500", "twice 250"),
+                ("50%", "fifty percent"),
+                ("500", "five hundredth"),
+                ("1/500", "five hundredth"),
+                ("total 500", "total five hundred"),
+                ("five hundred", "total 500"),
+                ("D", "total 500"),
+                ("250+250", "total 500")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("501", "total five hundred"),
+                ("500", "total 250+251"),
+                ("500", "chapter C"), ("15", "chapter XIV"),
+                ("500", "total 1/0"),
+                ("500", "mix the paint")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "total five hundred"),
+                ("500", "total 250+250"),
+                ("14", "chapter XIV")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        self.assertTrue(exv2._text_identity("D", "total D"))
+        forms = ["500", "five hundred", "D", "250+250",
+                 "cinq cents"]
+        for needle in forms:
+            for line in forms:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        ex, b = make({"foreground": ["Balance five hundred"]})
+        out = ex.run_plan({"plan_id": "c704abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

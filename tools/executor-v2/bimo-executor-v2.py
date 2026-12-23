@@ -528,6 +528,9 @@ def _ordered_tokens(text, absent=False):
         # (improper 11/2): absent 1½ is mixed 1 + 1/2 (703).
         for glyph, (num, den) in _VULGAR.items():
             raw = raw.replace(glyph, " %df%d " % (num, den))
+        # Mark Roman numerals before casefold erases the
+        # uppercase signal (704): D = 500, XIV = 14.
+        raw = _mark_roman(raw)
     t = _strip_marks(_mark_typo_spaces(raw).casefold())
     t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
@@ -887,6 +890,385 @@ def _absent_radix_frac_power(t):
     return t
 
 
+# Cycle 704 + council 3/3: number words, Roman numerals and
+# arithmetic expressions laundered assert_absent -- "500" vs
+# five hundred / cinq cents / خمسمائة / D / 250+250 / 2*250,
+# "0.5" vs half (proven). Absent-only v-token emission,
+# constituents preserved, symmetric extraction, action exact
+# raw, no pronoun/article/vitamin exemption (A3 park
+# overruled 2-1; false-abort cost recorded). Bounded
+# EN/FR/AR+Darija grammar with subspan emission; Roman
+# uppercase canonical+additive, Unicode forms, lowercase
+# multi-letter canonical; expressions <=4 operands exact
+# Fraction, Unicode/textual ops, canonical-form operands,
+# ascending a-b also emits interval containment. Residuals:
+# misspellings/OCR, vague quantifiers, sqrt/log, vinculum,
+# AR ordinals, lowercase single-letter Roman.
+_ROMAN_VALS = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100,
+               "D": 500, "M": 1000}
+_ROMAN_UNICODE = {"\u2160": "I", "\u2161": "II", "\u2162": "III",
+                  "\u2163": "IV", "\u2164": "V", "\u2165": "VI",
+                  "\u2166": "VII", "\u2167": "VIII",
+                  "\u2168": "IX", "\u2169": "X", "\u216a": "XI",
+                  "\u216b": "XII", "\u216c": "L", "\u216d": "C",
+                  "\u216e": "D", "\u216f": "M",
+                  "\u2170": "i", "\u2171": "ii", "\u2172": "iii",
+                  "\u2173": "iv", "\u2174": "v", "\u2175": "vi",
+                  "\u2176": "vii", "\u2177": "viii",
+                  "\u2178": "ix", "\u2179": "x", "\u217a": "xi",
+                  "\u217b": "xii", "\u217c": "l", "\u217d": "c",
+                  "\u217e": "d", "\u217f": "m"}
+
+
+def _roman_value(tok):
+    """Value of a plausible Roman token or None. Canonical
+    and additive variants (IIII, DCCCC, IC) accepted --
+    over-match is the safe direction; absurd repetition
+    (>4 same, VV/LL/DD) rejected."""
+    if not tok or len(tok) > 15 \
+            or any(c not in _ROMAN_VALS for c in tok):
+        return None
+    if re.search(r"(.)\1{4,}", tok) \
+            or re.search(r"([VLD])\1", tok):
+        return None
+    total, prev = 0, 0
+    for c in reversed(tok):
+        v = _ROMAN_VALS[c]
+        total = total - v if v < prev else total + v
+        prev = max(prev, v)
+    return total if 0 < total <= 9999 else None
+
+
+def _mark_roman(raw):
+    for glyph, ascii_form in _ROMAN_UNICODE.items():
+        raw = raw.replace(glyph, ascii_form)
+
+    def _sub(m):
+        val = _roman_value(m.group(0))
+        return m.group(0) + " v%d" % val if val else m.group(0)
+    return re.sub(r"(?<![\w])[IVXLCDM]+(?![\w])", _sub, raw)
+
+
+# Number-word lexicon: word -> (kind, value); kind a=add,
+# h=hundred-scale, s=big scale, f=fraction, o=ordinal-scale.
+def _lex():
+    lex = {}
+    en = ("zero one two three four five six seven eight nine "
+          "ten eleven twelve thirteen fourteen fifteen "
+          "sixteen seventeen eighteen nineteen").split()
+    for i, w in enumerate(en):
+        lex[w] = ("a", i)
+    for w, v in (("twenty", 20), ("thirty", 30),
+                 ("forty", 40), ("fifty", 50), ("sixty", 60),
+                 ("seventy", 70), ("eighty", 80),
+                 ("ninety", 90), ("dozen", 12),
+                 ("score", 20), ("gross", 144)):
+        lex[w] = ("a", v)
+    lex["hundred"] = ("h", 100)
+    lex["hundreds"] = ("h", 100)
+    for w, v in (("thousand", 10 ** 3), ("million", 10 ** 6),
+                 ("billion", 10 ** 9), ("grand", 10 ** 3)):
+        lex[w] = ("s", v)
+    lex["half"] = ("f", (1, 2))
+    lex["quarter"] = ("f", (1, 4))
+    for w, v in (("tenth", 10), ("hundredth", 100),
+                 ("thousandth", 10 ** 3),
+                 ("millionth", 10 ** 6)):
+        lex[w] = ("o", v)
+    for w, v in (("zero", 0), ("un", 1), ("une", 1),
+                 ("deux", 2), ("trois", 3), ("quatre", 4),
+                 ("cinq", 5), ("six", 6), ("sept", 7),
+                 ("huit", 8), ("neuf", 9), ("dix", 10),
+                 ("onze", 11), ("douze", 12),
+                 ("treize", 13), ("quatorze", 14),
+                 ("quinze", 15), ("seize", 16)):
+        lex[w] = ("a", v)
+    for w, v in (("vingt", 20), ("vingts", 20),
+                 ("trente", 30), ("quarante", 40),
+                 ("cinquante", 50), ("soixante", 60),
+                 ("septante", 70), ("huitante", 80),
+                 ("octante", 80), ("nonante", 90),
+                 ("douzaine", 12), ("centaine", 100),
+                 ("millier", 1000)):
+        lex[w] = ("a", v)
+    lex["cent"] = ("h", 100)
+    lex["cents"] = ("h", 100)
+    for w, v in (("mille", 10 ** 3), ("million", 10 ** 6),
+                 ("milliard", 10 ** 9)):
+        lex[w] = ("s", v)
+    lex["demi"] = ("f", (1, 2))
+    lex["demie"] = ("f", (1, 2))
+    lex["quart"] = ("f", (1, 4))
+    # Arabic/Darija, folded forms (ة->ه, ى->ي, hamza->ا).
+    ar = {"صفر": 0, "واحد": 1, "واحده": 1, "احد": 1, "احدى": 1,
+          "اثنان": 2, "اثنين": 2, "اثنا": 2, "اثنتان": 2,
+          "جوج": 2, "زوج": 2, "ثلاثه": 3, "ثلاث": 3,
+          "تلاته": 3, "تلات": 3, "اربعه": 4, "اربع": 4,
+          "خمسه": 5, "خمس": 5, "سته": 6, "ست": 6,
+          "سبعه": 7, "سبع": 7, "ثمانيه": 8, "ثماني": 8,
+          "ثمان": 8, "تسعه": 9, "تسع": 9, "عشره": 10,
+          "عشر": 10, "عشرون": 20, "عشرين": 20,
+          "ثلاثون": 30, "ثلاثين": 30, "اربعون": 40,
+          "اربعين": 40, "خمسون": 50, "خمسين": 50,
+          "ستون": 60, "ستين": 60, "سبعون": 70,
+          "سبعين": 70, "ثمانون": 80, "ثمانين": 80,
+          "تسعون": 90, "تسعين": 90, "ميتين": 200,
+          "مايتين": 200, "الفان": 2000, "الفين": 2000,
+          "مليونان": 2000000, "دزينه": 12}
+    for w, v in ar.items():
+        lex[w] = ("a", v)
+    for base in ("مايه", "ميه"):
+        lex[base] = ("h", 100)
+        for pre, v in (("ثلاث", 300), ("اربع", 400),
+                       ("خمس", 500), ("ست", 600),
+                       ("سبع", 700), ("ثمان", 800),
+                       ("تسع", 900)):
+            lex[pre + base] = ("a", v)
+    for w, v in (("الف", 10 ** 3), ("الاف", 10 ** 3),
+                 ("مليون", 10 ** 6), ("ملايين", 10 ** 6),
+                 ("مليار", 10 ** 9), ("ملايير", 10 ** 9)):
+        lex[w] = ("s", v)
+    lex["نصف"] = ("f", (1, 2))
+    lex["نص"] = ("f", (1, 2))
+    lex["ربع"] = ("f", (1, 4))
+    lex["ثلث"] = ("f", (1, 3))
+    lex["تلت"] = ("f", (1, 3))
+    return lex
+
+
+_NUM_WORDS = _lex()
+_NUM_CONNECTORS = {"and", "et", "و", "of", "de"}
+
+
+def _parse_num_words(words):
+    """Parse a number-word sequence -> set of v-token values
+    (strings, f-form for fractions) or empty. FR merges:
+    quatre-vingt=80, soixante-dix=70 (then +unit)."""
+    # Pre-merge FR vigesimal compounds.
+    merged, i = [], 0
+    while i < len(words):
+        if words[i:i + 2] == ["quatre", "vingt"] or \
+                words[i:i + 2] == ["quatre", "vingts"]:
+            merged.append(("a", 80))
+            i += 2
+        elif words[i:i + 2] == ["soixante", "dix"]:
+            merged.append(("a", 70))
+            i += 2
+        elif words[i] in _NUM_WORDS:
+            merged.append(_NUM_WORDS[words[i]])
+            i += 1
+        elif words[i] in ("a", "an") and i + 1 < len(words) \
+                and _NUM_WORDS.get(words[i + 1],
+                                   ("", 0))[0] in "hs":
+            merged.append(("a", 1))
+            i += 1
+        else:
+            return set()
+    if not merged:
+        return set()
+    # Fraction word: alone, or scaling what follows
+    # (half a million / نصف ألف / demi-douzaine).
+    if merged[0][0] == "f":
+        num, den = merged[0][1]
+        if len(merged) == 1:
+            return {_frac_token(num, den)}
+        rest = _parse_num_words(words[1:]) \
+            if words[0] not in ("quatre", "soixante") else set()
+        out = set()
+        for r in rest:
+            if "f" in r:
+                rn, rd = (int(x) for x in r.split("f"))
+                out.add(_frac_token(num * rn, den * rd))
+            else:
+                out.add(_frac_token(num * int(r), den))
+        return {o for o in out if o}
+    if any(k == "f" for k, _ in merged):
+        return set()
+    ordinal = merged[-1][0] == "o"
+    if any(k == "o" for k, _ in merged[:-1]):
+        return set()
+    total, current, last_scale = 0, 0, 1
+    for kind, val in merged:
+        if kind == "a":
+            current += val
+        elif kind == "h":
+            current = (current or 1) * val
+        elif kind in ("s", "o"):
+            if val <= last_scale and total:
+                return set()
+            total += (current or 1) * val
+            current, last_scale = 0, val
+    value = total + current
+    if value > 10 ** 15:
+        return set()
+    out = {str(value)}
+    if ordinal and value:
+        out.add(_frac_token(1, value))
+    return out
+
+
+def _absent_words_expr(t):
+    # Arabic orthographic folding, absent-only symmetric.
+    t = t.translate({0x0629: 0x0647, 0x0649: 0x064A,
+                     0x0625: 0x0627, 0x0623: 0x0627,
+                     0x0622: 0x0627})
+    # Lowercase multi-letter Roman (xiv); single lowercase
+    # letters are a named residual.
+    def _low_roman(m):
+        tok = m.group(0)
+        if tok in _NUM_WORDS:
+            return tok
+        val = _roman_value(tok.upper())
+        # Canonical check for lowercase: re-encode compare.
+        return tok + " v%d" % val if val and \
+            _roman_canonical(val) == tok.upper() else tok
+    t = re.sub(r"(?<![\w])[ivxlcdm]{3,15}(?![\w])",
+               _low_roman, t)
+    # Number-word sequences (space/hyphen separated, bounded).
+    word_alt = "|".join(sorted(
+        (re.escape(w) for w in _NUM_WORDS),
+        key=len, reverse=True))
+    seq_re = re.compile(
+        r"(?<![\w])(?:و)?(?:" + word_alt + r"|a|an)"
+        r"(?:[ \t\-]+(?:و)?(?:"
+        + word_alt + r"|and|et|of|de|a|an)){0,11}(?![\w])")
+
+    def _seq(m):
+        raw = m.group(0)
+        words = [w for w in re.split(r"[ \t\-]+", raw) if w]
+        words = [w[1:] if w.startswith("و")
+                 and w[1:] in _NUM_WORDS else w
+                 for w in words]
+        core = [w for w in words if w not in _NUM_CONNECTORS]
+        values = set()
+        # Maximal parse + every contiguous subspan parse.
+        for a in range(len(core)):
+            for b in range(a + 1, min(len(core), a + 8) + 1):
+                values |= _parse_num_words(core[a:b])
+        if not values:
+            return raw
+        return raw + " " + " ".join(
+            "v" + v for v in sorted(values))
+    t = seq_re.sub(_seq, t)
+    # Digit+word compounds: 5 hundred / 2 thousand.
+    def _digit_word(m):
+        n, kind_val = int(m.group(1)), _NUM_WORDS[m.group(2)]
+        if n > 10 ** 9:
+            return m.group(0)
+        return m.group(0) + " v%d" % (n * kind_val[1])
+    t = re.sub(r"(?<![\w.])(\d{1,10})[ \t\-]+("
+               + "|".join(w for w, (k, _) in _NUM_WORDS.items()
+                          if k in "hs") + r")(?![\w])",
+               _digit_word, t)
+    # Multiplicative phrases: twice/double 250, 250 doubled.
+    def _mult(m):
+        return m.group(0) + " v%d" % (2 * int(m.group(1)))
+    t = re.sub(r"(?<![\w])(?:twice|double)[ \t]+(\d{1,15})"
+               r"(?![\w])", _mult, t)
+    t = re.sub(r"(?<![\w.])(\d{1,15})[ \t]+doubled(?![\w])",
+               _mult, t)
+    # Expressions: bounded chains, exact Fraction, operands
+    # may be prior canonical forms (d/f/r/v tokens).
+    operand = (r"v?\d{1,18}(?:d\d{1,18}|f\d{1,18}"
+               r"|r\d{1,18}q\d{1,2})?")
+    op_alt = (r"\+|\-|\*|\u00d7|\u00b7|\u00f7|/|x(?=\d)"
+              r"|[ \t](?:plus|moins|fois|زايد|ناقص|في)[ \t]")
+    expr_re = re.compile(
+        r"(?<![\w.])(?P<expr>" + operand
+        + r"(?:[ \t]*(?:" + op_alt + r")[ \t]*" + operand
+        + r"){1,3})(?![\w]|\.\d)")
+
+    def _operand_val(tok):
+        from fractions import Fraction
+        tok = tok.lstrip("v")
+        m = re.match(r"^(\d+)r(\d+)q(\d+)$", tok)
+        if m:
+            return Fraction(int(m.group(1)),
+                            10 ** int(m.group(3)))
+        m = re.match(r"^(\d+)f(\d+)$", tok)
+        if m:
+            return Fraction(int(m.group(1)), int(m.group(2))) \
+                if int(m.group(2)) else None
+        m = re.match(r"^(\d+)d(\d+)$", tok)
+        if m:
+            return Fraction(int(m.group(1) + m.group(2)),
+                            10 ** len(m.group(2)))
+        return Fraction(int(tok)) if tok.isdigit() else None
+
+    def _expr(m):
+        from fractions import Fraction
+        expr = m.group("expr")
+        parts = re.split(
+            r"[ \t]*(\+|\-|\*|\u00d7|\u00b7|\u00f7|/|x"
+            r"|plus|moins|fois|زايد|ناقص|في)[ \t]*", expr)
+        vals = [_operand_val(p) for p in parts[0::2]]
+        ops = [{"plus": "+", "زايد": "+", "moins": "-",
+                "ناقص": "-", "fois": "*", "في": "*",
+                "\u00d7": "*", "\u00b7": "*", "x": "*",
+                "\u00f7": "/"}.get(o, o) for o in parts[1::2]]
+        if any(v is None for v in vals) \
+                or any(abs(v) > 10 ** 18 for v in vals):
+            return expr
+        out = []
+        # Every contiguous subexpression (bounded).
+        for a in range(len(vals)):
+            for b in range(a + 2, len(vals) + 1):
+                sub_v, sub_o = vals[a:b], ops[a:b - 1]
+                # * / precedence, then + -.
+                stack = [sub_v[0]]
+                add_ops = []
+                ok = True
+                for o, v in zip(sub_o, sub_v[1:]):
+                    if o == "*":
+                        stack[-1] *= v
+                    elif o == "/":
+                        if v == 0:
+                            ok = False
+                            break
+                        stack[-1] /= v
+                    else:
+                        add_ops.append(o)
+                        stack.append(v)
+                if not ok:
+                    continue
+                result = stack[0]
+                for o, v in zip(add_ops, stack[1:]):
+                    result = result + v if o == "+" \
+                        else result - v
+                if abs(result) > 10 ** 18:
+                    continue
+                tok = _frac_token(result.numerator,
+                                  result.denominator)
+                if tok:
+                    out.append("v" + tok)
+                # Ascending a-b: range containment interval.
+                if b == a + 2 and sub_o == ["-"] \
+                        and sub_v[0] < sub_v[1] \
+                        and sub_v[0].denominator == 1 \
+                        and sub_v[1].denominator == 1:
+                    lo, hi = int(sub_v[0]), int(sub_v[1])
+                    out.append("v%dr%dq1" % (5 * (lo + hi),
+                                             10 * (hi - lo)))
+        if not out:
+            return expr
+        return expr + " " + " ".join(dict.fromkeys(out))
+    t = expr_re.sub(_expr, t)
+    return t
+
+
+def _roman_canonical(val):
+    table = ((1000, "M"), (900, "CM"), (500, "D"),
+              (400, "CD"), (100, "C"), (90, "XC"),
+              (50, "L"), (40, "XL"), (10, "X"), (9, "IX"),
+              (5, "V"), (4, "IV"), (1, "I"))
+    out = ""
+    for v, s in table:
+        while val >= v:
+            out += s
+            val -= v
+    return out
+
+
 def _absent_sci_rewrite(t):
     t = _absent_radix_frac_power(t)
     # Leading-dot plain/magnitude: .5 = 0.5, .5K = 500.
@@ -931,8 +1313,9 @@ def _absent_sci_rewrite(t):
     # Decimal point splits tokens ("0.05" -> 0, 05) so a
     # decimal needle could never meet a sci/range token;
     # encode absent-only as 0d05 (raw union keeps old joins).
-    return re.sub(r"(?<![\w.])(\d+)\.(\d+)(?![\w.]|\.\d)",
-                  r"\1d\2", t)
+    t = re.sub(r"(?<![\w.])(\d+)\.(\d+)(?![\w.]|\.\d)",
+               r"\1d\2", t)
+    return _absent_words_expr(t)
 
 
 _ABSENT_UNIT_WORDS = {
@@ -961,7 +1344,7 @@ _ABSENT_NUM = re.compile(
 
 
 def _absent_parse(tok):
-    m = re.match(r"^([+\-?\(]?)(\d+)r(\d+)q(\d+)"
+    m = re.match(r"^([+\-?\(]?)v?(\d+)r(\d+)q(\d+)"
                  r"([%"+ _CURRENCY + r"]|dh|franc|riyal|dinar)?"
                  r"([\)\-]?)$", tok)
     if m:
@@ -1038,10 +1421,17 @@ def _absent_merge_units(toks):
             # Following magnitude and/or unit words, either
             # order once each: 500 ألف درهم, 500K dollars,
             # 500 MDH. Known forms only; stop at anything else.
-            for _ in range(2):
+            skipped_v = []
+            for _ in range(4):
                 if j >= len(toks):
                     break
                 w = toks[j]
+                # 704: v-canonical tokens (مليون -> v1000000)
+                # must not break mag/unit adjacency.
+                if re.match(r"^[+\-]?v\d", w):
+                    skipped_v.append(w)
+                    j += 1
+                    continue
                 if w in _ABSENT_COMPOUND and not mag and not unit:
                     mag, unit = _ABSENT_COMPOUND[w]
                 elif w in _ABSENT_MAG_WORDS and not mag:
@@ -1061,6 +1451,7 @@ def _absent_merge_units(toks):
             vmark = "v" if re.match(r"^[+\-]?v\d", tok) else ""
             out.append(sign + vmark + core + rtok + mag
                        + (unit or "") + trail)
+            out.extend(skipped_v)
             i = j
             continue
         out.append(tok)
@@ -1244,12 +1635,10 @@ def _absent_identity(needle, line):
             return True
         if _is_v(nt[i]) and _align(i + 1, j):
             return True
-        if _numeric(lt[j]) and any(
-                _is_v(x) for x in lt[j + 1:j + 3]) \
+        if any(_is_v(x) for x in lt[j + 1:j + 9]) \
                 and _align(i, j + 1):
             return True
-        if _numeric(nt[i]) and any(
-                _is_v(x) for x in nt[i + 1:i + 3]) \
+        if any(_is_v(x) for x in nt[i + 1:i + 9]) \
                 and _align(i + 1, j):
             return True
         return False
