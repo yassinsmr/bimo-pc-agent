@@ -18,7 +18,7 @@ class TestV2(unittest.TestCase):
         ex, b = make()
         out = ex.run_plan({"plan_id": "t1", "steps": [
             {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
-            {"verb": "type_paste", "text": "salam"},
+            {"verb": "type_paste", "text": "salam", "expect_text": "Calculator"},
             {"verb": "assert_text", "text": "Calculator"}]})
         self.assertTrue(out["ok"]); self.assertEqual(len(out["steps"]), 3)
         self.assertEqual(b.clicks, [(100, 200)]); self.assertEqual(b.typed, ["salam"])
@@ -263,7 +263,7 @@ class TestV21CouncilFixes(unittest.TestCase):
 class TestRound2Fixes(unittest.TestCase):
     def test_non_text_clipboard_refused(self):
         ex, b = make(); b.clipboard_non_text = True
-        out = ex.run_plan({"plan_id": "cb1", "steps": [{"verb": "type_paste", "text": "x"}]})
+        out = ex.run_plan({"plan_id": "cb1", "steps": [{"verb": "type_paste", "text": "x", "expect_text": "Calculator"}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.typed, [])
 
     def test_busy_refusal_no_stale_queue(self):
@@ -1973,8 +1973,9 @@ class TestCycle673CdpElementIdentity(unittest.TestCase):
              "confirmed": True, "expect_text": "Calculator"}]})
         self.assertTrue(out["ok"], out)
         out = ex.run_plan({"plan_id": "pc675d", "steps": [
-            {"verb": "type_paste", "text": "salam world"}]})
-        self.assertTrue(out["ok"], out)  # plain single line unchanged
+            {"verb": "type_paste", "text": "salam world",
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)  # single line + identity (682)
 
     # Cycle 676: Space/Backspace ran unconfirmed while their twins
     # Enter/Delete were gated (Space activates focused button,
@@ -2307,7 +2308,7 @@ class TestMouseDown680(unittest.TestCase):
             {"verb": "click_xy", "x": 100, "y": 200, "expect_text": "Save"},
             {"verb": "click_text", "text": "Save"},
             {"verb": "move", "x": 100, "y": 200, "expect_text": "Save"},
-            {"verb": "type_paste", "text": "salam"},
+            {"verb": "type_paste", "text": "salam", "expect_text": "Save"},
             {"verb": "key", "vk": 0x41},
             {"verb": "send", "text": "salam", "confirmed": True,
              "expect_text": "Save"},
@@ -2351,7 +2352,7 @@ class TestMouseDown680(unittest.TestCase):
                 {"verb": "click_xy", "x": 100, "y": 200,
                  "expect_text": "Save", "on_fail": "skip"},
                 {"verb": "type_paste", "text": "salam",
-                 "on_fail": "skip"})):
+                 "expect_text": "Save", "on_fail": "skip"})):
             ex, b, _ = self._ex(); b.mouse_down = True
             out = ex.run_plan({"plan_id": f"mds{n}", "steps": [
                 step, {"verb": "wait_ms", "ms": 1}]})
@@ -2433,6 +2434,72 @@ class TestSendVacuity681(unittest.TestCase):
              "expect_text": "Calculator"},
             {"verb": "send", "text": "", "confirmed": True,
              "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
+
+
+class TestPasteIdentity682(unittest.TestCase):
+    # Cycle 682 + council 3/3: single-line paste pasted blind into a
+    # Sign-in/Password foreground, blank text pasted ok, stale
+    # expect_text silently ignored (all proven pre-fix).
+    def test_bare_and_vacuous_expect_refused(self):
+        for n, exp in enumerate((None, "", " ", "ab", "a\u200b\u200b")):
+            ex, b = make({"foreground": ["Sign in", "Password"]})
+            step = {"verb": "type_paste", "text": "hello"}
+            if exp is not None:
+                step["expect_text"] = exp
+            out = ex.run_plan({"plan_id": f"pi682-{n}", "steps": [step]})
+            self.assertFalse(out["ok"], step)
+            self.assertIn("type_paste_needs_expect_text", out["error"])
+            self.assertEqual(b.typed, [])
+
+    def test_blank_paste_refused(self):
+        for n, text in enumerate(("", "   ", "\u200b", " \u00ad ", "\u202e")):
+            ex, b = make({"foreground": ["WhatsApp", "Type a message"]})
+            out = ex.run_plan({"plan_id": f"pi682b-{n}", "steps": [
+                {"verb": "type_paste", "text": text,
+                 "expect_text": "WhatsApp"}]})
+            self.assertFalse(out["ok"], repr(text))
+            self.assertIn("paste_blank_text_forbidden", out["error"])
+            self.assertEqual(b.typed, [])
+
+    def test_stale_expect_refused_at_runtime_zero_paste(self):
+        ex, b = make({"foreground": ["Sign in", "Password"]})
+        out = ex.run_plan({"plan_id": "pi682s", "steps": [
+            {"verb": "type_paste", "text": "hello",
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("expect_text_mismatch", out["error"])
+        self.assertEqual(b.typed, [])
+
+    def test_valid_single_line_and_unreadable_scope_fail_closed(self):
+        ex, b = make({"foreground": ["Calculator", "7"]})
+        out = ex.run_plan({"plan_id": "pi682ok", "steps": [
+            {"verb": "type_paste", "text": "salam",
+             "expect_text": " Calculator "}]})
+        self.assertTrue(out["ok"], out); self.assertEqual(b.typed, ["salam"])
+        ex, b = make({"foreground": ["Calculator", "7"]})
+        b.uia_error = True  # unreadable scope never passes blind
+        out = ex.run_plan({"plan_id": "pi682u", "steps": [
+            {"verb": "type_paste", "text": "salam",
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"]); self.assertEqual(b.typed, [])
+
+    def test_bidi_override_and_c1_refused(self):
+        for n, text in enumerate(("a\u202eb", "a\u0081b")):
+            ex, b = make()
+            out = ex.run_plan({"plan_id": f"pi682c-{n}", "steps": [
+                {"verb": "type_paste", "text": text,
+                 "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"], repr(text))
+            self.assertIn("control_char", out["error"])
+            self.assertEqual(b.typed, [])
+
+    def test_late_bare_paste_blocks_earlier_step(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "pi682late", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "type_paste", "text": "salam"}]})
         self.assertFalse(out["ok"]); self.assertEqual(b.clicks, [])
 
 

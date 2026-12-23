@@ -134,7 +134,7 @@ class PlanError(ValueError):
 
 # Cycle 681 + council 3/3: vacuity is measured on visible content --
 # zero-width characters are not payload and not identity.
-_ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
+_ZERO_WIDTH = "\u200b\u200c\u200d\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 
 
 def _visible(text):
@@ -1238,7 +1238,18 @@ class Executor:
             # EXECUTES, into a chat/form it submits. A newline in a
             # paste is Enter by composition: same gate as Enter.
             # Other C0 controls (ESC etc.) have no legit paste use.
+            # Cycle 682: single-line paste was the last text-entry
+            # verb with zero destination identity (proven: pasted ok
+            # into a Sign-in/Password foreground, blank text pasted
+            # ok, stale expect_text silently ignored). Council 682
+            # 3/3: identity for every paste, blank refused, bidi
+            # overrides/C1 controls forbidden anywhere (invisible
+            # content alteration), confirmed stays multiline-only.
+            if not _visible(s["text"]):
+                raise PlanError(f"step_{i}_paste_blank_text_forbidden")
             if any((ord(c) < 0x20 and c not in "\n\r\t") or ord(c) == 0x7f
+                   or (0x80 <= ord(c) <= 0x9f and c != "\u0085")
+                   or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
                    for c in s["text"]):
                 raise PlanError(f"step_{i}_paste_control_char_forbidden")
             if any(c in s["text"] for c in "\n\r\t\u2028\u2029\u0085"):
@@ -1247,6 +1258,9 @@ class Executor:
                 if not (isinstance(s.get("expect_text"), str)
                         and len(_visible(s["expect_text"])) >= 3):
                     raise PlanError(f"step_{i}_multiline_paste_needs_expect_text")
+            elif not (isinstance(s.get("expect_text"), str)
+                      and len(_visible(s["expect_text"])) >= 3):
+                raise PlanError(f"step_{i}_type_paste_needs_expect_text")
         if verb in ("send", "submit"):
             # Cycle 681: blank send pressed Enter on Yassin's
             # pre-existing draft (proven ok, payload check vacuous),
@@ -1688,12 +1702,13 @@ class Executor:
         elif verb == "type_paste":
             eff_scope = s.get("scope", scope)
             self._require_foreground_scope(eff_scope)
-            if any(c in s["text"] for c in "\n\r\t\u2028\u2029\u0085"):
-                # Cycle 675: destination identity re-verified
-                # immediately before the Enter-equivalent paste,
-                # mirroring key Enter / send.
-                self._expect(s["expect_text"], eff_scope, limit)
-                self._require_foreground_scope(eff_scope)
+            # Cycle 675+682: destination identity re-verified
+            # immediately before EVERY paste (fail-closed: unreadable
+            # scope raises in _expect, never passes blind; refusal
+            # happens before the clipboard is touched), mirroring
+            # key Enter / send.
+            self._expect(s["expect_text"], eff_scope, limit)
+            self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
             b.type_paste(s["text"])
         elif verb == "key":
