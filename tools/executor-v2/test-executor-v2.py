@@ -3714,6 +3714,78 @@ console.log(JSON.stringify(out));
             {"verb": "assert_absent", "text": "1234"}]})
         self.assertFalse(out["ok"], out)
 
+    def test_signed_affixed_number_identity(self):
+        # Cycle 699 + council 3/3. Pre-fix proven: sign/affix was
+        # punctuation -- "balance -500" matched "balance 500"
+        # both ways, +5/50%/$500/(500)/500- collapsed to bare.
+        for needle, line in [
+                ("balance -500", "balance 500"),
+                ("balance 500", "balance -500"),
+                ("رصيد -500", "رصيد 500"),
+                ("score +5", "score 5"), ("score 5", "score +5"),
+                ("خصم 50%", "خصم 50"), ("خصم 50", "خصم 50%"),
+                ("price $500", "price 500\u20ac"),
+                ("price $500", "price 500"),
+                ("balance (500)", "balance 500"),
+                ("balance -500", "balance (500)"),
+                ("balance 500-", "balance 500"),
+                ("balance -500", "balance 500-"),
+                ("items - 500", "items -500"),
+                ("items - 500", "items 500"),
+                ("model x-500", "model 500"),
+                ("balance \u2013500", "balance -500")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("balance -500", "balance \u2212500"),
+                ("خصم 50%", "خصم 50 %"),
+                ("price $500", "price 500$"),
+                ("price $500", "price $ 500"),
+                ("balance (500)", "balance (500)"),
+                ("items - 500", "items - 500"),
+                ("model x-500", "model x-500"),
+                ("date 2026-12-23", "date 2026-12-23"),
+                ("range 5-10", "range 5-10"),
+                ("total -1,234.56", "total -1234.56")]:
+            self.assertTrue(exv2._text_identity(needle, line),
+                            (needle, line))
+        # Absent directional: bare finds every variant; specific
+        # finds its class (accounting = negative), never bare
+        # or opposite. Superset of action over the matrix.
+        for line in ["-500", "+500", "$500", "500%", "(500)",
+                     "500-", "\u2013500", "- 500"]:
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+        for line in ["-500", "(500)", "500-", "\u2013500",
+                     "- 500", "-$500"]:
+            self.assertTrue(exv2._absent_identity("-500", line),
+                            line)
+        for needle, line in [("-500", "500"), ("-500", "+500"),
+                             ("$500", "500"),
+                             ("$500", "500\u20ac"),
+                             ("50%", "50"), ("+500", "500")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle in ["500", "-500", "+500", "$500", "50%",
+                       "(500)", "500-", "- 500"]:
+            for line in ["500", "-500", "+500", "$500", "500%",
+                         "(500)", "500-", "- 500", "\u2013500"]:
+                if exv2._text_identity(needle, line):
+                    self.assertTrue(
+                        exv2._absent_identity(needle, line),
+                        (needle, line))
+        # End-to-end: click_text "Save 5" must not bind "-5"
+        # label; assert_absent "-500" blocked by "(500)".
+        ex, b = make({"foreground": ["Save -5"]})
+        out = ex.run_plan({"plan_id": "c699click", "steps": [
+            {"verb": "click_text", "text": "Save 5"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(b.clicks, [])
+        ex, b = make({"foreground": ["Balance (500)"]})
+        out = ex.run_plan({"plan_id": "c699abs", "steps": [
+            {"verb": "assert_absent", "text": "-500"}]})
+        self.assertFalse(out["ok"], out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

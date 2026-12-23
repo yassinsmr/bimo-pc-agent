@@ -447,21 +447,110 @@ def _join_grouped(t, absent=False):
     return t
 
 
+# Cycle 699 + council 3/3: sign/affix was punctuation to the
+# tokenizer -- "balance -500" matched "balance 500" both ways
+# (proven), رصيد -500 likewise, +5/50%/$500/(500)/500- all
+# collapsed to bare. Value-changing affixes are identity.
+# Action: exact affixed token (U+2212 = ASCII minus, currency
+# position/spacing normalized, en/em dash and spaced sign are
+# ambiguous "?500" matching only themselves, hyphens between
+# digits stay separators: ranges/dates/phones invent no sign).
+# Absent: directional -- bare needle finds every variant,
+# specific needle (-500/$500/50%) finds its own class incl.
+# accounting (500)/500- for negative, never bare/opposite.
+# Superset of action by construction. Parked: word units,
+# magnitude suffixes, finance-mode accounting equivalence.
+_CURRENCY = "$\u20ac\u00a3\u00a5\u20b9\u20bd\u00a2\u20a9"
+_SIGN_PREV_OK = " \t([{<:;=,\"'"
+
+
+def _affixed_token(t, m):
+    core, i, j = m.group(0), m.start(), m.end()
+    if not core.isdigit():
+        return core
+    before = t[:i]
+    after = t[j:]
+    affix = ""
+    # Suffix percent/currency, adjacent or one space (FR "50 %").
+    sm = re.match(r" ?([%\u066a" + _CURRENCY + r"])", after)
+    if sm and not (sm.group(0).startswith(" ")
+                   and sm.group(1) in _CURRENCY
+                   and re.match(r" ?[" + _CURRENCY + r"] ?\d", after)):
+        affix = "%" if sm.group(1) in "%\u066a" else sm.group(1)
+        after = after[sm.end():]
+    # Prefix percent/currency, adjacent or one space ("$ 500").
+    pm = re.search(r"([%\u066a" + _CURRENCY + r"]) ?$", before)
+    if pm and not affix:
+        affix = "%" if pm.group(1) in "%\u066a" else pm.group(1)
+        before = before[:pm.start()]
+    sign = ""
+    # Parenthesized "(500)" / "($500)" / "(500$)": accounting-
+    # ambiguous, distinct from both bare and -500 action-side.
+    if before.endswith("(") and after.startswith(")"):
+        return "(" + core + affix + ")"
+    # Sign adjacent to core or to its currency prefix ("-$500"
+    # handled: prefix strip left "-"; "$-500": core's own '-').
+    if before and before[-1] in "+-":
+        prev = before[-2] if len(before) > 1 else ""
+        if prev == "" or prev in _SIGN_PREV_OK or prev in _CURRENCY:
+            sign = before[-1]
+        elif prev.isdigit():
+            sign = ""          # range/date/phone separator
+        else:
+            sign = "?"         # x-500, --500: ambiguous
+    elif before and before[-1] in "\u2013\u2014":
+        sign = "?"             # en/em dash is never a sign
+    elif re.search(r"(?:^|[\s(\[{<:;=,\"'])[+\-\u2013\u2014] $",
+                   before):
+        sign = "?"             # spaced sign / bullet / subtraction
+    # Trailing minus "500-" (not range "500-600").
+    trail = ""
+    if not sign and after.startswith("-") and \
+            not re.match(r"-[\w]", after):
+        trail = "-"
+    return sign + core + affix + trail
+
+
 def _ordered_tokens(text, absent=False):
     t = _strip_marks(_mark_typo_spaces(str(text)).casefold())
     t = _join_grouped(t, absent=absent)
     t = t.replace("n't", " not").replace("n\u2019t", " not")
-    return [tok for tok in re.split(r"[\W_]+", t) if tok]
+    t = t.replace("\u2212", "-")   # true minus; context decides
+    return [_affixed_token(t, m)
+            for m in re.finditer(r"[^\W_]+", t)]
+
+
+def _absent_token_match(needle_tok, hay_tok):
+    pat = (r"^([+\-?\(]?)(\d+)([%"
+           + _CURRENCY + r"]?)([\)\-]?)$")
+    nm, hm = re.match(pat, needle_tok), re.match(pat, hay_tok)
+    if not nm or not hm:
+        return needle_tok == hay_tok
+    if nm.group(2) != hm.group(2):
+        return False
+    if nm.group(3) and nm.group(3) != hm.group(3):
+        return False
+    nsign = nm.group(1) or ("-" if nm.group(4) else "")
+    hsign = hm.group(1) or ("-" if hm.group(4) else "")
+    if nsign in ("", "?"):
+        return True            # bare/ambiguous needle: any variant
+    if nsign == "-":
+        return hsign in ("-", "(", "?", )
+    if nsign == "(":
+        return hsign in ("-", "(", "?")
+    return hsign in (nsign, "?")   # +500: pos or ambiguous only
 
 
 def _absent_identity(needle, line):
     """Cycle 696: assert_absent grouped-number union -- aggressive
-    join, whole line, negation ignored (absent semantics)."""
+    join, whole line, negation ignored (absent semantics).
+    Cycle 699: directional affix matching (see above)."""
     nt = _ordered_tokens(needle, absent=True)
     if not nt:
         return False
     lt = _ordered_tokens(line, absent=True)
-    return any(lt[i:i + len(nt)] == nt
+    return any(all(_absent_token_match(nt[k], lt[i + k])
+                   for k in range(len(nt)))
                for i in range(len(lt) - len(nt) + 1))
 
 
@@ -2053,8 +2142,12 @@ class Executor:
             # "Save 7" matched "Save 17". Digit runs are identity too.
             # Cycle 695: digit runs compared folded -- raw \d+ kept
             # "Save 123" != "Save ١٢٣" after _strip_marks folded.
-            if not set(re.findall(r"\d+", _folded(needle))) <= \
-                    set(re.findall(r"\d+", _folded(label))):
+            # Cycle 699: affixed numeric tokens, not bare digit
+            # runs -- "Save 5" must not bind label "Save -5"/"5%".
+            if not {tok for tok in _ordered_tokens(needle)
+                    if any(c.isdigit() for c in tok)} <= \
+                    {tok for tok in _ordered_tokens(label)
+                     if any(c.isdigit() for c in tok)}:
                 return "label_mismatch"
         else:
             # Tokenless needle ("7", "+"): substring fallback, but the
