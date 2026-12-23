@@ -160,7 +160,17 @@ APP_RECIPES = {
 
 
 class PlanError(ValueError):
-    pass
+    # Cycle 687 + council 3/3: on_fail="skip" is consent to tolerate
+    # an absent expected state (a probe answering "no"), never consent
+    # to tolerate a failed identity/safety check. Errors carry their
+    # category from the raise site; only category="probe" may skip.
+    # Default is "refusal" -- fail closed, so a new verb/error code
+    # inherits non-skippable instead of leaking through an enumerative
+    # list in run_plan (the list missed click_text dangerous/ambiguous
+    # exactly that way, proven ok=True after a refused dangerous click).
+    def __init__(self, msg, category="refusal"):
+        super().__init__(msg)
+        self.category = category
 
 
 # Cycle 681 + council 3/3: vacuity is measured on visible content --
@@ -1634,13 +1644,17 @@ class Executor:
             return "negated_label"
         return None
 
-    def _expect(self, text, scope, limit):
+    def _expect(self, text, scope, limit, category="refusal"):
         # Council 681: match the visible identity (" Calculator "
         # means Calculator); a blank needle fails closed, never
         # substring-matches everything.
+        # Cycle 687: same code, two categories -- assert_text is a
+        # probe (skippable), an input verb's destination identity is
+        # a refusal (never skippable: proven type_paste mismatch
+        # skipped, later click_xy proceeded and clicked).
         needle = _visible(text)
         if not needle or not self.backend.contains_text(scope, needle, limit):
-            raise PlanError("expect_text_mismatch")
+            raise PlanError("expect_text_mismatch", category=category)
 
     def _require_foreground_scope(self, eff_scope):
         # Cycle 670: checks honoured the named scope (661) but delivery
@@ -1836,7 +1850,7 @@ class Executor:
             els = b.find_text_elements(s.get("scope", scope), s["text"],
                                        limit, max_matches=max(limit, 2))
             if not els:
-                raise PlanError("click_text_not_found")
+                raise PlanError("click_text_not_found", category="probe")
             eligible, refusals = [], []
             for e in els:
                 err = self._label_identity(s["text"], e["text"])
@@ -1920,8 +1934,10 @@ class Executor:
                     break
                 remaining = deadline - self.clock()
                 if remaining <= 0:
-                    raise PlanError("plan_deadline_exceeded" if capped_by_plan
-                                    else "wait_for_text_timeout")
+                    if capped_by_plan:
+                        raise PlanError("plan_deadline_exceeded")
+                    raise PlanError("wait_for_text_timeout",
+                                    category="probe")
                 # Cycle 657: poll_s has no upper bound in validation, so
                 # the sleep overshot the wait's own deadline (proven:
                 # timeout_s=0.2, poll_s=2 took 2.0s) and ignored cancel.
@@ -1932,13 +1948,14 @@ class Executor:
                     poll = 0.05
                 self.cancel_event.wait(min(max(poll, 0.05), remaining))
         elif verb == "assert_text":
-            self._expect(s["text"], s.get("scope", scope), limit)
+            self._expect(s["text"], s.get("scope", scope), limit,
+                         category="probe")
         elif verb == "assert_absent":
             lines, truncated = b.texts_ex(s.get("scope", scope), limit)
             if truncated:
                 raise PlanError("assert_absent_truncated_scan")
             if any(s["text"] in t for t in lines):
-                raise PlanError("assert_absent_failed")
+                raise PlanError("assert_absent_failed", category="probe")
         elif verb == "snapshot_text":
             return {"lines": b.texts(s.get("scope", scope), limit)}
         elif verb == "snapshot_elements":
@@ -2169,64 +2186,33 @@ class Executor:
             if last is not None:
                 rec = {"verb": s["verb"], "ok": False, "error": _sanitize_error(last),
                        "ms": round((time.time() - ts) * 1000)}
-                # Council 673: a dangerous/ambiguous CDP refusal must
-                # not be on_fail-skipped into ok=True with later steps
-                # proceeding on an action that never happened.
-                if s.get("on_fail") == "skip" and s["verb"] not in DANGEROUS_VERBS \
-                        and not str(last).endswith("_modifier_held") \
-                        and not str(last).endswith(
-                            "_modifier_held_after_paste") \
-                        and not str(last).endswith("_mouse_button_down") \
-                        and str(last) != "yassin_active_on_pc" \
-                        and not str(last).endswith("_activity_after_paste") \
-                        and str(last) not in ("cancelled", "plan_deadline_exceeded",
-                                              # Council 677: click_xy
-                                              # identity refusals abort
-                                              # -- later steps must not
-                                              # proceed on a refused
-                                              # click. (expect_text_
-                                              # mismatch stays skippable:
-                                              # assert_text skip is a
-                                              # designed pattern.)
-                                              "click_xy_no_element_at_point",
-                                              "click_xy_ambiguous_element",
-                                              "click_xy_label_mismatch",
-                                              "click_xy_dangerous_label_needs_confirmed_true",
-                                              "click_xy_negated_label",
-                                              # Council 679: move
-                                              # identity refusals abort.
-                                              "move_no_element_at_point",
-                                              "move_ambiguous_element",
-                                              "move_label_mismatch",
-                                              "move_negated_label",
-                                              "move_mouse_button_down",
-                                              # Council 678: cache
-                                              # identity refusals abort.
-                                              "cache_selector_no_element_at_point",
-                                              "cache_selector_ambiguous_element",
-                                              "cache_selector_label_mismatch",
-                                              "cache_selector_negated_label",
-                                              "click_cached_no_element_at_point",
-                                              "click_cached_ambiguous_element",
-                                              "click_cached_label_mismatch",
-                                              "click_cached_negated_label",
-                                              "click_cached_identity_mismatch",
-                                              "click_cached_dangerous_label_needs_confirmed_true",
-                                              # Council 686: click_text
-                                              # identity refusals abort.
-                                              "click_text_label_mismatch",
-                                              "click_text_negated_label",
-                                              "cache_stale_recache_required",
-                                              "cache_scope_mismatch",
-                                              "cdp_selector_ambiguous",
-                                              "cdp_dangerous_label_needs_confirmed_true",
-                                              "cdp_overwrite_needs_confirmed_true",
-                                              "cdp_password_needs_confirmed_true",
-                                              "cdp_type_unverified"):
+                # Cycle 687 + council 3/3: skip is a probe-only
+                # allowlist, not a refusal denylist. The enumerative
+                # non-skippable list that stood here grew verb by verb
+                # (673/677/678/679/686) and still missed click_text
+                # dangerous/ambiguous, scope_not_foreground, input
+                # expect_text_mismatch and cache_miss -- all proven
+                # skipped into ok=True with later steps running.
+                # Category comes from the raise site; unknown/generic
+                # errors have no probe category and abort (fail
+                # closed). Designed probes stay skippable: assert_text
+                # mismatch, assert_absent, wait_for_text timeout,
+                # click_text_not_found (optional-dialog pattern).
+                # Cache miss/expired abort (council 2-1): the cached
+                # identity the plan relied on is absent; a genuinely
+                # optional cached click needs its own explicit flag,
+                # parked in the ready queue.
+                if s.get("on_fail") == "skip" \
+                        and s["verb"] not in DANGEROUS_VERBS \
+                        and getattr(last, "category", None) == "probe":
                     # cycle 657/659: cancel/deadline never skip
                     rec["skipped"] = True
                     results.append(rec)
                 else:
+                    if s.get("on_fail") == "skip":
+                        # Council 687: surface the authoring error --
+                        # skip was requested on a refusal.
+                        rec["refusal_skip_attempted"] = True
                     ok, err, stopped_at = False, _sanitize_error(last), i
                     results.append(rec)
                     break

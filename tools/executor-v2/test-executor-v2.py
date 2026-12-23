@@ -2800,5 +2800,75 @@ class TestCycle686ClickTextIdentity(unittest.TestCase):
         self.assertEqual(b.clicks, [])
 
 
+    # Cycle 687: on_fail=skip swallowed safety/identity refusals the
+    # enumerative denylist had not named (click_text dangerous and
+    # ambiguous, scope_not_foreground, input expect_text_mismatch,
+    # cache_miss -- all proven ok=True with later steps running).
+    # Council 3/3: probe-only allowlist, category from raise site,
+    # unknown errors abort (fail closed).
+    def test_refusal_skip_aborts_plan(self):
+        cases = [
+            ({"foreground": ["Settings", "Delete account"]},
+             {"verb": "click_text", "text": "account", "on_fail": "skip"},
+             "click_text_dangerous_label_needs_confirmed_true"),
+            ({"foreground": ["App", "Save", "Save"]},
+             {"verb": "click_text", "text": "Save", "on_fail": "skip"},
+             "click_text_ambiguous"),
+            ({"foreground": ["Bob"], "Alice": ["Alice"]},
+             {"verb": "type_paste", "text": "hi", "expect_text": "Alice",
+              "scope": "Alice", "on_fail": "skip"},
+             "scope_not_foreground"),
+            ({"foreground": ["Calculator", "7"]},
+             {"verb": "type_paste", "text": "hi",
+              "expect_text": "Settings", "on_fail": "skip"},
+             "expect_text_mismatch"),
+            ({"foreground": ["Calculator"]},
+             {"verb": "click_cached", "cache_key": "nope",
+              "expect_text": "Calculator", "on_fail": "skip"},
+             "cache_miss"),
+            # Unclassified/generic error: fail closed, never skipped.
+            ({"foreground": ["Calculator"]},
+             {"verb": "read_file", "name": "nope.txt", "on_fail": "skip"},
+             None),
+        ]
+        for i, (windows, step, err) in enumerate(cases):
+            ex, b = make(windows)
+            out = ex.run_plan({"plan_id": f"c687r{i}", "steps": [
+                step, {"verb": "click_xy", "expect_text": windows["foreground"][0],
+                       "x": 100, "y": 200}]})
+            self.assertFalse(out["ok"], (step, out))
+            if err:
+                self.assertEqual(out["error"], err, out)
+            self.assertEqual(len(out["steps"]), 1, out)  # later step never ran
+            self.assertTrue(out["steps"][0].get("refusal_skip_attempted"), out)
+            self.assertEqual(b.clicks + b.typed, [], out)
+
+    def test_probe_skip_still_continues(self):
+        probes = [
+            {"verb": "assert_text", "text": "NOT THERE", "on_fail": "skip"},
+            {"verb": "assert_absent", "text": "Calculator", "on_fail": "skip"},
+            {"verb": "wait_for_text", "text": "ZZZ", "timeout_s": 0.05,
+             "poll_s": 0.05, "on_fail": "skip"},
+            {"verb": "click_text", "text": "Optional dialog",
+             "on_fail": "skip"},
+        ]
+        for i, step in enumerate(probes):
+            ex, b = make()
+            out = ex.run_plan({"plan_id": f"c687p{i}", "steps": [
+                step, {"verb": "assert_text", "text": "Calculator"}]})
+            self.assertTrue(out["ok"], (step, out))
+            self.assertTrue(out["steps"][0].get("skipped"), out)
+
+    def test_assert_absent_truncated_scan_not_skippable(self):
+        # Truncated scan is unknown state, not a probe "no".
+        ex, b = make({"foreground": ["Calculator", "7", "+", "5"]})
+        out = ex.run_plan({"plan_id": "c687t", "limit": 2, "steps": [
+            {"verb": "assert_absent", "text": "ZZZ", "on_fail": "skip"},
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "assert_absent_truncated_scan")
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
