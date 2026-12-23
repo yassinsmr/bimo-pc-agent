@@ -2128,34 +2128,60 @@ def _absent_spaced_glued(t):
     # dissent recorded; non-sequential = residual),
     # >=3 lines for hyphen (negative ambiguity), >=2
     # for other markers; two-line hyphen residual named.
+    # Cycle 711 + council (checkbox/plus/paren-colon-
+    # letter 2-1 adopt, contrarian park dissent recorded;
+    # trailing period 3/3): checkbox - [ ]/- [x]/- [X]
+    # (mixed check state one family), +, en/em dash,
+    # (n), n:, letter a./a) also laundered (proven).
+    # >=3 lines hyphen-like (+, dashes, checkbox) and
+    # colon (label collision); >=2 others. Num/letter
+    # strictly sequential, letters consistent case, no
+    # wraparound. Whitespace incl NBSP after marker.
+    # Exactly one trailing period after the digit word.
+    # Parked: two-line hyphen-like, non-sequential,
+    # noun-suffixed, blank-line, mixed families.
+    _ws = "[ \t\u00a0\u066c]"
     _marker_re = re.compile(
-        r"^[ \t]*([-*\u2022>]|\d{1,3}[.)])[ \t]+(" +
-        _dw_elem + r")[ \t]*$")
+        r"^" + _ws + r"*(-" + _ws + r"+\[[ xX](?: v\d+)?\]|"
+        r"[-+*\u2022>\u2013\u2014]|\(\d{1,3}\)|"
+        r"\d{1,3}[.):]|[a-zA-Z](?: v\d+)?[.)])" + _ws + r"+(" +
+        _dw_elem + r")\.?" + _ws + r"*$")
+
+    def _marker_fam(mk):
+        # (family, sequence value or None, min lines)
+        if mk.startswith("-") and "[" in mk:
+            return ("check", None, 3)
+        if mk[0] == "(":
+            return ("paren", int(mk[1:-1]), 2)
+        if mk[0].isdigit():
+            if mk[-1] == ":":
+                return ("num:", int(mk[:-1]), 3)
+            return ("num", int(mk[:-1]), 2)
+        if mk[0].isalpha():
+            return ("alpha" + mk[-1] +
+                    ("U" if mk[0].isupper() else "l"),
+                    ord(mk[0].lower()), 2)
+        return (mk, None,
+                3 if mk in "-+\u2013\u2014" else 2)
+
     _lines = t.split("\n")
     _out, _i = [], 0
     while _i < len(_lines):
         _m = _marker_re.match(_lines[_i].rstrip("\r"))
         if not _m:
             _out.append(_lines[_i]); _i += 1; continue
-        _fam = "num" if _m.group(1)[0].isdigit() \
-            else _m.group(1)
+        _fam, _, _need = _marker_fam(_m.group(1))
         _grp = [_m]; _j = _i + 1
         while _j < len(_lines):
             _m2 = _marker_re.match(_lines[_j].rstrip("\r"))
             if not _m2:
                 break
-            _fam2 = "num" if _m2.group(1)[0].isdigit() \
-                else _m2.group(1)
-            if _fam2 != _fam:
+            if _marker_fam(_m2.group(1))[0] != _fam:
                 break
             _grp.append(_m2); _j += 1
-        _need = 3 if _fam == "-" else 2
-        _seq = True
-        if _fam == "num":
-            _nums = [int(re.match(r"\d+", g.group(1))
-                         .group(0)) for g in _grp]
-            _seq = all(b == a + 1 for a, b in
-                       zip(_nums, _nums[1:]))
+        _vals = [_marker_fam(g.group(1))[1] for g in _grp]
+        _seq = _vals[0] is None or all(
+            b == a + 1 for a, b in zip(_vals, _vals[1:]))
         if len(_grp) >= _need and _seq:
             _out.append(" ".join(g.group(2) for g in _grp))
         else:

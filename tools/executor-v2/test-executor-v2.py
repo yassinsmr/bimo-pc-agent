@@ -4451,6 +4451,43 @@ console.log(JSON.stringify(out));
             {"verb": "assert_absent", "text": "125"}]})
         self.assertFalse(out["ok"], out)
 
+    def test_cycle711_marker_forms(self):
+        # Cycle 711 + council (checkbox/plus/paren-colon-
+        # letter 2-1 adopt, contrarian park dissent;
+        # trailing period 3/3). Pre-fix proven False vs
+        # 500: checkbox, +, en dash, (1), a., 1:, "- five."
+        # Roman v-mark tolerated inside [X]/C. markers;
+        # NBSP reaches here as U+066C (typo-space mark).
+        for needle, line in [
+                ("500", "- [ ] five\n- [x] zero\n- [X] zero"),
+                ("500", "+ five\n+ zero\n+ zero"),
+                ("500", "\u2013 five\n\u2013 zero\n\u2013 zero"),
+                ("500", "\u2014 five\n\u2014 zero\n\u2014 zero"),
+                ("500", "(1) five\n(2) zero\n(3) zero"),
+                ("50", "(1) five\n(2) zero"),
+                ("500", "a. five\nb. zero\nc. zero"),
+                ("500", "A) five\nB) zero\nC) zero"),
+                ("500", "1: five\n2: zero\n3: zero"),
+                ("500", "- five.\n- zero.\n- zero."),
+                ("500", "-\u00a0five\n-\u00a0zero\n-\u00a0zero")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("50", "- [ ] five\n- [ ] zero"),
+                ("50", "+ five\n+ zero"),
+                ("50", "1: five\n2: zero"),
+                ("500", "a. five\nc. zero\nd. zero"),
+                ("500", "y. five\nz. zero\na. zero"),
+                ("500", "(1) five\n(3) zero\n(4) zero"),
+                ("500", "- five..\n- zero..\n- zero.."),
+                ("500", "- five. items\n- zero. items\n"
+                        "- zero. items"),
+                ("500", "- five\n+ zero\n- zero")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        self.assertFalse(exv2._text_identity(
+            "500", "- [ ] five\n- [ ] zero\n- [ ] zero"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
