@@ -546,29 +546,76 @@ def _ordered_tokens(text, absent=False):
         # 1000^n and 1024^n (ambiguity blocks, council
         # 708 A1 over A3 single-convention; A2 park
         # dissent recorded). Integral results only.
+        # Cycle 709 + council 3/3 majority-narrowed: bits
+        # native-dimension only (1kbit -> 1000, 1Kibit ->
+        # 1024; lowercase 1kb common-denominator 1000 only,
+        # A2 park-kb dissent recorded; cross-dimension
+        # 8000 vs 1kb / 125 vs 1kbit parked 3/3), spelled
+        # units (1/one kibibyte, kilobyte dual-emit),
+        # non-integral exact finite decimal <=6dp
+        # (0.1KiB -> 512f5, no rounded neighbours).
+        _word_coef = {"a": 1, "an": 1, "one": 1, "two": 2,
+                      "three": 3, "four": 4, "five": 5,
+                      "six": 6, "seven": 7, "eight": 8,
+                      "nine": 9, "ten": 10}
+
         def _byte_unit(m):
             from fractions import Fraction
             sign, coef, unit = m.group(1) or "", m.group(2), \
                 m.group(3)
-            if "," in coef:
-                whole, frac = coef.split(",")
-                coef = whole + frac if len(frac) == 3 \
-                    and whole not in ("", "0") \
-                    else whole + "." + frac
-            val = Fraction(coef)
+            if coef.casefold() in _word_coef:
+                val = Fraction(_word_coef[coef.casefold()])
+            else:
+                if len(coef) > 15:
+                    return m.group(0)
+                if "," in coef:
+                    whole, frac = coef.split(",")
+                    coef = whole + frac if len(frac) == 3 \
+                        and whole not in ("", "0") \
+                        else whole + "." + frac
+                val = Fraction(coef)
             power = "KMGT".index(unit[0].upper()) + 1
-            mults = [1024 ** power] if unit[1] == "i" \
-                else [1000 ** power, 1024 ** power]
+            low = unit.casefold()
+            if "ibi" in low:        # KiB/kibibyte/Kibit
+                mults = [1024 ** power]
+            elif low.endswith("bit") or unit[-1] == "b":
+                # kbit native bits; kb common denominator.
+                mults = [1000 ** power]
+            else:                   # KB/kilobyte dual
+                mults = [1000 ** power, 1024 ** power]
             toks = []
             for mult in mults:
                 res = val * mult
-                if res.denominator == 1 and res < 10 ** 18:
+                if res >= 10 ** 18:
+                    continue
+                if res.denominator == 1:
                     toks.append("%sv%d" % (sign, res))
+                    continue
+                den, places = res.denominator, 0
+                while den % 2 == 0:
+                    den //= 2; places += 1
+                while den % 5 == 0:
+                    den //= 5; places += 1
+                if den != 1 or places > 6:
+                    continue
+                # Fraction token (102.4 -> 512f5): a d-token
+                # here gets magnitude-merged (v100102d4).
+                toks.append("%sv%df%d" % (sign, res.numerator,
+                                          res.denominator))
             return m.group(0) + "".join(" " + x for x in toks)
         raw = re.sub(
             r"(?<![\w.])([-+])?(\d+(?:[.,]\d+)?)[ \t-]?"
-            r"(KiB|MiB|GiB|TiB|kB|KB|MB|GB|TB)"
+            r"(KiB|MiB|GiB|TiB|kB|KB|MB|GB|TB|Kibit|Mibit|"
+            r"Gibit|Tibit|kbit|Kbit|Mbit|Gbit|Tbit|kb|Mb|Gb|Tb)"
             r"(?![A-Za-z/])", _byte_unit, raw)
+        raw = re.sub(
+            r"(?<![\w.])([-+])?(\d+(?:[.,]\d+)?|(?i:a|an|one|"
+            r"two|three|four|five|six|seven|eight|nine|ten))"
+            r"[ \t-](?i:(kibibytes?|mebibytes?|gibibytes?|"
+            r"tebibytes?|kilobytes?|megabytes?|gigabytes?|"
+            r"terabytes?|kibibits?|mebibits?|gibibits?|"
+            r"tebibits?|kilobits?|megabits?|gigabits?|"
+            r"terabits?))(?![A-Za-z])", _byte_unit, raw)
         # Cycle 706: OCR-confusable tokens (5OO/S00/SOO/l00)
         # laundered assert_absent (proven). Pre-casefold:
         # case is evidence (SOO numeric, soo a word).
@@ -1988,6 +2035,14 @@ def _absent_spaced_glued(t):
                    r"(?![\w])",
                    lambda m, v=_val, b=_base:
                    m.group(0) + " v%d v%d" % (v, b), t)
+    # Cycle 709: half/quarter OF a dozen (council 3/3,
+    # exact phrases only, no score/gross generalisation).
+    for _phrase, _val in (("half of a dozen", 6),
+                          ("quarter of a dozen", 3)):
+        t = re.sub(r"(?<![\w])" + _phrase.replace(" ", r"[ -]") +
+                   r"(?![\w])",
+                   lambda m, v=_val:
+                   m.group(0) + " v%d v12" % v, t)
     # Separator-glued multiplier/scale (five_hundred,
     # 5_hundred, cinq_cent): [_./] with no spaces becomes
     # a space only between a known multiplier/scale and a
@@ -2028,6 +2083,28 @@ def _absent_spaced_glued(t):
            "سبعه": 7, "سبع": 7, "ثمانيه": 8, "ثماني": 8,
            "ثمان": 8, "تسعه": 9, "تسع": 9}
     _dw_alt = "|".join(sorted(_dw, key=len, reverse=True))
+    # Cycle 709 + council 3/3 majority-narrowed: digit-
+    # word lists with comma/semicolon/Arabic-comma (one
+    # optional space), glued _./ separators, and >=3
+    # digit-word-only lines (A1+A3 over A2 newline park)
+    # laundered assert_absent (five, zero, zero /
+    # five/zero/zero / five_zero_zero / five.zero.zero /
+    # five.three proven). Separator between two digit
+    # elements becomes a space, feeding the sequence
+    # parser below; constituents and raw text preserved.
+    # Word elements only: digit.digit stays version/decimal.
+    _dw_elem = r"(?:oh|" + _dw_alt + r")"
+    for _sep in (r"[,;\u060c] ?", r"[_./]"):
+        for _ in range(15):
+            t2 = re.sub(r"(?<![^\W_])(" + _dw_elem + r")" + _sep +
+                        r"(" + _dw_elem + r")(?![^\W_])",
+                        r"\1 \2", t)
+            if t2 == t:
+                break
+            t = t2
+    t = re.sub(r"(?m)^[ \t]*" + _dw_elem +
+               r"(?:[ \t]*\n[ \t]*" + _dw_elem + r"){2,}[ \t]*$",
+               lambda m: m.group(0).replace("\n", " "), t)
     _elem = (r"(?:(?:double|triple)[ \t]?(?:oh|" + _dw_alt +
              r"|\d)|oh|" + _dw_alt + r"|0{2,3}|\d)")
     _dw_re = re.compile(
@@ -2555,6 +2632,14 @@ def _absent_token_match(needle_tok, hay_tok):
         return False
     if nm[1] == hm[1] and (not nm[2] or nm[2] == hm[2]):
         return True            # same core; bare-mag finds mag
+    # Cycle 709 (council E): exact decimal equality with
+    # trailing zeros normalised (102.40 == 102.4); never
+    # rounded neighbours (102 != 102.4).
+    if not nm[2] and not hm[2] and "." in nm[1] + hm[1] \
+            and "/" not in nm[1] + hm[1]:
+        nv, hv = _exact(nm), _exact(hm)
+        if nv is not None and nv == hv:
+            return True
     # Scientific-notation display range (cycle 701): interval
     # overlap predicate, exact Fractions, either side.
     if nm[5] or hm[5] or "/" in nm[1] or "/" in hm[1]:

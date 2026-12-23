@@ -4334,10 +4334,9 @@ console.log(JSON.stringify(out));
         for needle, line in [
                 ("500", "total five. Hundred people"),
                 ("6", "total half a scoreboard"),
-                ("1000", "total 1kb"), ("512", "total 0.5kb"),
+                ("512", "total 0.5kb"),
                 ("500", "total 5/100"),
                 ("500", "total version 5.0.0"),
-                ("123", "total one, two, three"),
                 ("55", "double check"), ("5", "oh my"),
                 ("1100", "total one hundred"),
                 ("204", "total twenty-four"),
@@ -4351,6 +4350,60 @@ console.log(JSON.stringify(out));
                              (needle, line))
         ex, b = make({"foreground": ["Total five zero zero"]})
         out = ex.run_plan({"plan_id": "c708abs", "steps": [
+            {"verb": "assert_absent", "text": "500"}]})
+        self.assertFalse(out["ok"], out)
+
+    def test_cycle709_residuals(self):
+        # Cycle 709 + council 3/3 majority-narrowed.
+        # Pre-fix proven: 500 vs five, zero, zero /
+        # five/zero/zero / five_zero_zero / five.zero.zero,
+        # 53 vs five.three, 6 vs half of a dozen, 1000 vs
+        # 1kb/1kbit, 1024 vs one kibibyte, 102.4 vs
+        # 0.1KiB. Parked: cross-dimension 8000 vs 1kb,
+        # 125 vs 1kbit, dimension-tagged needle.
+        for needle, line in [
+                ("500", "total five, zero, zero"),
+                ("123", "total one, two, three"),
+                ("123", "total one; two; three"),
+                ("500", "total five/zero/zero"),
+                ("500", "total five_zero_zero"),
+                ("500", "total five.zero.zero"),
+                ("53", "total five.three"),
+                ("500", "five\nzero\nzero"),
+                ("6", "total half of a dozen"),
+                ("3", "total quarter of a dozen"),
+                ("1000", "total 1kb"), ("1000", "total 1kbit"),
+                ("1024", "total 1Kibit"),
+                ("1024", "total 1 kibibyte"),
+                ("1024", "total one kibibyte"),
+                ("1048576", "total one mebibyte"),
+                ("1000", "total one kilobyte"),
+                ("1024", "total one kilobyte"),
+                ("1000", "total one kilobit"),
+                ("102.4", "total 0.1KiB"),
+                ("102.40", "total 0.1KiB"),
+                ("100", "total 0.1KB"),
+                ("102.4", "total 0.1KB"),
+                ("-102.4", "total -0.1KiB")]:
+            self.assertTrue(exv2._absent_identity(needle, line),
+                            (needle, line))
+        for needle, line in [
+                ("8000", "total 1kb"), ("125", "total 1kbit"),
+                ("102", "total 0.1KiB"),
+                ("103", "total 0.1KiB"),
+                ("500", "total version 5.0.0"),
+                ("500", "total five. Hundred people"),
+                ("50", "five\nzero"),
+                ("6", "total half of a scoreboard")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        for needle, line in [
+                ("500", "five, zero, zero"),
+                ("1024", "one kibibyte")]:
+            self.assertFalse(exv2._text_identity(needle, line),
+                             (needle, line))
+        ex, b = make({"foreground": ["Total five, zero, zero"]})
+        out = ex.run_plan({"plan_id": "c709abs", "steps": [
             {"verb": "assert_absent", "text": "500"}]})
         self.assertFalse(out["ok"], out)
 
