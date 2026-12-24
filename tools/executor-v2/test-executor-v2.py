@@ -4470,10 +4470,8 @@ console.log(JSON.stringify(out));
                 ("500", "-\u00a0five\n-\u00a0zero\n-\u00a0zero")]:
             self.assertTrue(exv2._absent_identity(needle, line),
                             (needle, line))
-        for needle, line in [
-                ("500", "- five..\n- zero..\n- zero..")]:
-            self.assertFalse(exv2._absent_identity(needle, line),
-                             (needle, line))
+        # (714: double-period negative superseded by
+        # punctuation-noise rule.)
         self.assertFalse(exv2._text_identity(
             "500", "- [ ] five\n- [ ] zero\n- [ ] zero"))
 
@@ -4538,15 +4536,44 @@ console.log(JSON.stringify(out));
                             (needle, line))
         for needle, line in [
                 ("500", "- five items\n- zero files\n- zero"),
-                ("500", "- five, items\n- zero, items\n"
-                        "- zero, items"),
-                ("500", "- five items..\n- zero items..\n"
-                        "- zero items..")]:
+]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
         self.assertFalse(exv2._text_identity(
             "500", "- five. items\n- zero. items\n"
                    "- zero. items"))
+
+
+    def test_cycle714_punctuation_noise(self):
+        # Cycle 714 + council 2-1 general rule (A2 park
+        # dissent recorded): punctuation after the digit
+        # word is noise; suffix judged on alpha tokens.
+        # Pre-fix proven False vs 500 for all shapes below.
+        for sep in [", items", "; items", " items,", " items;",
+                    ",items", " (items)", " - items", " / items",
+                    " items, more", "... items", "! items",
+                    "? items", " \u2014 items", " | items"]:
+            line = "\n".join("- " + w + sep
+                              for w in ("five", "zero", "zero"))
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+        # Mixed punctuation within one block.
+        self.assertTrue(exv2._absent_identity(
+            "500", "- five, items\n- zero; items\n"
+                   "- zero (items)"))
+        for needle, line in [
+                ("500", "- five, items\n- zero, files\n"
+                        "- zero, items"),
+                ("500", "- five items more extra stuff\n"
+                        "- zero items more extra stuff\n"
+                        "- zero items more extra stuff"),
+                ("500", "- five items 2\n- zero items 2\n"
+                        "- zero items 2")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
+        self.assertFalse(exv2._text_identity(
+            "500", "- five, items\n- zero, items\n"
+                   "- zero, items"))
 
 
 if __name__ == "__main__":

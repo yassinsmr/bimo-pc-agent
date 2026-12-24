@@ -2162,21 +2162,28 @@ def _absent_spaced_glued(t):
     # subset of {empty, one common suffix} after stripping
     # one trailing period; differing suffixes still block.
     _ws = "[ \t\u00a0\u066c]"
+    # Cycle 714 + council (general punctuation-noise rule
+    # 2-1; A2 park-semantic-separators dissent recorded):
+    # comma/semicolon/paren/dash/slash/pipe/ellipsis/!/?/
+    # em-dash internal punctuation all laundered (proven).
+    # Rule: after the digit word, only the alphanumeric
+    # token sequence is semantic -- punctuation runs are
+    # noise replaced by one space (never join); suffix =
+    # 0-3 alpha tokens, common-or-empty across the block;
+    # digit-bearing or >3-token suffix still blocks.
     _marker_re = re.compile(
         r"^" + _ws + r"*(-" + _ws + r"+\[[ xX](?: v\d+)?\]|"
         r"[-+*\u2022>\u2013\u2014]|\(\d{1,3}\)|"
         r"\d{1,3}[.):]|[a-zA-Z](?: v\d+)?[.)])" + _ws + r"+(" +
-        _dw_elem + r")([:.])?(?:" + _ws + r"+([^\n]*?))?" +
-        _ws + r"*$")
+        _dw_elem + r")((?:[^\w\n].*)?)$")
 
     def _suffix_ok(m):
-        suf = (m.group(4) or "").strip().lower()
-        if suf.endswith("."):
-            suf = suf[:-1].strip()
-        if suf and not re.fullmatch(
-                r"[^\W\d_]+(?:[ \t]+[^\W\d_]+){0,2}", suf):
+        rest = (m.group(3) or "").lower()
+        toks = re.sub(r"[^\w]+", " ", rest).split()
+        if len(toks) > 3 or any(
+                not re.fullmatch(r"[^\W\d_]+", t) for t in toks):
             return None
-        return suf
+        return " ".join(toks)
 
     _lines = t.split("\n")
     _out, _i = [], 0
