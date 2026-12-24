@@ -7,6 +7,10 @@ if($Replace){$Port=8766}
 # Reversible: stop task, restore bimo-executor.py.bak-v1, re-register/start. Token unchanged.
 $ErrorActionPreference="Stop"
 $dir="$env:USERPROFILE\Documents\BIMO\executor"; New-Item -ItemType Directory -Force $dir | Out-Null
+# cycle 753: a latched STOP means an operator halted execution --
+# never deploy over it, never delete it; abort named, before
+# stopping any running task.
+if(Test-Path -LiteralPath "$dir\STOP"){ Write-Output "DEPLOY_ABORT stop_flag_present $dir\STOP (remove STOP deliberately and re-run)"; exit 1 }
 # 1) verify target port free (stop v1 only in -Replace mode)
 if($Replace){
   Stop-ScheduledTask -TaskName "BIMO Executor V2 Shadow" -ErrorAction SilentlyContinue

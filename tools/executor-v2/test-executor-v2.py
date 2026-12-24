@@ -6603,5 +6603,120 @@ class TestConnectionCap751(unittest.TestCase):
         self.assertEqual(len(calls) - before, 1)  # 4xx never retried
 
 
+
+class TestStopFlag753(unittest.TestCase):
+    # Proven pre-fix: no out-of-band stop existed -- a plan executed
+    # normally with a STOP file in the base dir, and /cancel over
+    # HTTP is not guaranteed under sustained connection refill
+    # (751 honest limit). Council 3/3 adopt-narrowed: latched STOP
+    # file, lstat tri-state fail-closed, refusal before plan_id
+    # claim, checks at every step/substep/wait boundary, never
+    # retried/skipped, observe+screenshot suppressed after stop,
+    # dry-run surfaces the flag, health reports it, never
+    # auto-deleted. Cooperative brake only -- not a hard stop.
+    def _flag(self, ex):
+        open(ex.stop_file, "w").write("stop\n")
+    def test_flag_before_plan_refuses_unclaimed_then_resumes(self):
+        ex, b = make()
+        self._flag(ex)
+        out = ex.run_plan({"plan_id": "s753", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "stop_flag_present")
+        self.assertNotIn("s753", ex.executed)  # plan_id not claimed
+        dry = ex.run_plan({"dry_run": True, "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertTrue(dry["ok"]); self.assertTrue(dry["stop_flag"])
+        # repeated refusals counted, audited once per episode
+        ex.run_plan({"steps": [{"verb": "assert_text",
+                                "text": "Calculator"}]})
+        audit = open(ex.audit_file).read()
+        self.assertEqual(audit.count("stop_flag_present"), 1)
+        self.assertEqual(ex._stop_refusals, 2)
+        os.remove(ex.stop_file)  # operator removal resumes
+        out = ex.run_plan({"plan_id": "s753", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"])  # same plan_id retryable
+        # latch survives restart: new Executor on same base refuses
+        self._flag(ex)
+        ex2 = exv2.Executor(exv2.FakeBackend(), ex.base)
+        out = ex2.run_plan({"steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertEqual(out["error"], "stop_flag_present")
+    def test_flag_mid_plan_stops_next_step_never_skipped(self):
+        ex, b = make()
+        orig_click = b.click
+        def click_and_flag(x, y):
+            orig_click(x, y); self._flag(ex)
+        b.click = click_and_flag
+        out = ex.run_plan({"plan_id": "s753b", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200},
+            {"verb": "assert_text", "text": "Calculator",
+             "on_fail": "skip"},
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200}]})
+        self.assertFalse(out["ok"]); self.assertEqual(out["error"],
+                                                     "stop_flag")
+        self.assertEqual(out["stopped_at"], 1)
+        self.assertEqual(len(b.clicks), 1)  # later step never ran
+    def test_flag_during_wait_ms_and_before_enter(self):
+        ex, b = make()
+        t = threading.Timer(0.15, lambda: self._flag(ex)); t.start()
+        t0 = time.time()
+        out = ex.run_plan({"steps": [{"verb": "wait_ms", "ms": 5000}]})
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertLess(time.time() - t0, 2.0)  # sliced, not 5s
+        os.remove(ex.stop_file)
+        orig_paste = b.type_paste
+        def paste_and_flag(text, restore=True):
+            orig_paste(text, restore=restore); self._flag(ex)
+        b.type_paste = paste_and_flag
+        out = ex.run_plan({"plan_id": "s753send", "steps": [
+            {"verb": "send", "text": "salam", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertEqual(b.sent, [])  # Enter never fired
+        self.assertNotIn(0x0D, b.keys)
+    def test_stop_name_denied_to_plan_file_verbs(self):
+        ex, b = make()
+        self._flag(ex)
+        # read/list are non-dry plans: flag refusal fires first, so
+        # probe the denied-name layer directly + via dry-run-free
+        # path after removal with a lowercase stop file present
+        for name in ("STOP", "stop", "STOP.", "STOP:$DATA"):
+            self.assertTrue(exv2.Executor._denied_name(name), name)
+        os.remove(ex.stop_file)
+        open(os.path.join(ex.base, "note.txt"), "w").write("hi")
+        # lowercase variant: on a case-sensitive FS the latch is
+        # absent, but the denied-name layer still hides/refuses it
+        open(os.path.join(ex.base, "stop"), "w").write("x")
+        out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                      "name": "."}]})
+        self.assertTrue(out["ok"], out)
+        entries = str(out["steps"][0])
+        self.assertNotIn("'stop'", entries)
+        out = ex.run_plan({"steps": [{"verb": "read_file",
+                                      "name": "stop"}]})
+        self.assertFalse(out["ok"])
+        self.assertIn("path_denied", str(out))
+    def test_health_reports_stop_flag(self):
+        import urllib.request
+        base = tempfile.mkdtemp()
+        open(os.path.join(base, "STOP"), "w").write("stop\n")
+        srv, ex = exv2.make_server(base, port=0,
+                                   backend=exv2.FakeBackend())
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start(); self.addCleanup(srv.shutdown)
+        tok = open(os.path.join(base, "token.txt")).read().strip()
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{srv.server_address[1]}/",
+            headers={"Authorization": f"Bearer {tok}"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            h = json.load(r)
+        self.assertTrue(h["stop_flag"])
+        self.assertEqual(h["stop_file"], os.path.join(base, "STOP"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -5584,6 +5584,20 @@ class Executor:
         self.audit_file = os.path.join(base_dir, "audit-v2.jsonl")
         self.plans_file = os.path.join(base_dir, "executed-plans.json")
         self.macros_file = os.path.join(base_dir, "macros.json")
+        # Cycle 753 + council 3/3 adopt-narrowed: out-of-band stop
+        # latch (751 parked residual). A STOP file in the base dir,
+        # created by an independent local actor (Yassin at the
+        # keyboard / supervisor / separate SSH channel -- NOT via
+        # executor HTTP, which is exactly what may be saturated),
+        # refuses new plans and stops a running one at the next
+        # cooperative boundary. Latched across restarts, never
+        # auto-deleted or expired: only operator removal resumes.
+        # Honest limit: cooperative brake, not a hard stop -- a
+        # blocking backend syscall or a step past its last check
+        # can still land; supervisor kill stays the hard resort.
+        self.stop_file = os.path.join(base_dir, "STOP")
+        self._stop_stat_error = False
+        self._stop_refusals = 0
         self.cache = self._load(self.cache_file, {})
         self.macros = self._load(self.macros_file, {})
         # Council 669 condition: dict-or-default is safe for cache but
@@ -6121,7 +6135,12 @@ class Executor:
             raise PlanError(f"step_{i}_delete_not_implemented")
 
     DENIED_FILES = {"token.txt", "audit-v2.jsonl", "executed-plans.json",
-                    "selector-cache.json", "macros.json"}
+                    "selector-cache.json", "macros.json",
+                    # cycle 753: the STOP latch -- plan file verbs
+                    # must not read/enumerate it today, and any
+                    # future write/delete verb inherits the denial
+                    # (else it becomes a self-unlock).
+                    "stop"}
 
     @staticmethod
     def _denied_name(base_name):
@@ -6163,10 +6182,31 @@ class Executor:
         stem = stem.split(".", 1)[0].rstrip(". ").lower()
         return stem in Executor.RESERVED_STEMS
 
+    def _stop_flag(self):
+        # Cycle 753 council: lexists is NOT fail-closed (False on
+        # permission/stat errors). Explicit lstat tri-state:
+        # FileNotFoundError = absent; present (file/dir/link/FIFO,
+        # content never parsed) or any other OSError = stop.
+        try:
+            os.lstat(self.stop_file)
+        except FileNotFoundError:
+            self._stop_stat_error = False
+            return False
+        except OSError:
+            self._stop_stat_error = True
+            return True
+        self._stop_stat_error = False
+        return True
+
+    def _raise_if_stop(self):
+        if self._stop_flag():
+            raise PlanError("stop_flag")
+
     def _check_deadline_cancel(self):
         # Cycle 739 + council 3/3 adopt-narrowed: cooperative check
         # inside read_file/list_dir; one blocking syscall can still
         # overrun (documented residual, no hard guarantee claimed).
+        self._raise_if_stop()
         if self.cancel_event.is_set():
             raise PlanError("cancelled")
         if self._plan_deadline is not None \
@@ -6447,6 +6487,7 @@ class Executor:
         # Intent is not outcome: plan_id claim + final record carry
         # completion; a refusal mid-plan leaves partial state named
         # in steps/stopped_at, never blind-retryable.
+        self._raise_if_stop()  # cycle 753: every step/substep boundary
         if s["verb"] in AUDIT_GATED_VERBS and not self.audit(
                 {"event": "step_intent", "verb": s["verb"]}):
             raise PlanError("audit_unavailable")
@@ -6476,8 +6517,16 @@ class Executor:
                 remaining = self._plan_deadline - self.clock()
                 if remaining < want:
                     want, capped = max(remaining, 0), True
-            if self.cancel_event.wait(want):
-                raise PlanError("cancelled")
+            # Cycle 753: slice the nap so a STOP flag created
+            # mid-wait bites within ~100ms, not at wait end.
+            _end = time.monotonic() + want
+            while True:
+                self._raise_if_stop()
+                _left = _end - time.monotonic()
+                if _left <= 0:
+                    break
+                if self.cancel_event.wait(min(_left, 0.1)):
+                    raise PlanError("cancelled")
             if capped:
                 raise PlanError("plan_deadline_exceeded")
         elif verb == "click_xy":
@@ -6648,6 +6697,7 @@ class Executor:
             if capped_by_plan:
                 deadline = self._plan_deadline
             while True:
+                self._raise_if_stop()
                 if self.cancel_event.is_set():
                     raise PlanError("cancelled")
                 # Cycle 643: a foreground-title match is itself proof the
@@ -6916,6 +6966,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)  # before clipboard/paste
             self._activity_guard(plan, verb)  # 685: before clipboard
+            self._raise_if_stop()  # cycle 753: before paste
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
             if pre_lines and not (pre_lines & self._identity_lines(
@@ -6929,6 +6980,7 @@ class Executor:
             self._require_mouse_up(verb)  # drag may start during verify
             self._require_modifier_up(verb, after_paste=True)
             self._activity_guard(plan, verb, after_paste=True)  # 685
+            self._raise_if_stop()  # cycle 753: STOP after paste, before Enter
             b.key(0x0D)
             if hasattr(b, "sent"):
                 b.sent.append(s["text"])
@@ -6963,9 +7015,30 @@ class Executor:
             return {"ok": False, "error": "validation_error", "steps": [],
                     "total_ms": 0, "diff": [], "version": VERSION}
         if plan.get("dry_run") is True:
+            # Cycle 753 council: dry-run stays available for
+            # diagnosis while latched, but never false-green.
             return {"ok": True, "dry_run": True, "steps_validated": len(steps),
                     "verbs": [s["verb"] for s in steps], "total_ms": 0,
-                    "diff": [], "version": VERSION}
+                    "diff": [], "version": VERSION,
+                    "stop_flag": self._stop_flag()}
+        # Cycle 753: latched STOP refuses BEFORE plan_started and
+        # the plan_id claim, so the same plan_id is retryable after
+        # operator removal (deliberate resubmission only -- the
+        # client never auto-retries a plan). Refusal outranks
+        # audit: a failed audit write never flips this to proceed.
+        # Repeated refusals are counted, not one audit line each
+        # (retry refill must not rotate away incident evidence);
+        # the first refusal of an episode is audited.
+        if self._stop_flag():
+            self._stop_refusals += 1
+            if self._stop_refusals == 1:
+                self.audit({"plan_id": plan_id, "ok": False,
+                            "error": "stop_flag_present",
+                            "stage": "before_steps"})
+            return {"ok": False, "error": "stop_flag_present",
+                    "steps": [], "total_ms": 0, "diff": [],
+                    "version": VERSION, "stop_flag": True}
+        self._stop_refusals = 0
         # Cycle 743 gate: every non-dry-run plan (read-only too --
         # reads expose screen/file content, verb classes drift)
         # must land its plan_started record first. Failure refuses
@@ -7059,6 +7132,9 @@ class Executor:
                     "diff": [], "version": VERSION}
         results, ok, err, stopped_at = [], True, None, None
         for i, s in enumerate(steps):
+            if self._stop_flag():
+                ok, err, stopped_at = False, "stop_flag", i
+                break
             if self.cancel_event.is_set():
                 ok, err, stopped_at = False, "cancelled", i
                 break
@@ -7077,6 +7153,12 @@ class Executor:
                     break
                 except Exception as e:
                     last = e
+                    # Cycle 753: stop/cancel/deadline are refusals,
+                    # never step-retried (retrying stop_flag inside
+                    # an idempotent verb would re-run past the latch).
+                    if str(e) in ("stop_flag", "cancelled",
+                                  "plan_deadline_exceeded"):
+                        break
                     # Cycle 656: backoff only before a retry that will
                     # actually run -- the final failed attempt slept 50ms
                     # (retries=0) for nothing on every failing step.
@@ -7091,6 +7173,9 @@ class Executor:
                         # next attempt run after a cancel.
                         if self.cancel_event.wait(0.05 * (attempt + 1)):
                             last = PlanError("cancelled")
+                            break
+                        if self._stop_flag():
+                            last = PlanError("stop_flag")
                             break
             if last is not None:
                 rec = {"verb": s["verb"], "ok": False, "error": _sanitize_error(last),
@@ -7131,7 +7216,10 @@ class Executor:
         # is withheld (ok stays execution truth, audit_degraded
         # flagged); capture happens only after the intent.
         after, observe_withheld = [], False
-        if observe in ("diff", "text"):
+        # Cycle 753 council: after an operator STOP, no observe
+        # capture/disclosure and no failure screenshot -- the
+        # operator said stop, screen content stays put.
+        if observe in ("diff", "text") and err != "stop_flag":
             if self.audit({"event": "observe_intent",
                            "observe": observe}):
                 try:
@@ -7148,7 +7236,10 @@ class Executor:
             out["audit_degraded"] = True
         # Same gate for the failure screenshot: intent before
         # capture, never write the image then decide (council).
-        if not ok and plan.get("screenshot_on_failure") is True \
+        if not ok and err == "stop_flag" \
+                and plan.get("screenshot_on_failure") is True:
+            pass  # cycle 753: suppressed after STOP, see observe above
+        elif not ok and plan.get("screenshot_on_failure") is True \
                 and not self.audit({"event": "screenshot_intent"}):
             out["audit_degraded"] = True
         elif not ok and plan.get("screenshot_on_failure") is True:
@@ -7435,6 +7526,10 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
             self._send(200, {"ok": True, "service": "bimo-executor",
                              "version": VERSION, "port": port, "bind": "127.0.0.1",
                              "state_degraded": ex._ledger_corrupt or ex._audit_degraded,
+                             "stop_flag": ex._stop_flag(),
+                             "stop_flag_stat_error": ex._stop_stat_error,
+                             "stop_refusals": ex._stop_refusals,
+                             "stop_file": ex.stop_file,
                              "rejected_connections": self.server.rejected_connections})
 
         def do_POST(self):
@@ -7474,7 +7569,8 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 self._send(500, {"ok": False, "error": "internal_error"})
 
     ex.audit({"event": "executor_start", "bind": "127.0.0.1", "port": port,
-              "version": VERSION})
+              "version": VERSION, "stop_flag": ex._stop_flag(),
+              "stop_file": ex.stop_file})
     class S(ThreadingHTTPServer):
         daemon_threads = True
         block_on_close = False
