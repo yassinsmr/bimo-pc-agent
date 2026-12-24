@@ -5265,12 +5265,108 @@ console.log(JSON.stringify(out));
                 ("quest", "question"), ("sign", "signal"),
                 ("form", "formal"), ("ham", "hammer"),
                 ("sum", "summer"), ("let", "letter"),
-                ("mat", "matter"), ("danger", "dangerous"),
-                ("success", "successful"),
-                ("active", "activity"),
+                ("mat", "matter"),
+                # danger/successful/activity flipped to fail
+                # in cycle 732 (see test below).
                 ("connect", "disconnected")]:
             ex, b = make({"foreground": [line]})
             out = ex.run_plan({"plan_id": "c731p", "steps": [
+                {"verb": "assert_absent", "text": needle}]})
+            self.assertTrue(out["ok"], (needle, line, out))
+
+
+    def test_cycle732_second_derivational_absent_leg(self):
+        # Council 732 2-1 (A adopt, B adopt-narrowed with
+        # divergence blocklist + corpus conditions, C
+        # park-ly/ance/ence/ful/less dissent recorded):
+        # ity/ous/ful/less/ly/able/ible/ive/ance/ence/ency
+        # family fails absent; gates/blocklist pass.
+        for needle, line in [
+                ("danger", "dangerous"),
+                ("danger", "dangerously"),
+                ("secure", "security"), ("secure", "securities"),
+                ("active", "activity"), ("active", "activities"),
+                ("care", "careful"), ("care", "careless"),
+                ("care", "carefully"), ("care", "carelessly"),
+                ("wire", "wireless"), ("quick", "quickly"),
+                ("slow", "slowly"), ("read", "readable"),
+                ("read", "readably"), ("allow", "allowance"),
+                ("allow", "allowances"),
+                ("appear", "appearance"),
+                ("differ", "difference"),
+                ("differ", "differences"),
+                ("exist", "existence"), ("permit", "permission"),
+                ("decide", "decision"), ("create", "creative"),
+                ("act", "active"), ("act", "actively"),
+                ("use", "useful"), ("use", "useless"),
+                ("help", "helpful"), ("power", "powerful"),
+                ("beauty", "beautiful"), ("happy", "happily"),
+                ("easy", "easily"), ("possible", "possibly"),
+                ("possible", "possibility"),
+                ("responsible", "responsibility"),
+                ("available", "availability"),
+                ("sensitive", "sensitivity"),
+                ("private", "privacy"), ("public", "publicity"),
+                ("able", "ability"), ("stable", "stability"),
+                ("visible", "visibility"),
+                ("important", "importance"),
+                ("distant", "distance"), ("resist", "resistance"),
+                ("assist", "assistance"),
+                ("perform", "performance"),
+                ("enter", "entrance"), ("center", "central"),
+                ("guide", "guidance"), ("depend", "dependence"),
+                ("depend", "dependency"),
+                ("prefer", "preference"), ("refer", "reference"),
+                ("occur", "occurrence"), ("admit", "admission"),
+                ("submit", "submission"),
+                ("protect", "protective"), ("select", "selective"),
+                ("effect", "effective"), ("product", "productive"),
+                ("prevent", "preventive"),
+                ("success", "successful"), ("pain", "painful"),
+                ("harm", "harmful"), ("harm", "harmless"),
+                ("thank", "thankful"), ("hope", "hopeful"),
+                ("fear", "fearless"), ("home", "homeless"),
+                ("end", "endless"), ("count", "countless"),
+                ("price", "priceless"), ("recent", "recently"),
+                ("final", "finally"), ("real", "really"),
+                ("usual", "usually"), ("direct", "directly"),
+                ("exact", "exactly"), ("proper", "properly"),
+                ("safe", "safely"), ("free", "freely"),
+                ("true", "truly"), ("full", "fully"),
+                ("whole", "wholly"), ("simple", "simply"),
+                ("gentle", "gently"), ("change", "changeable"),
+                ("manage", "manageable"),
+                ("notice", "noticeable"), ("value", "valuable"),
+                ("move", "movable"), ("remove", "removable"),
+                ("access", "accessible"), ("flex", "flexible"),
+                ("sense", "sensible"), ("sense", "sensibly"),
+                ("respond", "responsible"),
+                ("execute", "executable"), ("delete", "deletable"),
+                ("destruct", "destructive"),
+                ("permanent", "permanently"), ("joy", "joyous"),
+                ("rely", "reliance"), ("fury", "furious"),
+                ("poison", "poisonous"), ("equal", "equality"),
+                ("persist", "persistence"),
+                ("consist", "consistency"),
+                # pinned known behaviour / recorded cost
+                ("fami", "family"), ("late", "lately")]:
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": "c732f", "steps": [
+                {"verb": "assert_absent", "text": needle}]})
+            self.assertFalse(out["ok"], (needle, line, out))
+        for needle, line in [
+                ("sent", "sentence"), ("ear", "early"),
+                ("on", "only"), ("app", "apply"),
+                ("sill", "silly"), ("tab", "table"),
+                ("less", "lesson"), ("act", "actual"),
+                ("ju", "july"), ("hard", "hardly"),
+                ("near", "nearly"), ("bare", "barely"),
+                ("mere", "merely"), ("scarce", "scarcely"),
+                ("corn", "corner"), ("butt", "butter"),
+                ("own", "owner"), ("use", "user"),
+                ("tend", "tendency")]:
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": "c732p", "steps": [
                 {"verb": "assert_absent", "text": needle}]})
             self.assertTrue(out["ok"], (needle, line, out))
 

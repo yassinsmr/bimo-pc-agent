@@ -4083,25 +4083,70 @@ def _absent_morph_contains(needle, line):
     carrier). Closed derived exceptions pay/payment,
     act/action, fail/failure, edit/edition (+plurals,
     prefix-composed: nonpayment). Benign pair exceptions
-    corn/corner, butt/butter (+plurals). Parked ity/ous/
-    ful/less/ly/able/ive/ance/ence and mutation
-    subclasses (permit/permission, decide/decision).
-    Recorded losses own/owner, use/user, sign/signal,
-    danger/dangerous, active/activity; recorded
+    corn/corner, butt/butter (+plurals). Recorded losses
+    own/owner, use/user, sign/signal; recorded
     false-abort cost should/shoulder, busy/business,
     serve/server, numb/number, engine/engineer,
-    depart/department, person/personal."""
+    depart/department, person/personal.
+    Cycle 732 + council 2-1 (A adopt, B adopt-narrowed
+    with conditions, C park-ly/ance/ence/ful/less
+    dissent recorded: treadmill/no-corpus): second
+    derivational family, length-gated -- ity>=4
+    (security/activity/publicity), ous>=4 (dangerous),
+    ful/less>=3 (useful/endless/careful/wireless),
+    ly>=4 (quickly/recently/really), able/ible>=4
+    (readable/accessible/flexible), ive>=4
+    (protective/effective/creative), ance>=4
+    (allowance/resistance/performance), ence/ency>=5
+    (difference/existence/dependence; sent/sentence
+    stays pass), compounds ously/fully/lessly/ably/
+    ibly, plurals ities/ances/ences/ives. Stem variants
+    ble->bil+ity/ities (ability/stability/
+    responsibility), le->l+y (possibly/simply/gently),
+    er->r+ance/al (entrance/central; B drop-er dissent
+    noted, enter/entrance needs it), e-drop/y->i/
+    doubling compose (secur+ity, beauti+ful,
+    occurr+ence). Closed mutation exceptions private/
+    privacy, admit/admission, submit/submission,
+    permit/permission, decide/decision, respond/
+    responsible, important/importance, distant/
+    distance, act/active+actively, full/fully,
+    joy/joyous (+plurals/prefix). Divergence blocklist
+    hard/hardly, near/nearly, bare/barely, mere/
+    merely, scarce/scarcely (B condition). Benign gates
+    ear/early, on/only, app/apply, sill/silly,
+    tab/table, less/lesson, act/actual, ju/july stay
+    pass; fami/family matches (nonsense stem, pinned).
+    Parked generalised mutation rules, ancy, prefix
+    family (undelete/disable); freeze: next encoding
+    needs named needle + realistic screen (726/732)."""
     nt = _ordered_tokens(needle)
     lt = _ordered_tokens(line)
     if not nt or len(nt) > len(lt):
         return False
 
     _derived_exc = {"pay": ("payment", "payments"),
-                    "act": ("action", "actions"),
+                    "act": ("action", "actions", "active",
+                            "actively"),
                     "fail": ("failure", "failures"),
-                    "edit": ("edition", "editions")}
+                    "edit": ("edition", "editions"),
+                    "private": ("privacy",),
+                    "admit": ("admission", "admissions"),
+                    "submit": ("submission", "submissions"),
+                    "permit": ("permission", "permissions"),
+                    "decide": ("decision", "decisions"),
+                    "respond": ("responsible", "responsibly",
+                                "responsibility",
+                                "responsibilities"),
+                    "important": ("importance",),
+                    "distant": ("distance", "distances"),
+                    "full": ("fully",),
+                    "joy": ("joyous", "joyously")}
     _benign_exc = {("corn", "corner"), ("corn", "corners"),
-                   ("butt", "butter"), ("butt", "butters")}
+                   ("butt", "butter"), ("butt", "butters"),
+                   ("hard", "hardly"), ("near", "nearly"),
+                   ("bare", "barely"), ("mere", "merely"),
+                   ("scarce", "scarcely")}
 
     def _pair(n, t):
         if n == t:
@@ -4111,11 +4156,17 @@ def _absent_morph_contains(needle, line):
         if (n, t) in _benign_exc:
             return False
         deriv = []
+        if len(n) >= 3:
+            deriv += ["ful", "fully", "less", "lessly"]
         if len(n) >= 4:
             deriv += ["er", "or", "ers", "ors",
-                      "ment", "ments", "ness", "nesses"]
+                      "ment", "ments", "ness", "nesses",
+                      "ity", "ities", "ous", "ously", "ly",
+                      "able", "ably", "ible", "ibly",
+                      "ive", "ives", "ance", "ances"]
         if len(n) >= 5:
-            deriv += ["ure", "ures"]
+            deriv += ["ure", "ures", "ence", "ences",
+                      "ency", "encies"]
         if len(n) >= 6:
             deriv += ["ion", "ation", "ions", "ations",
                       "al", "als"]
@@ -4130,6 +4181,13 @@ def _absent_morph_contains(needle, line):
             stems.append((n[:-1] + "i", ("es", "ed")))
         stems = [(stem, suffixes + tuple(deriv))
                  for stem, suffixes in stems]
+        if n.endswith("ble") and len(n) >= 4:
+            stems.append((n[:-3] + "bil", ("ity", "ities")))
+        if n.endswith("le") and len(n) >= 5:
+            stems.append((n[:-1], ("y",)))
+        if n.endswith("er") and len(n) >= 5:
+            stems.append((n[:-2] + "r",
+                          ("ance", "ances", "al", "als")))
         for prefix in ("", "un", "non", "re", "auto",
                        "over", "pre"):
             if prefix and not t.startswith(prefix):
