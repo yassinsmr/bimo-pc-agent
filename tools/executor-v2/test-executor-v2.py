@@ -4980,5 +4980,45 @@ console.log(JSON.stringify(out));
                 (needle, line))
 
 
+    def test_cycle725_hex_rot13_reversed(self):
+        # Cycle 725 + council 2-1 adopt-narrowed (C park
+        # dissent recorded: treadmill/shadow-first).
+        # Pre-fix proven laundering: hex-ascii 353030,
+        # rot13 svir uhaqerq, reversed derdnuh evif.
+        for needle, line in [
+                ("500", "total 353030"),
+                ("delete", "x 44454C455445"),
+                ("five hundred", "total svir uhaqerq"),
+                ("five hundred", "total derdnuh evif"),
+                ("five", "total evif"),
+                ("delete", "total eteled"),
+                ("delete", "total qryrgr")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Benign collisions / parked gaps stay absent:
+        # colour code, bar->one, net->ten (length gate),
+        # digit reversal and short hex parked by design.
+        for needle, line in [
+                ("500", "code 646566"),
+                ("500", "total 35303"),
+                ("500", "total 005"),
+                ("500", "color #353030"),
+                ("one", "address bar"),
+                ("ten", "net total"),
+                ("500", "total deadbeef"),
+                ("80", "total 3830"),
+                ("500", "the office is open")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Decode idempotent (union view, no toggle).
+        for s in ["total 353030", "total svir uhaqerq",
+                  "total derdnuh evif"]:
+            once = exv2._absent_decode_once(s)
+            self.assertEqual(
+                once, exv2._absent_decode_once(once), s)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

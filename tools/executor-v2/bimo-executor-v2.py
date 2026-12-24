@@ -674,6 +674,89 @@ def _absent_decode_once(raw):
     raw = re.sub(r"(?<![\w.\-])[.\-]{1,5}"
                  r"(?:[ /]+[.\-]{1,5})*(?![\w.\-])",
                  _morse_run, raw)
+    # Cycle 725 + council 2-1 adopt-narrowed (A+B; C park
+    # dissent recorded: treadmill, union false-abort,
+    # shadow-first demanded). Hex-ascii / rot13 / reversed
+    # laundered assert_absent -- 500 vs "353030", five
+    # hundred vs "svir uhaqerq" / "derdnuh evif" (proven).
+    # Hex: standalone even token >=6, never #-prefixed
+    # (colour codes), whole decode digits or lexicon
+    # words only. Rot13/reversed: emit only when decoded
+    # token is in the closed number/danger lexicon with
+    # length >=4 (bar->one, net->ten excluded by length);
+    # reversed runs emit in reversed order (whole-phrase
+    # reversal). Digit reversal parked (005 is literal).
+    # Custom-needle tokens parked (decode has no needle).
+    # Emitted alongside original; absent-only.
+    _lex725 = {w for w in _NUM_WORDS
+               if w.isascii() and w.isalpha()
+               and len(w) >= 4} | {
+        "delete", "remove", "discard", "submit", "send"}
+    def _hex725(m):
+        tok = m.group(0)
+        if len(tok) % 2:
+            return tok
+        try:
+            text = bytes.fromhex(tok).decode("ascii")
+        except Exception:
+            return tok
+        words = text.lower().split()
+        if not (text.isdigit() or (words and all(
+                w in _lex725 for w in words))):
+            return tok
+        if m.string[m.end():].startswith(" " + text):
+            return tok
+        return tok + " " + text
+    raw = re.sub(r"(?<![0-9A-Za-z#])[0-9a-fA-F]{6,64}"
+                 r"(?![0-9A-Za-z])", _hex725, raw)
+    def _rot13(w):
+        return "".join(
+            chr((ord(c) - base + 13) % 26 + base)
+            if c.isalpha() and c.isascii() else c
+            for c in w
+            for base in [97 if c.islower() else 65])
+    def _rot725(m):
+        tok = m.group(0)
+        dec = _rot13(tok).lower()
+        if dec not in _lex725 or tok.lower() in _lex725:
+            return tok
+        if m.string[m.end():].startswith(" " + dec):
+            return tok
+        return tok + " " + dec
+    raw = re.sub(r"(?<![A-Za-z])[A-Za-z]{4,32}"
+                 r"(?![A-Za-z])", _rot725, raw)
+    # Reversed runs: consecutive tokens whose reversal is
+    # in the lexicon emit decoded in reversed order.
+    _toks = list(re.finditer(r"[A-Za-z]{4,32}", raw))
+    if _toks:
+        out, pos, i = [], 0, 0
+        while i < len(_toks):
+            if (_toks[i].group(0)[::-1].lower()
+                    not in _lex725):
+                i += 1
+                continue
+            j = i
+            while (j + 1 < len(_toks)
+                   and raw[_toks[j].end():
+                           _toks[j + 1].start()] == " "
+                   and _toks[j + 1].group(0)[::-1].lower()
+                   in _lex725):
+                j += 1
+            run = _toks[i:j + 1]
+            if all(t.group(0)[::-1].lower() in _lex725
+                   and t.group(0).lower() not in _lex725
+                   for t in run):
+                dec = " ".join(
+                    t.group(0)[::-1].lower()
+                    for t in reversed(run))
+                end = run[-1].end()
+                out.append(raw[pos:end])
+                if not raw[end:].startswith(" " + dec):
+                    out.append(" " + dec)
+                pos = end
+            i = j + 1
+        out.append(raw[pos:])
+        raw = "".join(out)
     # Sub-3 digit grouping: 5_00 / 5'00 are 500 (5_000
     # already matched); separator flanked by digits only.
     prev = None
