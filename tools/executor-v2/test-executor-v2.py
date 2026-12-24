@@ -4189,7 +4189,7 @@ console.log(JSON.stringify(out));
                 ("500", "5,OO"), ("5OO", "total 500"),
                 ("iv", "total 4"), ("two dozen", "total 24"),
                 ("total 500", "total 5OO"),
-                ("14", "two dozen"), ("12", "two dozen")]:
+                ("14", "two dozen")]:
             self.assertTrue(exv2._absent_identity(needle, line),
                             (needle, line))
         for needle, line in [
@@ -4202,6 +4202,9 @@ console.log(JSON.stringify(out));
                 ("500", "hundreds"), ("500", "5.OO"),
                 ("49", "il"), ("500", "civil"),
                 ("24", "two, dozen"), ("500", "five, 100"),
+                # Cycle 728 flip: unit subspan v12 no
+                # longer witnesses two dozen (whole=24).
+                ("12", "two dozen"),
                 ("8", "B")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
@@ -4300,13 +4303,11 @@ console.log(JSON.stringify(out));
                 ("500", "total five double zero"),
                 ("55", "total double five"),
                 ("555", "total triple five"),
-                ("56", "total double five six"),
                 ("105", "total one oh five"),
                 ("500", "total five 0 0"),
                 ("500", "total 5 zero zero"),
                 ("500", "total five 00"),
                 ("2026", "year two zero two six"),
-                ("23", "total one two three four"),
                 ("500", "total five_hundred"),
                 ("500", "total 5_hundred"),
                 ("500", "total five.hundred"),
@@ -4338,7 +4339,11 @@ console.log(JSON.stringify(out));
                 ("55", "double check"), ("5", "oh my"),
                 ("1100", "total one hundred"),
                 ("204", "total twenty-four"),
-                ("500", "total five_hundreds")]:
+                ("500", "total five_hundreds"),
+                # Cycle 728 flip: digit-sequence suffix
+                # subspan no longer witnesses (whole=556).
+                ("56", "total double five six"),
+                ("23", "total one two three four")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
         for needle, line in [
@@ -5109,6 +5114,62 @@ console.log(JSON.stringify(out));
             exv2._shadow_would_abort("D drive C:\\Users"),
             {"digit_reversal": 0, "atbash": 0,
              "single_roman": 2})
+
+    def test_cycle728_subvalue_witness(self):
+        # Cycle 728 + council 2-1 adopt-narrowed (A+B
+        # span-aware eligibility; C park dissent
+        # recorded). Pre-fix proven false-abort: any
+        # number-word needle matched any other sharing a
+        # subspan v (v100/v5/v1000).
+        for needle, line in [
+                ("five hundred", "six hundred"),
+                ("five hundred", "five thousand"),
+                ("five hundred", "one hundred"),
+                ("five hundred", "five"),
+                ("five hundred", "hundred"),
+                ("one thousand", "two thousand"),
+                ("one hundred", "two hundred"),
+                ("two hundred fifty",
+                 "three hundred fifty"),
+                ("100", "five hundred"),
+                ("500", "five hundred fifty"),
+                ("five hundred fifty", "500"),
+                ("one million", "two million"),
+                ("five hundred dirhams",
+                 "six hundred dirhams"),
+                ("12", "two dozen"),
+                ("56", "total double five six")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Whole-span witnesses and true presence stay.
+        for needle, line in [
+                ("five hundred", "500"),
+                ("500", "five hundred"),
+                ("five hundred fifty", "550"),
+                ("550", "five hundred fifty"),
+                ("one hundred five", "105"),
+                ("two dozen", "24"), ("24", "two dozen"),
+                ("5 dozen", "60"), ("two score", "40"),
+                ("1 1/2", "1.5"), ("0764", "500"),
+                ("500", "0764"),
+                ("five", "five hundred"),
+                ("hundred", "five hundred"),
+                ("five hundred",
+                 "five hundred, six hundred"),
+                ("500", "five hundred, six hundred"),
+                ("500", "five hundred and six hundred"),
+                ("five hundred and five", "505"),
+                ("five hundred", "5 hundred"),
+                ("five hundred", "total svir uhaqerq"),
+                ("five hundred", "total f1v3 hundr3d"),
+                ("500", "total five zero zero"),
+                ("one half", "0.5"), ("0.5", "half"),
+                ("quinientos", "500"),
+                ("cinq cents", "500")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
 
 
 if __name__ == "__main__":

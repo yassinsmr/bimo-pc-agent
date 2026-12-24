@@ -3786,14 +3786,171 @@ def _absent_identity(needle, line):
     # be substituted only when a v token in the block
     # actually matches (and consumes) the other side's
     # token or a v token in its block; v tokens alone
-    # stay skippable. Sub-value witnessing ("five
-    # hundred" vs "six hundred" via v100) is kept:
-    # subspan detection, safe direction, parked.
+    # stay skippable.
+    # Cycle 728 + council 2-1 adopt-narrowed (A+B
+    # span-aware eligibility; C park-contiguous-run
+    # dissent recorded): sub-value witnessing made any
+    # number-word needle false-abort against any other
+    # sharing a subspan ("five hundred" vs "six
+    # hundred"/"five"/"five thousand", "one thousand"
+    # vs "two thousand", all proven True). A v token
+    # may now witness/match only if its value is the
+    # whole-span value of its constituents (parse,
+    # connector segment, compose product two dozen=24,
+    # digit-word concatenation five zero zero=500);
+    # subspan v's (v100/v5 in five hundred, v12 in two
+    # dozen -- flips the 706 subspan expectation) are
+    # ineligible. Non-word constituents (0764, 1 1/2,
+    # XIV, glued/ZH) keep sole-canonicalization
+    # eligibility. Encoded/mixed blocks with no whole
+    # v (svir uhaqerq) meet via block value at a
+    # constituent boundary. Direct constituent matches
+    # unchanged ("five" vs "five hundred" True
+    # literally). No-separator adjacency ("five
+    # hundred six hundred") parses as one phrase in
+    # _seq already; recorded residual.
     def _is_v(tok):
         return bool(re.match(r"^[+\-]?v\d", tok))
 
     def _numeric(tok):
         return bool(re.match(r"^[+\-?\(]?\d", tok))
+
+    _unit_words728 = {"dozen": 12, "score": 20,
+                      "gross": 144}
+
+    def _is_cons(tok):
+        return tok in _NUM_WORDS \
+            or tok in _NUM_CONNECTORS \
+            or tok in _ARTICLE_ONES \
+            or tok in ("a", "an", "half", "halves",
+                       "double", "triple", "oh") \
+            or tok.isdigit()
+
+    def _block_values(cons):
+        words = [w for w in cons if not w.isdigit()]
+        core = [w for w in words
+                if w not in _NUM_CONNECTORS]
+        values = set(_parse_num_words(core)) if core \
+            else set()
+        seg = []
+        for w in words + [None]:
+            if w is None or w in _NUM_CONNECTORS:
+                if seg:
+                    values |= _parse_num_words(seg)
+                seg = []
+            else:
+                seg.append(w)
+        for frac, den in (("half", 2), ("quarter", 4)):
+            if frac in core:
+                for unit, uv in _unit_words728.items():
+                    if unit in core and uv % den == 0:
+                        values.add(str(uv // den))
+        if len(cons) == 2:
+            a, b = cons
+            av = int(a) if a.isdigit() else \
+                1 if a in ("a", "an") else \
+                _NUM_WORDS.get(a, (None, None))[1]
+            bv = int(b) if b.isdigit() else \
+                _NUM_WORDS.get(b, (None, None))[1]
+            if isinstance(av, int) \
+                    and isinstance(bv, int) \
+                    and (b in _unit_words728 or b.isdigit()
+                         or a.isdigit()):
+                values.add(str(av * bv))
+        digits = []
+        for w in cons:
+            if w.isdigit() and len(w) == 1:
+                digits.append(w)
+            elif w == "oh":
+                digits.append("0")
+            elif w in _NUM_WORDS \
+                    and isinstance(_NUM_WORDS[w][1], int) \
+                    and _NUM_WORDS[w][1] < 10:
+                digits.append(str(_NUM_WORDS[w][1]))
+            elif w in _NUM_CONNECTORS:
+                continue
+            elif w in ("double", "triple") \
+                    and digits is not None:
+                # five double zero: repeat marker, expanded
+                # over the following digit below.
+                digits.append(w)
+            else:
+                digits = None
+                break
+        if digits and any(w in ("double", "triple")
+                          for w in digits):
+            out = []
+            i = 0
+            while i < len(digits):
+                if digits[i] in ("double", "triple") \
+                        and i + 1 < len(digits):
+                    out.extend([digits[i + 1]] * (
+                        2 if digits[i] == "double" else 3))
+                    i += 2
+                else:
+                    out.append(digits[i])
+                    i += 1
+            digits = out
+        if digits and len(digits) >= 2:
+            values.add("".join(digits).lstrip("0") or "0")
+        return values
+
+    def _eligible(toks, p):
+        if not _is_v(toks[p]):
+            return True
+        r0 = p
+        while r0 > 0 and _is_v(toks[r0 - 1]):
+            r0 -= 1
+        cons = []
+        q = r0 - 1
+        while q >= 0 and _is_cons(toks[q]) \
+                and not toks[q].isdigit():
+            cons.append(toks[q])
+            q -= 1
+        if cons and q >= 0 and toks[q].isdigit():
+            cons.append(toks[q])
+        elif any(w in ("double", "triple", "oh")
+                 for w in cons) \
+                and q >= 1 and _is_v(toks[q]) \
+                and toks[q - 1] in _NUM_WORDS:
+            # five v5 double zero: emission split the
+            # digit-word sequence at the repeat marker.
+            cons.append(toks[q - 1])
+        cons.reverse()
+        if not any(w in _NUM_WORDS for w in cons):
+            return True
+        values = _block_values(cons)
+        parsed = _absent_parse(toks[p])
+        if not parsed:
+            return False
+        if "/" in parsed[1]:
+            return parsed[1].replace("/", "f") in values \
+                or not values
+        return parsed[1] in values
+
+    def _slice_values(toks, a, b):
+        cons = [t for t in toks[a:b] if _is_cons(t)]
+        if len(cons) < 2:
+            return set()
+        if b < len(toks) and _is_cons(toks[b]):
+            return set()
+        # Non-constituent tokens inside the slice are
+        # allowed only as encoded forms of a constituent
+        # (svir->five, f1v3->five); ordinary suffix words
+        # (marker-list items/files) break the block.
+        for t in toks[a:b]:
+            if _is_cons(t) or _is_v(t):
+                continue
+            dec = _absent_decode_once(t)
+            if not any(w in cons
+                       for w in re.findall(r"[^\W_]+", dec)):
+                return set()
+        return _block_values(cons)
+
+    def _match(i, j):
+        return _eligible(nt, i) and _eligible(lt, j) \
+            and _absent_token_match(nt[i], lt[j])
+
     from functools import lru_cache
 
     @lru_cache(maxsize=None)
@@ -3802,8 +3959,7 @@ def _absent_identity(needle, line):
             return True
         if j >= len(lt):
             return all(_is_v(x) for x in nt[i:])
-        if _absent_token_match(nt[i], lt[j]) \
-                and _align(i + 1, j + 1):
+        if _match(i, j) and _align(i + 1, j + 1):
             return True
         if _is_v(lt[j]) and _align(i, j + 1):
             return True
@@ -3815,20 +3971,36 @@ def _absent_identity(needle, line):
         for k in range(i + 1, min(i + 9, len(nt))):
             if not _is_v(nt[k]):
                 continue
-            if _absent_token_match(nt[k], lt[j]) \
-                    and _align(k + 1, j + 1):
+            if _match(k, j) and _align(k + 1, j + 1):
                 return True
             for l in range(j + 1, min(j + 9, len(lt))):
-                if _is_v(lt[l]) and _absent_token_match(
-                        nt[k], lt[l]) \
+                if _is_v(lt[l]) and _match(k, l) \
                         and _align(k + 1, l + 1):
                     return True
+            if _eligible(nt, k):
+                parsed = _absent_parse(nt[k])
+                if parsed:
+                    want = parsed[1].replace("/", "f")
+                    for l in range(j + 2,
+                                   min(j + 13, len(lt) + 1)):
+                        if want in _slice_values(lt, j, l) \
+                                and _align(k + 1, l):
+                            return True
         # Hay block: constituents lt[j:l] substituted by
         # their v token lt[l] matching needle nt[i].
         for l in range(j + 1, min(j + 9, len(lt))):
-            if _is_v(lt[l]) and _absent_token_match(
-                    nt[i], lt[l]) and _align(i + 1, l + 1):
+            if _is_v(lt[l]) and _match(i, l) \
+                    and _align(i + 1, l + 1):
                 return True
+            if _is_v(lt[l]) and _eligible(lt, l):
+                parsed = _absent_parse(lt[l])
+                if parsed:
+                    want = parsed[1].replace("/", "f")
+                    for mm in range(i + 2,
+                                    min(i + 13, len(nt) + 1)):
+                        if want in _slice_values(nt, i, mm) \
+                                and _align(mm, l + 1):
+                            return True
         return False
     if any(_align(0, start) for start in range(len(lt))):
         return True
