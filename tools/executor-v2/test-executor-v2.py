@@ -4813,5 +4813,58 @@ console.log(JSON.stringify(out));
                 (needle, line))
 
 
+    def test_cycle721_tr_ru_zh_words(self):
+        # Cycle 721 + council 2-1 (B+C ambiguity
+        # convergence; A ambiguous-standalone overruled,
+        # C locale-gating dissent recorded). Pre-fix
+        # proven False for all positives.
+        for needle, line in [
+                ("500", "be\u015f y\u00fcz"),
+                ("80", "seksen"),
+                ("500", "\u043f\u044f\u0442\u044c\u0441\u043e\u0442"),
+                ("80", "\u0432\u043e\u0441\u0435\u043c\u044c\u0434\u0435\u0441\u044f\u0442"),
+                ("500", "\u4e94\u767e"),
+                ("80", "\u516b\u5341"),
+                ("21", "yirmi bir"),
+                ("21", "\u0434\u0432\u0430\u0434\u0446\u0430\u0442\u044c \u043e\u0434\u0438\u043d"),
+                ("21", "\u4e8c\u5341\u4e00"),
+                ("2000", "iki bin"),
+                ("1000", "\u0442\u044b\u0441\u044f\u0447\u0430"),
+                ("1000", "\u4e00\u5343"),
+                ("250", "iki y\u00fcz elli"),
+                ("250", "\u0434\u0432\u0435\u0441\u0442\u0438 \u043f\u044f\u0442\u044c\u0434\u0435\u0441\u044f\u0442"),
+                ("250", "\u4e8c\u767e\u4e94\u5341"),
+                ("250", "\u4e8c\u767e\u4e94"),
+                ("2500", "\u4e8c\u5343\u4e94"),
+                ("55000", "\u4e94\u4e07\u4e94\u5343"),
+                ("105", "\u4e00\u767e\u96f6\u4e94"),
+                ("11", "on bir"),
+                ("23", "\u0434\u0432\u0430\u0434\u0446\u0430\u0442\u044c \u0442\u0440\u0438"),
+                ("100", "\u0441\u0442\u043e"),
+                ("10000", "\u4e00\u4e07"),
+                ("100000", "\u5341\u4e07")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+            self.assertFalse(
+                exv2._text_identity(needle, line),
+                (needle, line))
+        for needle, line in [
+                ("1", "bir ev"), ("1000", "bin"),
+                ("100", "y\u00fcz"),
+                ("10", "turn on the light"),
+                ("1", "\u043e\u0434\u0438\u043d \u0447\u0435\u043b\u043e\u0432\u0435\u043a"),
+                ("3", "\u0442\u0440\u0438"),
+                ("1", "\u4e00\u8d77"),
+                ("10", "\u5341\u5206"),
+                ("10001", "\u4e07\u4e00"),
+                ("600", "be\u015f y\u00fcz"),
+                ("600", "\u4e94\u767e"),
+                ("500", "the office is open today")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1584,6 +1584,81 @@ def _lex():
     lex["duizend"] = ("s", 10 ** 3)
     lex["miljoen"] = ("s", 10 ** 6)
     lex["miljard"] = ("s", 10 ** 9)
+    # Cycle 721 + council 2-1 (B+C ambiguity convergence;
+    # A ambiguous-standalone-abort overruled, C locale-
+    # gating dissent recorded). TR/RU cardinals laundered
+    # assert_absent -- 500 vs bes yuz / pyatsot (Cyrillic),
+    # 80 vs seksen / vosemdesyat, 250 vs iki yuz elli /
+    # dvesti pyatdesyat (proven). Folded forms (casefold
+    # + mark strip: bes, yuz, altmis; dotless i kept).
+    # Ambiguous forms never standalone (_SEQ_ONLY /
+    # _ARTICLE_ONES): TR bir (article), on (EN "on"),
+    # yuz (face), bin (board/get on); RU odin (alone),
+    # tri (rub!). ZH is a run parser in
+    # _absent_words_expr, not lexicon entries.
+    for w, v in (("s\u0131f\u0131r", 0), ("iki", 2),
+                 ("uc", 3), ("dort", 4), ("bes", 5),
+                 ("alt\u0131", 6), ("yedi", 7),
+                 ("sekiz", 8), ("dokuz", 9), ("on", 10),
+                 ("yirmi", 20), ("otuz", 30),
+                 ("k\u0131rk", 40), ("elli", 50),
+                 ("altm\u0131s", 60), ("yetmis", 70),
+                 ("seksen", 80), ("doksan", 90)):
+        lex[w] = ("a", v)
+    lex["yuz"] = ("h", 100)
+    lex["bin"] = ("s", 10 ** 3)
+    lex["milyon"] = ("s", 10 ** 6)
+    lex["milyar"] = ("s", 10 ** 9)
+    _ru = ("\u043d\u043e\u043b\u044c "
+           "\u043e\u0434\u0438\u043d "
+           "\u0434\u0432\u0430 \u0442\u0440\u0438 "
+           "\u0447\u0435\u0442\u044b\u0440\u0435 "
+           "\u043f\u044f\u0442\u044c "
+           "\u0448\u0435\u0441\u0442\u044c "
+           "\u0441\u0435\u043c\u044c "
+           "\u0432\u043e\u0441\u0435\u043c\u044c "
+           "\u0434\u0435\u0432\u044f\u0442\u044c "
+           "\u0434\u0435\u0441\u044f\u0442\u044c "
+           "\u043e\u0434\u0438\u043d\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0434\u0432\u0435\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0442\u0440\u0438\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0447\u0435\u0442\u044b\u0440\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u043f\u044f\u0442\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0448\u0435\u0441\u0442\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0441\u0435\u043c\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0432\u043e\u0441\u0435\u043c\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0434\u0435\u0432\u044f\u0442\u043d\u0430\u0434\u0446\u0430\u0442\u044c "
+           "\u0434\u0432\u0430\u0434\u0446\u0430\u0442\u044c").split()
+    for i, w in enumerate(_ru):
+        if i != 1:  # odin: article/pronoun, seq-only
+            lex[w] = ("a", i)
+    for w, v in (("\u0434\u0432\u0435", 2),
+                 ("\u0442\u0440\u0438\u0434\u0446\u0430\u0442\u044c", 30),
+                 ("\u0441\u043e\u0440\u043e\u043a", 40),
+                 ("\u043f\u044f\u0442\u044c\u0434\u0435\u0441\u044f\u0442", 50),
+                 ("\u0448\u0435\u0441\u0442\u044c\u0434\u0435\u0441\u044f\u0442", 60),
+                 ("\u0441\u0435\u043c\u044c\u0434\u0435\u0441\u044f\u0442", 70),
+                 ("\u0432\u043e\u0441\u0435\u043c\u044c\u0434\u0435\u0441\u044f\u0442", 80),
+                 ("\u0434\u0435\u0432\u044f\u043d\u043e\u0441\u0442\u043e", 90),
+                 ("\u0434\u0432\u0435\u0441\u0442\u0438", 200),
+                 ("\u0442\u0440\u0438\u0441\u0442\u0430", 300),
+                 ("\u0447\u0435\u0442\u044b\u0440\u0435\u0441\u0442\u0430", 400),
+                 ("\u043f\u044f\u0442\u044c\u0441\u043e\u0442", 500),
+                 ("\u0448\u0435\u0441\u0442\u044c\u0441\u043e\u0442", 600),
+                 ("\u0441\u0435\u043c\u044c\u0441\u043e\u0442", 700),
+                 ("\u0432\u043e\u0441\u0435\u043c\u044c\u0441\u043e\u0442", 800),
+                 ("\u0434\u0435\u0432\u044f\u0442\u044c\u0441\u043e\u0442", 900)):
+        lex[w] = ("a", v)
+    lex["\u0441\u0442\u043e"] = ("h", 100)
+    for w in ("\u0442\u044b\u0441\u044f\u0447\u0430",
+              "\u0442\u044b\u0441\u044f\u0447\u0438",
+              "\u0442\u044b\u0441\u044f\u0447"):
+        lex[w] = ("s", 10 ** 3)
+    for w in ("\u043c\u0438\u043b\u043b\u0438\u043e\u043d",
+              "\u043c\u0438\u043b\u043b\u0438\u043e\u043d\u0430",
+              "\u043c\u0438\u043b\u043b\u0438\u043e\u043d\u043e\u0432"):
+        lex[w] = ("s", 10 ** 6)
+    lex["\u043c\u0438\u043b\u043b\u0438\u0430\u0440\u0434"] = ("s", 10 ** 9)
     return lex
 
 
@@ -1595,13 +1670,24 @@ _NUM_CONNECTORS = {"and", "et", "و", "of", "de",
 # inside a multi-word sequence or glued compound.
 _ARTICLE_ONES = {"un", "una", "um", "uma", "ein",
                  "eine", "einen", "einem", "einer",
-                 "een"}
+                 "een", "bir",
+                 "\u043e\u0434\u0438\u043d",
+                 "\u043e\u0434\u043d\u0430",
+                 "\u043e\u0434\u043d\u043e"}
+# Cycle 721: ambiguous cardinal forms that are ordinary
+# words alone (TR on/yuz/bin, RU tri) -- counted only
+# inside a multi-word sequence/compound, never as a
+# standalone value (council 721 B+C convergence).
+_SEQ_ONLY = {"on", "yuz", "bin",
+             "\u0442\u0440\u0438"}
 
 
 def _parse_num_words(words):
     """Parse a number-word sequence -> set of v-token values
     (strings, f-form for fractions) or empty. FR merges:
     quatre-vingt=80, soixante-dix=70 (then +unit)."""
+    if len(words) == 1 and words[0] in _SEQ_ONLY:
+        return set()
     # Pre-merge FR vigesimal compounds.
     merged, i = [], 0
     while i < len(words):
@@ -2777,6 +2863,76 @@ def _absent_words_expr(t):
         return raw + " " + " ".join(
             "v" + v for v in sorted(values))
     t = seq_re.sub(_seq, t)
+    # Cycle 721 + council 2-1: ZH cardinals laundered
+    # assert_absent (500 vs wubai, 80 vs bashi, 250 vs
+    # erbawushi -- CJK chars, proven). Maximal contiguous
+    # numeral-char runs len>=2 only (single char never:
+    # yiqi/shifen safe); canonical descending small
+    # scales, wan/yi section scales need a preceding
+    # section (wanyi invalid); colloquial trailing unit
+    # after bai/qian dual-emits (er-bai-wu = 205/250);
+    # every contiguous subrun parses (absent over-match).
+    _zh_unit = {"\u96f6": 0, "\u4e00": 1, "\u4e8c": 2,
+                "\u4e24": 2, "\u4e09": 3, "\u56db": 4,
+                "\u4e94": 5, "\u516d": 6, "\u4e03": 7,
+                "\u516b": 8, "\u4e5d": 9}
+    _zh_small = {"\u5341": 10, "\u767e": 100,
+                 "\u5343": 1000}
+    _zh_big = {"\u4e07": 10 ** 4, "\u842c": 10 ** 4,
+               "\u4ebf": 10 ** 8, "\u5104": 10 ** 8}
+
+    def _zh_parse(s):
+        total, section, pending = 0, 0, None
+        last_small, last_big = None, None
+        for c in s:
+            if c in _zh_unit:
+                if pending not in (None, 0):
+                    return set()
+                pending = _zh_unit[c]
+            elif c in _zh_small:
+                scale = _zh_small[c]
+                if last_small is not None and \
+                        scale >= last_small:
+                    return set()
+                section += (pending or 1) * scale
+                pending, last_small = None, scale
+            else:  # big section scale
+                scale = _zh_big[c]
+                if last_big is not None and \
+                        scale >= last_big:
+                    return set()
+                base = section + (pending or 0)
+                if not base:
+                    return set()
+                total += base * scale
+                section, pending = 0, None
+                last_small, last_big = None, scale
+        value = total + section + (pending or 0)
+        if value > 10 ** 15:
+            return set()
+        out = {str(value)}
+        # Colloquial: trailing unit after bai/qian reads
+        # as tens (er-bai-wu = 250 beside strict 205).
+        if pending and last_small in (100, 1000) and \
+                len(s) >= 3:
+            out.add(str(value + pending *
+                        (last_small // 10 - 1)))
+        return out
+
+    def _zh_run(m):
+        run = m.group(0)
+        if len(run) > 16:
+            return run
+        values = set()
+        for a in range(len(run)):
+            for b in range(a + 2, len(run) + 1):
+                values |= _zh_parse(run[a:b])
+        if not values:
+            return run
+        return run + " " + " ".join(
+            "v" + v for v in sorted(values, key=int))
+    t = re.sub("[" + "".join(_zh_unit) + "".join(_zh_small)
+               + "".join(_zh_big) + "]{2,}", _zh_run, t)
     # Digit+word compounds: 5 hundred / 2 thousand.
     def _digit_word(m):
         n, kind_val = int(m.group(1)), _NUM_WORDS[m.group(2)]
