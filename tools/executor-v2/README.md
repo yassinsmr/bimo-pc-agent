@@ -60,3 +60,10 @@ the failure screenshot are withheld/discarded if STOP is present at
 the disclosure boundary or lands during capture
 (`disclosure_withheld_stop`); removing the file mid-run does not
 re-enable disclosure in that run.
+
+Cycle 755: if STOP lands after the pre-plan check but before the
+first step runs (zero steps executed), the `plan_id` claim is
+released (`"claim_released": true`, counted as `stop_releases` in
+health) so the same plan can be deliberately resent after removal.
+Once any step has been attempted the claim stays burned, and a
+cancelled plan's claim is never released.

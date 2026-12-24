@@ -6796,5 +6796,126 @@ class TestStopDisclosure754(unittest.TestCase):
         self.assertNotIn("stop_flag", out)
         self.assertNotIn("disclosure_withheld_stop", out)
 
+
+class TestStopClaimRelease755(unittest.TestCase):
+    # Proven pre-fix: STOP landing during the plan_started audit
+    # (after the pre-plan check, before any step) ran zero steps
+    # yet burned plan_id as failed; resubmission after removal got
+    # duplicate_plan_id, against the 753 retryable design (both
+    # observe modes). Council 3/3 adopt-narrowed: release only
+    # stop_flag with run_step-entry counter == 0, audit before
+    # delete, save-copy-then-commit, cancel stays burned.
+    def _flag_on_started(self, ex):
+        orig = ex.audit
+        state = {"done": False}
+        def audit(rec, clears_degraded=False):
+            r = orig(rec, clears_degraded=clears_degraded)
+            if rec.get("event") == "plan_started" and not state["done"]:
+                state["done"] = True
+                open(ex.stop_file, "w").write("stop\n")
+            return r
+        ex.audit = audit
+    def test_zero_step_stop_releases_both_observe_modes(self):
+        for observe in ("none", "diff"):
+            ex, b = make()
+            self._flag_on_started(ex)
+            plan = {"plan_id": "s755", "observe": observe, "steps": [
+                {"verb": "assert_text", "text": "Calculator"}]}
+            out = ex.run_plan(plan)
+            self.assertFalse(out["ok"]); self.assertEqual(
+                out["error"], "stop_flag")
+            self.assertEqual(out["steps"], [])
+            self.assertTrue(out["claim_released"])
+            self.assertNotIn("s755", ex.executed)
+            disk = json.load(open(ex.plans_file))
+            self.assertNotIn("s755", disk)  # released on disk too
+            self.assertEqual(ex._stop_releases, 1)
+            os.remove(ex.stop_file)
+            out = ex.run_plan(plan)  # deliberate resubmission runs
+            self.assertTrue(out["ok"], out)
+            out = ex.run_plan(plan)  # ...exactly once
+            self.assertEqual(out["error"], "duplicate_plan_id")
+    def test_stop_after_step_or_inside_step_stays_burned(self):
+        ex, b = make()
+        orig_click = b.click
+        b.click = lambda x, y: (orig_click(x, y),
+                                open(ex.stop_file, "w").write("s\n"))
+        plan = {"plan_id": "s755b", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200},
+            {"verb": "assert_text", "text": "Calculator"}]}
+        out = ex.run_plan(plan)
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertFalse(out["claim_released"])  # 1 step attempted
+        os.remove(ex.stop_file)
+        self.assertEqual(ex.run_plan(plan)["error"],
+                         "duplicate_plan_id")
+        ex2, b2 = make()
+        t = threading.Timer(
+            0.15, lambda: open(ex2.stop_file, "w").write("s\n"))
+        t.start()
+        plan2 = {"plan_id": "s755c",
+                 "steps": [{"verb": "wait_ms", "ms": 5000}]}
+        out = ex2.run_plan(plan2)  # STOP inside first step
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertFalse(out["claim_released"])
+        os.remove(ex2.stop_file)
+        self.assertEqual(ex2.run_plan(plan2)["error"],
+                         "duplicate_plan_id")
+    def test_release_audit_or_save_failure_keeps_burn(self):
+        ex, b = make()
+        self._flag_on_started(ex)
+        orig_audit = ex.audit
+        def audit(rec, clears_degraded=False):
+            if rec.get("event") == "plan_id_released_stop":
+                return False  # release audit fails: fail closed
+            return orig_audit(rec, clears_degraded=clears_degraded)
+        ex.audit = audit
+        plan = {"plan_id": "s755d", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]}
+        out = ex.run_plan(plan)
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertFalse(out["claim_released"])
+        self.assertIn("s755d", ex.executed)
+        ex2, b2 = make()
+        self._flag_on_started(ex2)
+        orig_save = ex2._save
+        def save(path, data):
+            if "s755e" not in data:
+                raise OSError("disk full")  # release save fails
+            return orig_save(path, data)
+        ex2._save = save
+        plan2 = {"plan_id": "s755e", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]}
+        out = ex2.run_plan(plan2)  # no 500 escapes
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertFalse(out["claim_released"])
+        self.assertIn("s755e", ex2.executed)
+        self.assertIn("s755e", json.load(open(ex2.plans_file)))
+    def test_cancel_during_start_stays_burned_no_plan_id_ok(self):
+        ex, b = make()
+        orig = ex.audit
+        state = {"done": False}
+        def audit(rec, clears_degraded=False):
+            r = orig(rec, clears_degraded=clears_degraded)
+            if rec.get("event") == "plan_started" and not state["done"]:
+                state["done"] = True
+                ex.cancel()
+            return r
+        ex.audit = audit
+        plan = {"plan_id": "s755f", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]}
+        out = ex.run_plan(plan)
+        self.assertEqual(out["error"], "cancelled")
+        self.assertEqual(ex.run_plan(plan)["error"],
+                         "duplicate_plan_id")  # pinned: burned
+        ex2, b2 = make()
+        self._flag_on_started(ex2)
+        out = ex2.run_plan({"steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertFalse(out["claim_released"])  # no claim to free
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

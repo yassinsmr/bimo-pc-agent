@@ -5598,6 +5598,7 @@ class Executor:
         self.stop_file = os.path.join(base_dir, "STOP")
         self._stop_stat_error = False
         self._stop_refusals = 0
+        self._stop_releases = 0  # cycle 755: visible release count
         self._stop_seen_in_run = False  # cycle 754 disclosure latch
         self.cache = self._load(self.cache_file, {})
         self.macros = self._load(self.macros_file, {})
@@ -6204,6 +6205,44 @@ class Executor:
     def _raise_if_stop(self):
         if self._stop_flag():
             raise PlanError("stop_flag")
+
+    def _settle_claim(self, plan_id, err, steps_attempted, stage,
+                      capture_done=False):
+        # Cycle 755 (proven): STOP landing after the pre-plan check
+        # but before the first step (audit/claim window) ran zero
+        # steps yet burned the plan_id as failed -- resubmission
+        # after operator removal got duplicate_plan_id, against the
+        # 753 retryable design. Council 3/3 adopt-narrowed: release
+        # only err == stop_flag with an authoritative run_step-entry
+        # counter == 0 (never len(results)); audit the release
+        # before deleting (audit failure keeps the burn); save a
+        # copy and commit in-memory only on success (save failure
+        # keeps the burn in memory and on disk, never a 500).
+        # Cancel/deadline/observe errors stay burned: only the
+        # operator latch has retryable semantics. Caller holds
+        # plan_lock. Returns True iff released.
+        if not plan_id:
+            return False
+        if err == "stop_flag" and steps_attempted == 0 and self.audit(
+                {"event": "plan_id_released_stop", "plan_id": plan_id,
+                 "stage": stage, "capture_done": capture_done}):
+            new = dict(self.executed)
+            new.pop(plan_id, None)
+            try:
+                self._save(self.plans_file, new)
+            except Exception:
+                pass  # fall through: burn stands, fail closed
+            else:
+                self.executed = new
+                self._stop_releases += 1
+                return True
+        self.executed[plan_id] = {"ts": self.clock(),
+                                  "status": "failed"}
+        try:
+            self._save(self.plans_file, self.executed)
+        except Exception:
+            pass  # in-memory burn stands; never mask the result
+        return False
 
     def _check_deadline_cancel(self):
         # Cycle 739 + council 3/3 adopt-narrowed: cooperative check
@@ -7100,9 +7139,10 @@ class Executor:
             if not cancelled_during_start:
                 self.cancel_event.clear()
         if cancelled_during_start:
-            if plan_id:
-                self.executed[plan_id] = {"ts": self.clock(), "status": "failed"}
-                self._save(self.plans_file, self.executed)
+            # cycle 755 council: cancel stays burned (targets this
+            # plan; only the STOP latch is retryable)
+            self._settle_claim(plan_id, "cancelled", 0,
+                               "cancelled_during_start")
             self.audit({"plan_id": plan_id, "ok": False, "error": "cancelled",
                         "stage": "before_steps", "steps_run": 0,
                         "steps_total": len(steps),
@@ -7124,16 +7164,18 @@ class Executor:
         # (validate/audit/claim window) -- recheck before the
         # baseline capture; present = no capture, no steps.
         if observe == "diff" and self._stop_flag():
-            if plan_id:
-                self.executed[plan_id] = {"ts": self.clock(), "status": "failed"}
-                self._save(self.plans_file, self.executed)
+            released = self._settle_claim(
+                plan_id, "stop_flag", 0, "observe_before",
+                capture_done=False)  # cycle 755: zero steps ran
             self.audit({"plan_id": plan_id, "ok": False,
                         "error": "stop_flag", "stage": "observe_before",
                         "steps_run": 0, "steps_total": len(steps),
+                        "claim_released": released,
                         "ms": round((time.time() - t0) * 1000)})
             return {"ok": False, "error": "stop_flag", "stopped_at": 0,
                     "steps": [], "total_ms": round((time.time() - t0) * 1000),
-                    "diff": [], "version": VERSION, "stop_flag": True}
+                    "diff": [], "version": VERSION, "stop_flag": True,
+                    "claim_released": released}
         try:
             before = self.backend.texts(scope, limit) if observe == "diff" else []
         except Exception as e:
@@ -7149,6 +7191,7 @@ class Executor:
                     "steps": [], "total_ms": round((time.time() - t0) * 1000),
                     "diff": [], "version": VERSION}
         results, ok, err, stopped_at = [], True, None, None
+        steps_attempted = 0  # cycle 755: run_step entries
         for i, s in enumerate(steps):
             if self._stop_flag():
                 ok, err, stopped_at = False, "stop_flag", i
@@ -7164,6 +7207,7 @@ class Executor:
             retries = 0 if s["verb"] in NON_IDEMPOTENT else min(int(s.get("retry", 0) or 0), 3)
             for attempt in range(1 + retries):
                 try:
+                    steps_attempted += 1
                     extra = self.run_step(s, plan, scope, limit)
                     results.append({"verb": s["verb"], "ok": True,
                                     "ms": round((time.time() - ts) * 1000), **extra})
@@ -7372,13 +7416,24 @@ class Executor:
                         pass
         if self._stop_flag() or self._stop_seen_in_run:
             out["stop_flag"] = True  # cycle 754: completed-but-halted
-        if plan_id:
+        claim_released = False
+        if plan_id and ok:
             self.executed[plan_id] = {"ts": self.clock(),
-                                      "status": "done" if ok else "failed"}
+                                      "status": "done"}
             self._save(self.plans_file, self.executed)
+        elif plan_id:
+            # cycle 755: STOP at loop boundary i=0 (zero run_step
+            # entries) releases; anything attempted stays burned
+            claim_released = self._settle_claim(
+                plan_id, err, steps_attempted, "step_loop",
+                capture_done=(observe == "diff"))
+        if err == "stop_flag":
+            out["claim_released"] = claim_released
         if not self.audit({"plan_id": plan_id, "ok": ok, "error": err, "stopped_at": stopped_at,
                     "steps_run": len(results), "steps_total": len(steps), "ms": total_ms,
                     "verbs": [s["verb"] for s in steps],
+                    **({"claim_released": claim_released}
+                       if err == "stop_flag" else {}),
                     "text_len_buckets": [
                         _len_bucket(s["text"]) if s.get("text") is not None
                         else None for s in steps]}):
@@ -7592,6 +7647,7 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                              "stop_flag": ex._stop_flag(),
                              "stop_flag_stat_error": ex._stop_stat_error,
                              "stop_refusals": ex._stop_refusals,
+                             "stop_releases": ex._stop_releases,
                              "stop_file": ex.stop_file,
                              "rejected_connections": self.server.rejected_connections})
 
