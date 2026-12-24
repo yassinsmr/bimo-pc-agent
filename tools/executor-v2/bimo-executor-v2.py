@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import base64, codecs, json, math, os, re, secrets, stat, sys, tempfile, threading, time, unicodedata
+import base64, codecs, json, math, os, re, secrets, socket, stat, sys, tempfile, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -44,6 +44,7 @@ MAX_TOKEN_BYTES = 4096  # cycle 741: a real token is tens of bytes
 MAX_AUDIT_BYTES = 4194304  # cycle 745: audit rotation cap (4 MiB, +1 archive)
 MAX_SCREENSHOT_BYTES = 26214400  # cycle 748 council: retained failure shots cap (25 MiB total)
 DEFAULT_DEADLINE_S = 180
+READ_DEADLINE_S = 10.0  # cycle 749: total header+body read deadline from accept
 
 ALLOWED_VERBS = {
     "wait_ms", "click_xy", "move", "click_cached", "cache_selector", "click_text",
@@ -7312,8 +7313,41 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
     ex = Executor(backend or WindowsBackend(), base, cdp=cdp)
 
     class H(BaseHTTPRequestHandler):
+        # Cycle 749 + council adopt-narrowed (cap dissent recorded:
+        # a connection cap without a retrying /cancel client trades
+        # thread exhaustion for emergency-stop denial, so no cap --
+        # bounded lifetime bounds threads to churn x deadline).
+        # Proven before: timeout=None and uncapped -- 30 unauthenticated
+        # partial-header connections held 30 threads indefinitely.
+        # A per-recv timeout alone is drip-reset forever, so a timer
+        # shuts the socket down at a TOTAL read deadline (headers+body)
+        # unless disarmed once the request is fully read; execution
+        # (minutes, no socket IO) and the response send are outside it.
+        # timeout=30 is the per-operation floor: send-stall bound.
+        timeout = 30
         def log_message(self, *a):
             pass
+        def setup(self):
+            super().setup()
+            self._read_done = False
+            self._read_lock = threading.Lock()
+            self._read_timer = threading.Timer(READ_DEADLINE_S,
+                                               self._expire_read)
+            self._read_timer.daemon = True
+            self._read_timer.start()
+        def _expire_read(self):
+            with self._read_lock:
+                if self._read_done:
+                    return
+                self._read_done = True
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        def _disarm_read_deadline(self):
+            with self._read_lock:
+                self._read_done = True
+            self._read_timer.cancel()
 
         def _auth(self):
             # Cycle 667: compare_digest on str raises TypeError for
@@ -7326,14 +7360,18 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 f"Bearer {token}".encode())
 
         def _send(self, code, obj):
+            self._disarm_read_deadline()  # response phase: stall timeout only
             data = json.dumps(obj, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.close_connection = True  # one request per connection
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self):
+            self._disarm_read_deadline()  # headers read, no body
             if not self._auth():
                 return self._send(401, {"ok": False, "error": "unauthorized"})
             self._send(200, {"ok": True, "service": "bimo-executor",
@@ -7351,6 +7389,7 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
             # JSON), anything else is a 404 and runs nothing.
             route = self.path.split("?", 1)[0]
             if route == "/cancel":
+                self._disarm_read_deadline()  # no body needed
                 return self._send(200, ex.cancel())
             if route != "/":
                 ex.audit({"ok": False, "error": "unknown_path", "stage": "http"})
@@ -7363,7 +7402,9 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 ex.audit({"ok": False, "error": "bad_body_size", "stage": "http"})
                 return self._send(400, {"ok": False, "error": "bad_body_size"})
             try:
-                plan = _loads_plan(self.rfile.read(length))
+                body = self.rfile.read(length)
+                self._disarm_read_deadline()  # request fully read
+                plan = _loads_plan(body)
             except Exception:
                 ex.audit({"ok": False, "error": "bad_json", "stage": "http"})
                 return self._send(400, {"ok": False, "error": "bad_json"})
@@ -7375,7 +7416,15 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
 
     ex.audit({"event": "executor_start", "bind": "127.0.0.1", "port": port,
               "version": VERSION})
-    return ThreadingHTTPServer(("127.0.0.1", port), H), ex
+    class S(ThreadingHTTPServer):
+        daemon_threads = True
+        block_on_close = False
+        def handle_error(self, request, client_address):
+            # Timed-out/reset held connections are expected under the
+            # read deadline; never traceback-spam for them.
+            if not isinstance(sys.exc_info()[1], OSError):
+                super().handle_error(request, client_address)
+    return S(("127.0.0.1", port), H), ex
 
 
 def serve(base=None, port=PORT, backend=None, cdp=None):

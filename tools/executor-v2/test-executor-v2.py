@@ -6418,5 +6418,56 @@ class TestReadTruncationHonesty(unittest.TestCase):
             os.path.join(ex3.base, "failure-9999999999.png")))
 
 
+class TestReadDeadline749(unittest.TestCase):
+    def _server(self):
+        import socket as _sock
+        base = tempfile.mkdtemp()
+        old = exv2.READ_DEADLINE_S
+        exv2.READ_DEADLINE_S = 0.6
+        try:
+            srv, ex = exv2.make_server(base, port=0, backend=exv2.FakeBackend())
+        finally:
+            exv2.READ_DEADLINE_S = old
+        # handler reads the global at setup time; keep it short for the test
+        exv2.READ_DEADLINE_S = 0.6
+        self.addCleanup(setattr, exv2, "READ_DEADLINE_S", old)
+        t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+        self.addCleanup(srv.shutdown)
+        tok = open(os.path.join(base, "token.txt")).read().strip()
+        return srv, srv.server_address[1], tok
+    def test_partial_and_drip_connections_expire(self):
+        import socket as _sock
+        srv, port, tok = self._server()
+        held = _sock.create_connection(("127.0.0.1", port))
+        held.sendall(b"POST / HTTP/1.1\r\nHost: x\r\n")  # never completed
+        drip = _sock.create_connection(("127.0.0.1", port))
+        drip.sendall(b"P")
+        t0 = time.time()
+        for s in (held, drip):
+            s.settimeout(3)
+            try:
+                while s.recv(4096):
+                    if s is drip and time.time() - t0 < 0.5:
+                        s.sendall(b"O")  # drip resets per-recv, not total
+            except OSError:
+                pass
+            s.close()
+        self.assertLess(time.time() - t0, 2.5)  # deadline, not forever
+    def test_legit_plan_cancel_and_close(self):
+        import socket as _sock, urllib.request
+        srv, port, tok = self._server()
+        body = json.dumps({"plan_id": "d749", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/", data=body,
+            headers={"Authorization": f"Bearer {tok}"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertTrue(json.load(r)["ok"])
+            self.assertEqual(r.headers.get("Connection"), "close")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/cancel",
+            data=b"", headers={"Authorization": f"Bearer {tok}"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertTrue(json.load(r)["ok"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
