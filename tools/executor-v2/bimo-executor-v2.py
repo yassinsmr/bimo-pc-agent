@@ -41,6 +41,7 @@ MAX_DEADLINE_S = 600
 MAX_DIR_SCAN = 50000  # cycle 739: hard ceiling, explicit error past it
 MAX_STATE_BYTES = 1048576  # cycle 741: bounded state-file reads (1 MiB)
 MAX_TOKEN_BYTES = 4096  # cycle 741: a real token is tens of bytes
+MAX_AUDIT_BYTES = 4194304  # cycle 745: audit rotation cap (4 MiB, +1 archive)
 DEFAULT_DEADLINE_S = 180
 
 ALLOWED_VERBS = {
@@ -5572,6 +5573,7 @@ class Executor:
         # oversize macros file defaults in memory only, untouched.
         self._ledger_corrupt = False
         self._audit_degraded = False
+        self._audit_lock = threading.RLock()  # cycle 745: rotation atomicity
         self.executed = {}
         if os.path.exists(self.plans_file):
             try:
@@ -5634,9 +5636,33 @@ class Executor:
         # + click_xy executed ok=True with zero audit record). Only
         # a successful plan_started clears the degraded latch, and
         # it records the gap; cancel/dry_run never clear it.
-        record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **record}
-        if record.get("error"):
-            record["error"] = _sanitize_error(record["error"])
+        # Cycle 745 + council 3/3 adopt-narrowed: audit appended
+        # forever (proven: 21.6MB file kept growing, no cap) --
+        # disk-fill would trip the 743 gate and block every plan,
+        # and pre-744 unsalted text_hashes were retained forever.
+        # Rotation only at the plan_started boundary (never split
+        # a plan across generations), one archive (.1), archive
+        # path fenced like the audit path, close-before-replace
+        # (Windows sharing), fresh file O_EXCL, marker+record+gap
+        # in one write+fsync. A legacy file over 2x cap is purged,
+        # not archived (its hashes must not survive as .1); normal
+        # overshoot is bounded by one plan's records, so >2x cap
+        # can only be legacy/flood residue. Any rotation failure
+        # is an audit failure: latch set, gate blocks, cancel free.
+        # Parked: rotation_seq/archive-hash chain, anti-flood
+        # second-rotation latch (needs measured plan rate),
+        # compressed archives, Windows sharing-violation retry.
+        with self._audit_lock:
+            return self._audit_locked(record, clears_degraded)
+
+    def _audit_locked(self, record, clears_degraded=False):
+        def stamp(rec):
+            rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **rec}
+            if rec.get("error"):
+                rec["error"] = _sanitize_error(rec["error"])
+            return rec
+        record = stamp(record)
+        fd = None
         try:
             if os.path.lexists(self.audit_file):
                 _state_lstat(self.audit_file, single_link=True)
@@ -5645,23 +5671,76 @@ class Executor:
                          | getattr(os, "O_NONBLOCK", 0)
                          | getattr(os, "O_NOFOLLOW", 0)
                          | getattr(os, "O_BINARY", 0), 0o600)
-            try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode) \
+                    or getattr(fst, "st_nlink", 1) > 1:
+                raise ValueError("audit_not_regular")
+            rotated = None
+            if record.get("event") == "plan_started" \
+                    and 0 < MAX_AUDIT_BYTES <= fst.st_size:
+                prev_bytes = fst.st_size
+                os.close(fd); fd = None
+                lst = _state_lstat(self.audit_file, single_link=True)
+                if lst.st_ino and (lst.st_dev, lst.st_ino) != \
+                        (fst.st_dev, fst.st_ino):
+                    raise ValueError("audit_swapped")
+                archive = self.audit_file + ".1"
+                replaced = None
+                if os.path.lexists(archive):
+                    ast = _state_lstat(archive, single_link=True)
+                    if ast.st_ino and (ast.st_dev, ast.st_ino) == \
+                            (fst.st_dev, fst.st_ino):
+                        raise ValueError("audit_archive_same_file")
+                    replaced = ast.st_size
+                if prev_bytes > 2 * MAX_AUDIT_BYTES:
+                    os.remove(self.audit_file)  # legacy purge, see above
+                    retained, replaced = False, None
+                else:
+                    os.replace(self.audit_file, archive)
+                    retained = True
+                rotated = stamp({
+                    "event": "audit_rotated", "prev_bytes": prev_bytes,
+                    "cap_bytes": MAX_AUDIT_BYTES,
+                    "archive_retained": retained,
+                    "replaced_archive_bytes": replaced})
+                fd = os.open(self.audit_file,
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | os.O_APPEND
+                             | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_NOFOLLOW", 0)
+                             | getattr(os, "O_BINARY", 0), 0o600)
                 fst = os.fstat(fd)
-                if not stat.S_ISREG(fst.st_mode) \
+                if not stat.S_ISREG(fst.st_mode) or fst.st_size != 0 \
                         or getattr(fst, "st_nlink", 1) > 1:
-                    raise ValueError("audit_not_regular")
-                data = (json.dumps(record, ensure_ascii=False)
-                        + "\n").encode("utf-8")
-                while data:  # os.write may write partially
-                    data = data[os.write(fd, data):]
-                os.fsync(fd)  # durable before execution relies on it
-            finally:
-                os.close(fd)
+                    raise ValueError("audit_not_fresh")
+            records = ([rotated] if rotated else []) + [record]
+            if clears_degraded and self._audit_degraded:
+                records.append(stamp({"event": "audit_gap_recovered"}))
+            data = "".join(json.dumps(r, ensure_ascii=False) + "\n"
+                           for r in records).encode("utf-8")
+            while data:  # os.write may write partially
+                data = data[os.write(fd, data):]
+            os.fsync(fd)  # durable before execution relies on it
+            os.close(fd); fd = None
+            if rotated and os.name != "nt":
+                try:  # rename durability, best effort (POSIX only)
+                    dfd = os.open(os.path.dirname(self.audit_file)
+                                  or ".", os.O_RDONLY)
+                    try:
+                        os.fsync(dfd)
+                    finally:
+                        os.close(dfd)
+                except Exception:
+                    pass
             if clears_degraded and self._audit_degraded:
                 self._audit_degraded = False
-                self.audit({"event": "audit_gap_recovered"})
             return True
         except Exception as e:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except Exception:
+                    pass
             self._audit_degraded = True
             print(f"AUDIT DEGRADED: {type(e).__name__}: {e}",
                   file=sys.stderr)

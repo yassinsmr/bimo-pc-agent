@@ -6114,5 +6114,101 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertEqual(exv2._len_bucket("سلام🙂"), "1-8")  # code points
 
 
+    # Cycle 745: audit appended forever (proven 21.6MB, no cap);
+    # disk-fill would trip the 743 gate, pre-744 hashes retained
+    # forever. Council 3/3 adopt-narrowed: rotate only at
+    # plan_started, one fenced archive, legacy >2x cap purged.
+    def _audit_cap(self, cap):
+        old = exv2.MAX_AUDIT_BYTES
+        exv2.MAX_AUDIT_BYTES = cap
+        self.addCleanup(setattr, exv2, "MAX_AUDIT_BYTES", old)
+
+    def test_audit_rotation_at_plan_boundary(self):
+        self._audit_cap(200)
+        ex, b = make()
+        old_content = b'{"event":"old"}\n' * 20  # 320 bytes > cap
+        with open(ex.audit_file, "wb") as f:
+            f.write(old_content)
+        out = ex.run_plan({"plan_id": "rot745", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"])
+        with open(ex.audit_file + ".1", "rb") as f:
+            self.assertEqual(f.read(), old_content)  # byte-identical
+        lines = open(ex.audit_file, encoding="utf-8").read().splitlines()
+        marker = json.loads(lines[0])
+        self.assertEqual(marker["event"], "audit_rotated")
+        self.assertEqual(marker["prev_bytes"], len(old_content))
+        self.assertTrue(marker["archive_retained"])
+        self.assertIsNone(marker["replaced_archive_bytes"])
+        self.assertEqual(json.loads(lines[1])["event"], "plan_started")
+
+    def test_audit_no_rotation_below_cap_or_mid_plan(self):
+        self._audit_cap(200)
+        ex, b = make()
+        self.assertTrue(ex.audit({"event": "plan_started"}))
+        self.assertFalse(os.path.exists(ex.audit_file + ".1"))
+        with open(ex.audit_file, "ab") as f:
+            f.write(b"x" * 500)  # over cap, but not plan_started next
+        self.assertTrue(ex.audit({"event": "step_intent"}))
+        self.assertTrue(ex.audit({"plan_id": "p", "ok": True}))
+        self.assertFalse(os.path.exists(ex.audit_file + ".1"))
+
+    def test_audit_legacy_oversize_purged_not_archived(self):
+        self._audit_cap(200)
+        ex, b = make()
+        with open(ex.audit_file, "wb") as f:
+            f.write(b'{"text_hashes":["deadbeef"]}\n' * 40)  # >2x cap
+        out = ex.run_plan({"plan_id": "leg745", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"])
+        self.assertFalse(os.path.exists(ex.audit_file + ".1"))
+        raw = open(ex.audit_file, encoding="utf-8").read()
+        self.assertNotIn("text_hashes", raw)
+        marker = json.loads(raw.splitlines()[0])
+        self.assertFalse(marker["archive_retained"])
+        self.assertGreater(marker["prev_bytes"], 400)
+
+    def test_audit_archive_symlink_refused_victim_untouched(self):
+        self._audit_cap(200)
+        ex, b = make()
+        with open(ex.audit_file, "wb") as f:
+            f.write(b"y" * 300)
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("keep me")
+        os.symlink(victim, ex.audit_file + ".1")
+        out = ex.run_plan({"plan_id": "sym745", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "audit_unavailable")
+        self.assertEqual(b.clicks, [])
+        self.assertEqual(open(victim).read(), "keep me")
+        self.assertEqual(os.path.getsize(ex.audit_file), 300)
+        self.assertTrue(ex.cancel()["ok"])  # cancel never blocked
+
+    def test_audit_second_rotation_replaces_archive(self):
+        self._audit_cap(400)
+        ex, b = make()
+        with open(ex.audit_file, "wb") as f:
+            f.write(b"a" * 500)
+        self.assertTrue(ex.audit({"event": "plan_started"},
+                                 clears_degraded=True))
+        first_archive = open(ex.audit_file + ".1", "rb").read()
+        with open(ex.audit_file, "ab") as f:
+            f.write(b"b" * 300)
+        self.assertTrue(ex.audit({"event": "plan_started"},
+                                 clears_degraded=True))
+        self.assertNotEqual(open(ex.audit_file + ".1", "rb").read(),
+                            first_archive)
+        marker = json.loads(open(ex.audit_file, encoding="utf-8")
+                            .read().splitlines()[0])
+        self.assertEqual(marker["event"], "audit_rotated")
+        self.assertEqual(marker["replaced_archive_bytes"], 500)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
