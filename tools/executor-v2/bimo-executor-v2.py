@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import base64, codecs, hashlib, json, math, os, re, secrets, stat, sys, tempfile, threading, time, unicodedata
+import base64, codecs, json, math, os, re, secrets, stat, sys, tempfile, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -4324,8 +4324,27 @@ def _absent_morph_contains(needle, line):
                for i in range(len(lt) - len(nt) + 1))
 
 
-def _hash(t):
-    return hashlib.sha256(str(t).encode("utf-8")).hexdigest()[:16]
+def _len_bucket(t):
+    # Cycle 744 + council 2/3: audit records carry text SHAPE only.
+    # The old unsalted sha256[:16] text_hashes were dictionary-
+    # reversible (proven: "123456"/"salam" recovered from a 7-word
+    # list, identical hash across plans/installs) and nothing ever
+    # verified them -- a confirmation oracle, not integrity (the
+    # daemon writes both record and hash). Bucketed lengths keep
+    # the debugging signal (empty/short/message/paste) without
+    # revealing exact code/password length. Keyed HMAC parked
+    # until a named verifier + key-separation design exist
+    # (Contrarian dissent recorded in council 744 synthesis).
+    n = len(str(t))
+    if n == 0:
+        return "0"
+    if n <= 8:
+        return "1-8"
+    if n <= 32:
+        return "9-32"
+    if n <= 128:
+        return "33-128"
+    return "129+"
 
 
 def _sanitize_error(msg):
@@ -7019,7 +7038,9 @@ class Executor:
         if not self.audit({"plan_id": plan_id, "ok": ok, "error": err, "stopped_at": stopped_at,
                     "steps_run": len(results), "steps_total": len(steps), "ms": total_ms,
                     "verbs": [s["verb"] for s in steps],
-                    "text_hashes": [_hash(s["text"]) for s in steps if s.get("text")]}):
+                    "text_len_buckets": [
+                        _len_bucket(s["text"]) if s.get("text") is not None
+                        else None for s in steps]}):
             # Steps already ran: ok stays execution truth (flipping
             # it invites a non-idempotent retry), but never present
             # the plan as cleanly audited; latch blocks next plans

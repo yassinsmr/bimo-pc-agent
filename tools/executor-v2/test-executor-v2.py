@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local tests for executor v2 (FakeBackend — PC not needed, PC stays OFF)."""
-import importlib.util, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, unittest
+import hashlib, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, unittest
 
 spec = importlib.util.spec_from_file_location(
     "exv2", os.path.join(os.path.dirname(os.path.abspath(__file__)), "bimo-executor-v2.py"))
@@ -118,14 +118,19 @@ class TestV2(unittest.TestCase):
         out = ex.run_plan({"plan_id": "dry1", "dry_run": True, "steps": [{"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
         self.assertTrue(out["ok"]); self.assertEqual(b.clicks, [])
 
-    def test_audit_ledger_hashes_text(self):
+    def test_audit_ledger_no_text_fingerprint(self):
+        # Cycle 744: unsalted sha256[:16] text_hashes were dictionary-
+        # reversible (proven "123456"/"salam" from a 7-word list) and
+        # linkable across plans; council 2/3 -> bucketed lengths only.
         ex, b = make()
         ex.run_plan({"plan_id": "aud1", "steps": [
             {"verb": "send", "text": "secret words", "confirmed": True, "expect_text": "Calculator"}]})
         raw = open(ex.audit_file, encoding="utf-8").read()
         self.assertNotIn("secret words", raw)
+        self.assertNotIn("text_hashes", raw)
         rec = json.loads(raw.strip().splitlines()[-1])
-        self.assertEqual(rec["plan_id"], "aud1"); self.assertTrue(rec["text_hashes"])
+        self.assertEqual(rec["plan_id"], "aud1")
+        self.assertEqual(rec["text_len_buckets"], ["9-32"])
 
     def test_cdp_and_ocr_interfaces(self):
         ex, b = make()
@@ -6075,6 +6080,38 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertTrue(out["ok"])  # execution truth, no retry lure
         self.assertTrue(out["audit_degraded"])  # but never clean
         self.assertTrue(ex._audit_degraded)
+
+    def test_audit_redaction_canary(self):
+        # Cycle 744 council idea (Executor): a unique synthetic secret
+        # must leave neither plaintext nor unsalted hash anywhere in
+        # the audit file, so future audit fields cannot silently
+        # reintroduce the fingerprint leak.
+        ex, b = make()
+        secret = "canary-744-Xq9!unique"
+        out = ex.run_plan({"plan_id": "canary744", "steps": [
+            {"verb": "send", "text": secret, "confirmed": True,
+             "expect_text": "Calculator"},
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"])
+        raw = open(ex.audit_file, encoding="utf-8").read()
+        self.assertNotIn(secret, raw)
+        self.assertNotIn(hashlib.sha256(secret.encode()).hexdigest()[:16],
+                         raw)
+        self.assertNotIn(hashlib.sha256(secret.encode()).hexdigest(), raw)
+        rec = json.loads(raw.strip().splitlines()[-1])
+        # buckets aligned with verbs; null where a step has no text
+        self.assertEqual(rec["verbs"], ["send", "click_xy"])
+        self.assertEqual(rec["text_len_buckets"], ["9-32", None])
+
+    def test_len_bucket_boundaries(self):
+        # Cycle 744: exact length of a code/password never recorded.
+        cases = [(0, "0"), (1, "1-8"), (8, "1-8"), (9, "9-32"),
+                 (32, "9-32"), (33, "33-128"), (128, "33-128"),
+                 (129, "129+"), (5000, "129+")]
+        for n, want in cases:
+            self.assertEqual(exv2._len_bucket("x" * n), want, n)
+        self.assertEqual(exv2._len_bucket("سلام🙂"), "1-8")  # code points
 
 
 if __name__ == "__main__":
