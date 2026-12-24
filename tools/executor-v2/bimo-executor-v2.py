@@ -572,18 +572,43 @@ def _absent_decode_once(raw):
     # digit groups exactly 5 or decoded number-lexicon
     # word, longest group >=3 (ellipsis/hyphen-list
     # guard); decoded emitted alongside. Absent-only.
+    # Cycle 723 + council 2-1 (A+B adopt narrowed; C park
+    # dissent recorded: JWT/ID false-abort liveness, no
+    # incidence, treadmill). Base64url/unpadded laundered
+    # assert_absent -- 50 vs "NTA", 5000 vs "NTAwMA", 500
+    # vs "Pz8_NTAw" (proven; padded/standard forms matched).
+    # Same guards plus: mixed std/url alphabets rejected,
+    # len%4==1 rejected, canonical re-encode in the exact
+    # detected form (alphabet + padded/unpadded, so
+    # non-canonical trailing bits never emit), body >=3
+    # (2-char single-byte forms parked: collision), weak
+    # tokens emit only when decoded text carries a digit
+    # (ordinary 3-letter words stay prose). Absent-only.
     def _b64(m):
         tok = m.group(0)
-        if len(tok) < 4 or len(tok) % 4 or not any(
-                c.isalpha() for c in tok) or not (
-                any(c.isdigit() for c in tok)
-                or "+" in tok or "/" in tok or "=" in tok
-                or (any(c.islower() for c in tok)
-                    and any(c.isupper() for c in tok))):
+        body = tok.rstrip("=")
+        pad = len(tok) - len(body)
+        if len(body) < 3 or not any(
+                c.isalpha() for c in body):
+            return tok
+        std = "+" in body or "/" in body
+        url = "-" in body or "_" in body
+        if std and url:
+            return tok
+        if pad:
+            if len(tok) % 4 or pad > 2:
+                return tok
+        elif len(body) % 4 == 1:
             return tok
         try:
-            dec = base64.b64decode(tok, validate=True)
-            if base64.b64encode(dec).decode() != tok:
+            dec = base64.b64decode(
+                body + "=" * (-len(body) % 4),
+                altchars=b"-_" if url else None,
+                validate=True)
+            enc = (base64.urlsafe_b64encode(dec)
+                   if url else
+                   base64.b64encode(dec)).decode()
+            if (enc if pad else enc.rstrip("=")) != tok:
                 return tok
             text = dec.decode("utf-8")
         except Exception:
@@ -592,11 +617,18 @@ def _absent_decode_once(raw):
                 c.isalnum() for c in text) or not all(
                 c.isprintable() or c in " \t" for c in text):
             return tok
+        if not (any(c.isdigit() for c in tok)
+                or "+" in tok or "/" in tok or "=" in tok
+                or url
+                or (any(c.islower() for c in tok)
+                    and any(c.isupper() for c in tok))
+                or any(c.isdigit() for c in text)):
+            return tok
         if m.string[m.end():].startswith(" " + text):
             return tok  # second decode pass: idempotent
         return tok + " " + text
     raw = re.sub(r"(?<![A-Za-z0-9+/=_-])"
-                 r"[A-Za-z0-9+/]{2,64}={0,2}"
+                 r"[A-Za-z0-9+/_-]{3,64}={0,2}"
                  r"(?![A-Za-z0-9+/=_-])", _b64, raw)
     _morse = {".-": "a", "-...": "b", "-.-.": "c",
               "-..": "d", ".": "e", "..-.": "f",

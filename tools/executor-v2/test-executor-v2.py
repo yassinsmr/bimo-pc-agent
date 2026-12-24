@@ -4901,5 +4901,48 @@ console.log(JSON.stringify(out));
                 (needle, line))
 
 
+    def test_cycle723_base64url_unpadded(self):
+        # Cycle 723 + council 2-1 (A+B adopt narrowed; C
+        # park dissent recorded). Pre-fix proven False:
+        # 50/NTA, 5000/NTAwMA, 500/Pz8_NTAw.
+        for needle, line in [
+                ("50", "total NTA"), ("80", "total ODA"),
+                ("5000", "total NTAwMA"),
+                ("500", "total Pz8_NTAw"),
+                ("500", "total Pz8/NTAw"),
+                ("50", "total NTA="),
+                ("5000", "total NTAwMA==")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+            self.assertFalse(
+                exv2._text_identity(needle, line),
+                (needle, line))
+        # Round-trip corpus (council idea survivor):
+        # std/url x padded/unpadded never false-absent.
+        import base64 as _b64
+        for plain in [b"50", b"500", b"5000", b"???500",
+                      b"total 500", b"delete"]:
+            for enc in (_b64.b64encode(plain),
+                        _b64.urlsafe_b64encode(plain)):
+                for form in (enc, enc.rstrip(b"=")):
+                    line = "x " + form.decode() + " y"
+                    self.assertTrue(
+                        exv2._absent_identity(
+                            plain.decode().split()[-1],
+                            line), (plain, form))
+        for needle, line in [
+                ("500", "the office is open"),
+                ("500", "well-known"),
+                ("500", "hello_world snake_case"),
+                ("50", "total NTB"),   # non-canonical bits
+                ("500", "total Pz8_NTAwPz8/NTAw"),
+                ("5", "total NQ"),     # 2-char parked
+                ("500", "data test good")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
