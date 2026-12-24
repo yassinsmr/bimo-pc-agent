@@ -5603,13 +5603,18 @@ class Executor:
         _atomic_write_text(path, json.dumps(data, ensure_ascii=False,
                                             indent=1))
 
-    def audit(self, record):
+    def audit(self, record, clears_degraded=False):
         # Cycle 742 + council: never append through a link or into a
         # non-regular/hardlinked audit path (victim untouched), and
         # never raise into cancel/safety paths -- refusal latches
         # _audit_degraded (health state_degraded) and is loud on
-        # stderr. No trustworthy audit = no execution is a parked
-        # pre-execution gate, not silently dropped records.
+        # stderr.
+        # Cycle 743 + council 3/3: the parked no-audit-no-execution
+        # gate is built -- run_plan writes plan_started before any
+        # step and refuses on failure (proven before: audit symlink
+        # + click_xy executed ok=True with zero audit record). Only
+        # a successful plan_started clears the degraded latch, and
+        # it records the gap; cancel/dry_run never clear it.
         record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **record}
         if record.get("error"):
             record["error"] = _sanitize_error(record["error"])
@@ -5626,10 +5631,16 @@ class Executor:
                 if not stat.S_ISREG(fst.st_mode) \
                         or getattr(fst, "st_nlink", 1) > 1:
                     raise ValueError("audit_not_regular")
-                os.write(fd, (json.dumps(record, ensure_ascii=False)
-                              + "\n").encode("utf-8"))
+                data = (json.dumps(record, ensure_ascii=False)
+                        + "\n").encode("utf-8")
+                while data:  # os.write may write partially
+                    data = data[os.write(fd, data):]
+                os.fsync(fd)  # durable before execution relies on it
             finally:
                 os.close(fd)
+            if clears_degraded and self._audit_degraded:
+                self._audit_degraded = False
+                self.audit({"event": "audit_gap_recovered"})
             return True
         except Exception as e:
             self._audit_degraded = True
@@ -6296,6 +6307,14 @@ class Executor:
         # stamped at start, a slow scan/launch made the next verb
         # false-refuse yassin_active_on_pc mid-gate. Only synthetic
         # INPUT_VERBS stamp; open/close never do (adv1).
+        # Cycle 743: audit path can be swapped mid-plan after
+        # plan_started landed; dangerous verbs re-prove it with a
+        # step_intent record immediately before delivery (covers
+        # if_text branches via this wrapper). Failure refuses the
+        # step -- category refusal, never on_fail-skippable.
+        if s["verb"] in DANGEROUS_VERBS and not self.audit(
+                {"event": "step_intent", "verb": s["verb"]}):
+            raise PlanError("audit_unavailable")
         extra = self._run_step_inner(s, plan, scope, limit)
         if s["verb"] in INPUT_VERBS:
             self._last_own_input = self.clock()
@@ -6812,6 +6831,18 @@ class Executor:
             return {"ok": True, "dry_run": True, "steps_validated": len(steps),
                     "verbs": [s["verb"] for s in steps], "total_ms": 0,
                     "diff": [], "version": VERSION}
+        # Cycle 743 gate: every non-dry-run plan (read-only too --
+        # reads expose screen/file content, verb classes drift)
+        # must land its plan_started record first. Failure refuses
+        # BEFORE the plan_id claim, so the same plan_id is retryable
+        # once the operator fixes the audit path; nothing executed.
+        # No text hashes here (dictionary-reversible, council C).
+        if not self.audit({"event": "plan_started", "plan_id": plan_id,
+                           "verbs": [s["verb"] for s in steps]},
+                          clears_degraded=True):
+            return {"ok": False, "error": "audit_unavailable",
+                    "steps": [], "total_ms": 0, "diff": [],
+                    "version": VERSION}
         if self._ledger_corrupt and plan_id:
             # Council 669: replay ledger was corrupt at startup and is
             # quarantined; plan_id (non-idempotent) plans refuse until
@@ -6985,10 +7016,15 @@ class Executor:
             self.executed[plan_id] = {"ts": self.clock(),
                                       "status": "done" if ok else "failed"}
             self._save(self.plans_file, self.executed)
-        self.audit({"plan_id": plan_id, "ok": ok, "error": err, "stopped_at": stopped_at,
+        if not self.audit({"plan_id": plan_id, "ok": ok, "error": err, "stopped_at": stopped_at,
                     "steps_run": len(results), "steps_total": len(steps), "ms": total_ms,
                     "verbs": [s["verb"] for s in steps],
-                    "text_hashes": [_hash(s["text"]) for s in steps if s.get("text")]})
+                    "text_hashes": [_hash(s["text"]) for s in steps if s.get("text")]}):
+            # Steps already ran: ok stays execution truth (flipping
+            # it invites a non-idempotent retry), but never present
+            # the plan as cleanly audited; latch blocks next plans
+            # until plan_started lands again (cycle 743 council).
+            out["audit_degraded"] = True
         return out
 
     def cancel(self):

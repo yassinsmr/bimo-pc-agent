@@ -5995,5 +5995,87 @@ class TestReadTruncationHonesty(unittest.TestCase):
                           if n.startswith(".bimo-tmp-")], [])
 
 
+    # Cycle 743: audit refusal latched degraded but plans still
+    # executed unaudited (proven: audit symlink + click_xy ok=True,
+    # zero audit record). Council 3/3: gate every non-dry-run plan
+    # on a durable plan_started record before the plan_id claim.
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_no_audit_no_execution_and_retryable(self):
+        ex, b = make()
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL\n")
+        os.symlink(victim, ex.audit_file)
+        plan = {"plan_id": "gate1", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200}]}
+        out = ex.run_plan(plan)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "audit_unavailable")
+        self.assertEqual(b.clicks, [])  # nothing executed
+        # read-only plans are gated too; dry_run and cancel are not
+        out = ex.run_plan({"steps": [{"verb": "assert_text",
+                                      "text": "Calculator"}]})
+        self.assertEqual(out["error"], "audit_unavailable")
+        out = ex.run_plan({**plan, "dry_run": True})
+        self.assertTrue(out["ok"])
+        self.assertTrue(ex.cancel()["ok"])
+        self.assertTrue(ex._audit_degraded)  # neither cleared latch
+        with open(victim) as f:
+            self.assertEqual(f.read(), "ORIGINAL\n")
+        # operator fixes the path: same plan_id retries (never
+        # claimed), latch clears, gap is recorded
+        os.remove(ex.audit_file)
+        out = ex.run_plan(plan)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(100, 200)])
+        self.assertFalse(ex._audit_degraded)
+        with open(ex.audit_file) as f:
+            audit_text = f.read()
+        self.assertIn("plan_started", audit_text)
+        self.assertIn("audit_gap_recovered", audit_text)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_audit_swap_mid_plan_blocks_dangerous_step(self):
+        ex, b = make()
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL\n")
+        real_move = b.move
+        def swapping_move(x, y):
+            real_move(x, y)
+            os.remove(ex.audit_file)
+            os.symlink(victim, ex.audit_file)
+        b.move = swapping_move
+        out = ex.run_plan({"plan_id": "gate2", "steps": [
+            {"verb": "move", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "send", "text": "salam", "confirmed": True,
+             "expect_text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "audit_unavailable")
+        self.assertEqual(b.sent, [])  # dangerous step never ran
+        self.assertTrue(ex._audit_degraded)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_final_audit_failure_flagged_not_clean(self):
+        ex, b = make()
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL\n")
+        real_move = b.move
+        def swapping_move(x, y):
+            real_move(x, y)
+            os.remove(ex.audit_file)
+            os.symlink(victim, ex.audit_file)
+        b.move = swapping_move
+        out = ex.run_plan({"plan_id": "gate3", "steps": [
+            {"verb": "move", "x": 100, "y": 200,
+             "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"])  # execution truth, no retry lure
+        self.assertTrue(out["audit_degraded"])  # but never clean
+        self.assertTrue(ex._audit_degraded)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
