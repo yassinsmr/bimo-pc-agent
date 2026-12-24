@@ -42,6 +42,7 @@ MAX_DIR_SCAN = 50000  # cycle 739: hard ceiling, explicit error past it
 MAX_STATE_BYTES = 1048576  # cycle 741: bounded state-file reads (1 MiB)
 MAX_TOKEN_BYTES = 4096  # cycle 741: a real token is tens of bytes
 MAX_AUDIT_BYTES = 4194304  # cycle 745: audit rotation cap (4 MiB, +1 archive)
+MAX_SCREENSHOT_BYTES = 26214400  # cycle 748 council: retained failure shots cap (25 MiB total)
 DEFAULT_DEADLINE_S = 180
 
 ALLOWED_VERBS = {
@@ -4455,7 +4456,7 @@ class FakeBackend:
                          if k != "foreground" and v]
         matches = [t for t in titles if _title_matches_scope(t, scope)]
         return len(matches) == 1 and _title_matches_scope(fg, scope)
-    def screenshot(self, path): return None
+    def screenshot(self, fp): return None  # cycle 748: fd, never a path
     def ocr(self, scope="foreground"):
         if self.ocr_lines is None:
             raise PlanError("ocr_unavailable")
@@ -5183,11 +5184,13 @@ class WindowsBackend:
         except Exception:
             return None
 
-    def screenshot(self, path):
+    def screenshot(self, fp):
+        # Cycle 748: write to the executor-created fd only; a path
+        # would be re-resolved at save time (planted-link overwrite).
         try:
             from PIL import ImageGrab
-            ImageGrab.grab().save(path)
-            return path
+            ImageGrab.grab().save(fp, format="PNG")
+            return True
         except Exception:
             return None
 
@@ -7146,15 +7149,70 @@ class Executor:
                 and not self.audit({"event": "screenshot_intent"}):
             out["audit_degraded"] = True
         elif not ok and plan.get("screenshot_on_failure") is True:
-            path = os.path.join(self.base, f"failure-{int(time.time())}.png")
-            saved = self.backend.screenshot(path)
-            if saved:
-                out["failure_screenshot"] = saved
-                shots = sorted(f for f in os.listdir(self.base)
-                               if f.startswith("failure-") and f.endswith(".png"))
-                for old in shots[:-5]:
+            # Cycle 748 + council 2-1 (Contrarian C-drop dissent
+            # recorded; feature is opt-in, not automatic): the path
+            # was predictable failure-<second>.png and PIL save(path)
+            # followed a pre-planted symlink, overwriting its victim
+            # (proven) -- the last unfenced path write after 742.
+            # Executor creates the file (mkstemp unique/O_EXCL/0600)
+            # and passes the open fd; backend never sees a path.
+            # Zero bytes / exception / identity mismatch reports
+            # nothing and never unlinks a path that is no longer
+            # ours. Prune counts only regular non-link shots.
+            fd = path = ident = None
+            try:
+                fd, path = tempfile.mkstemp(
+                    dir=self.base,
+                    prefix=f"failure-{int(time.time())}-", suffix=".png")
+                with os.fdopen(fd, "wb") as fp:
+                    fd = None
+                    ident = os.fstat(fp.fileno())  # before capture:
+                    # a raising backend must still leave cleanup able
+                    # to prove the file is ours and unlink it
+                    saved = self.backend.screenshot(fp)
+                    fp.flush()
+                    size = os.fstat(fp.fileno()).st_size
+                lst = _state_lstat(path, single_link=True)
+                if not saved or size == 0 or \
+                        (lst.st_dev, lst.st_ino) != (ident.st_dev, ident.st_ino):
+                    raise ValueError("screenshot_unusable")
+                out["failure_screenshot"] = path
+                shots = []
+                for name in os.listdir(self.base):
+                    if not (name.startswith("failure-")
+                            and name.endswith(".png")):
+                        continue
+                    try:
+                        st = _state_lstat(os.path.join(self.base, name))
+                    except Exception:
+                        continue  # planted link/irregular: not ours
+                    shots.append((st.st_mtime_ns, name, st.st_size))
+                shots.sort()
+                total = sum(z for _, _, z in shots)
+                while len(shots) > 5 or \
+                        (total > MAX_SCREENSHOT_BYTES and len(shots) > 1):
+                    _, old, z = shots.pop(0)
+                    if os.path.join(self.base, old) == path:
+                        break  # never prune the shot just reported
                     try:
                         os.remove(os.path.join(self.base, old))
+                        total -= z
+                    except Exception:
+                        break
+            except Exception:
+                # Evidence failure never obscures the plan error.
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except Exception:
+                        pass
+                if path is not None:
+                    try:
+                        lst = _state_lstat(path, single_link=True)
+                        if ident is not None and \
+                                (lst.st_dev, lst.st_ino) == \
+                                (ident.st_dev, ident.st_ino):
+                            os.remove(path)
                     except Exception:
                         pass
         if plan_id:

@@ -6318,7 +6318,7 @@ class TestReadTruncationHonesty(unittest.TestCase):
         ex, b = make()
         self._swap_audit_on_move(ex, b)
         shots = []
-        b.screenshot = lambda path: shots.append(path) or path
+        b.screenshot = lambda fp: shots.append(fp) or True
         out = ex.run_plan({"plan_id": "gate747-obs",
                            "observe": "text",
                            "screenshot_on_failure": True,
@@ -6333,7 +6333,7 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertTrue(out["audit_degraded"])
         # Healthy audit: observe + screenshot still work, intents land.
         ex2, b2 = make()
-        b2.screenshot = lambda path: path
+        b2.screenshot = lambda fp: fp.write(b'PNG') or True
         out = ex2.run_plan({"plan_id": "gate747-obs2",
                             "observe": "text",
                             "screenshot_on_failure": True,
@@ -6348,6 +6348,74 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertIn("observe_intent", events)
         self.assertIn("screenshot_intent", events)
 
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_failure_screenshot_fd_fence(self):
+        # Cycle 748: predictable failure-<second>.png + save(path)
+        # followed a planted symlink and overwrote its victim
+        # (proven pre-fix). Now executor mkstemp-creates the file
+        # and the backend only ever sees the open fd.
+        ex, b = make()
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL\n")
+        for t in (int(time.time()), int(time.time()) + 1):
+            os.symlink(victim, os.path.join(ex.base, f"failure-{t}.png"))
+        seen = []
+        def shot(fp):
+            seen.append(fp)
+            fp.write(b"PNGDATA")
+            return True
+        b.screenshot = shot
+        out = ex.run_plan({"plan_id": "shot748",
+                           "screenshot_on_failure": True,
+                           "steps": [{"verb": "assert_text",
+                                      "text": "ZZZ"}]})
+        self.assertFalse(out["ok"])
+        with open(victim) as f:
+            self.assertEqual(f.read(), "ORIGINAL\n")  # untouched
+        self.assertIn("failure_screenshot", out)
+        self.assertTrue(os.path.basename(
+            out["failure_screenshot"]).startswith("failure-"))
+        with open(out["failure_screenshot"], "rb") as f:
+            self.assertEqual(f.read(), b"PNGDATA")
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(isinstance(seen[0], (str, bytes)))  # fd, no path
+        # Zero-byte and raising backends: no file, no report,
+        # original plan error unobscured.
+        for i, bad in enumerate((lambda fp: True,
+                                 lambda fp: (_ for _ in ()).throw(
+                                     RuntimeError("boom")))):
+            ex2, b2 = make()
+            b2.screenshot = bad
+            out = ex2.run_plan({"plan_id": f"shot748-bad{i}",
+                                "screenshot_on_failure": True,
+                                "steps": [{"verb": "assert_text",
+                                           "text": "ZZZ"}]})
+            self.assertFalse(out["ok"])
+            self.assertNotIn("failure_screenshot", out)
+            self.assertEqual([n for n in os.listdir(ex2.base)
+                              if n.startswith("failure-")], [])
+        # Prune: planted links never consume keep-5 slots.
+        ex3, b3 = make()
+        for i in range(6):
+            with open(os.path.join(ex3.base, f"failure-old{i}.png"),
+                      "wb") as f:
+                f.write(b"x")
+            os.utime(os.path.join(ex3.base, f"failure-old{i}.png"),
+                     (1000 + i, 1000 + i))
+        os.symlink(victim, os.path.join(ex3.base, "failure-9999999999.png"))
+        b3.screenshot = lambda fp: fp.write(b"PNG") or True
+        out = ex3.run_plan({"plan_id": "shot748-prune",
+                            "screenshot_on_failure": True,
+                            "steps": [{"verb": "assert_text",
+                                       "text": "ZZZ"}]})
+        self.assertIn("failure_screenshot", out)
+        regular = [n for n in os.listdir(ex3.base)
+                   if n.startswith("failure-") and n.endswith(".png")
+                   and not os.path.islink(os.path.join(ex3.base, n))]
+        self.assertEqual(len(regular), 5)
+        self.assertTrue(os.path.islink(
+            os.path.join(ex3.base, "failure-9999999999.png")))
 
 
 if __name__ == "__main__":
