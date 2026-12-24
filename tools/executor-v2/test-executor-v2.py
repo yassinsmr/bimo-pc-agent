@@ -5847,5 +5847,79 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertFalse(out["ok"], out)
 
 
+    # Cycle 741: state readers were unbounded (16.3MB cache and
+    # 11.1MB ledger loaded in full, ledger twice; 8M-char token
+    # returned as-is -- all proven). Council 2/3 adopt-narrowed,
+    # C park dissent recorded.
+    def test_oversize_cache_and_macros_default_file_untouched(self):
+        d = tempfile.mkdtemp()
+        big = json.dumps({f"k{i}": "y" * 1000 for i in range(2000)})
+        self.assertGreater(len(big), exv2.MAX_STATE_BYTES)
+        for name in ("selector-cache.json", "macros.json"):
+            with open(os.path.join(d, name), "w") as f:
+                f.write(big)
+        ex = exv2.Executor(exv2.FakeBackend(), d)
+        self.assertEqual(ex.cache, {}); self.assertEqual(ex.macros, {})
+        # macros never written back: oversize file stays as evidence
+        self.assertEqual(os.path.getsize(os.path.join(d, "macros.json")),
+                         len(big))
+
+    def test_oversize_ledger_quarantined_and_refused(self):
+        d = tempfile.mkdtemp()
+        big = json.dumps({f"plan-{i}": {"ts": 0, "status": "done",
+                                         "pad": "z" * 500}
+                          for i in range(3000)})
+        self.assertGreater(len(big), exv2.MAX_STATE_BYTES)
+        with open(os.path.join(d, "executed-plans.json"), "w") as f:
+            f.write(big)
+        b = exv2.FakeBackend(); ex = exv2.Executor(b, d)
+        self.assertTrue(ex._ledger_corrupt)
+        self.assertTrue(any(n.startswith("executed-plans.json.corrupt-")
+                            for n in os.listdir(d)))
+        out = ex.run_plan({"plan_id": "plan-1", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200}]})
+        self.assertFalse(out["ok"]); self.assertEqual(out["error"],
+                                                     "ledger_corrupt")
+        self.assertEqual(b.clicks, [])
+
+    def test_state_cap_boundary_and_nested_json(self):
+        old = exv2.MAX_STATE_BYTES
+        exv2.MAX_STATE_BYTES = 64
+        try:
+            d = tempfile.mkdtemp()
+            exact = json.dumps({"k": "x" * 55})
+            self.assertEqual(len(exact), 64)
+            with open(os.path.join(d, "selector-cache.json"), "w") as f:
+                f.write(exact)
+            ex = exv2.Executor(exv2.FakeBackend(), d)
+            self.assertEqual(ex.cache, {"k": "x" * 55})
+            with open(os.path.join(d, "selector-cache.json"), "w") as f:
+                f.write(json.dumps({"k": "x" * 56}))  # cap+1
+            ex = exv2.Executor(exv2.FakeBackend(), d)
+            self.assertEqual(ex.cache, {})
+        finally:
+            exv2.MAX_STATE_BYTES = old
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "selector-cache.json"), "w") as f:
+            f.write("[" * 5000 + "]" * 5000)
+        with open(os.path.join(d, "executed-plans.json"), "w") as f:
+            f.write("[" * 5000 + "]" * 5000)
+        ex = exv2.Executor(exv2.FakeBackend(), d)
+        self.assertEqual(ex.cache, {}); self.assertTrue(ex._ledger_corrupt)
+
+    def test_oversize_token_regenerates(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "token.txt"), "w") as f:
+            f.write("a" * (exv2.MAX_TOKEN_BYTES + 1))
+        tok = exv2._token(d)
+        self.assertEqual(len(tok), 64)
+        self.assertNotEqual(tok, "a" * 64)
+        with open(os.path.join(d, "token.txt")) as f:
+            self.assertEqual(f.read().strip(), tok)
+        self.assertEqual(exv2._token(d), tok)  # stable afterwards
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

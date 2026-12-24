@@ -39,6 +39,8 @@ MAX_TEXT = 20000
 MAX_BODY = 262144
 MAX_DEADLINE_S = 600
 MAX_DIR_SCAN = 50000  # cycle 739: hard ceiling, explicit error past it
+MAX_STATE_BYTES = 1048576  # cycle 741: bounded state-file reads (1 MiB)
+MAX_TOKEN_BYTES = 4096  # cycle 741: a real token is tens of bytes
 DEFAULT_DEADLINE_S = 180
 
 ALLOWED_VERBS = {
@@ -5465,7 +5467,6 @@ class Executor:
         self.plans_file = os.path.join(base_dir, "executed-plans.json")
         self.macros_file = os.path.join(base_dir, "macros.json")
         self.cache = self._load(self.cache_file, {})
-        self.executed = self._load(self.plans_file, {})
         self.macros = self._load(self.macros_file, {})
         # Council 669 condition: dict-or-default is safe for cache but
         # fail-open for the replay ledger -- a corrupt/wrong-shape
@@ -5473,14 +5474,26 @@ class Executor:
         # non-idempotent plan_id run again. Existing-but-corrupt
         # ledger: quarantine (evidence preserved), audit, and refuse
         # plan_id plans in this process until repaired/reset.
+        # Cycle 741 + council 2/3 adopt-narrowed (C park dissent
+        # recorded): state readers were unbounded (16.3MB cache /
+        # 11.1MB ledger loaded in full, ledger twice). One bounded
+        # load now: oversize ledger takes the SAME corrupt path --
+        # never a silent {} -- and a failed quarantine rename still
+        # refuses in-memory. Macros are never written back, so an
+        # oversize macros file defaults in memory only, untouched.
         self._ledger_corrupt = False
+        self.executed = {}
         if os.path.exists(self.plans_file):
             try:
-                with open(self.plans_file, encoding="utf-8") as f:
-                    _raw = json.load(f)
+                with open(self.plans_file, "rb") as f:
+                    _raw_bytes = f.read(MAX_STATE_BYTES + 1)
+                if len(_raw_bytes) > MAX_STATE_BYTES:
+                    raise ValueError("oversize")
+                _raw = json.loads(_raw_bytes)
                 if not isinstance(_raw, dict):
                     raise ValueError("wrong_shape")
-            except Exception:
+                self.executed = _raw
+            except Exception as _e:
                 self._ledger_corrupt = True
                 self.executed = {}
                 try:
@@ -5489,7 +5502,8 @@ class Executor:
                                + time.strftime("%Y%m%dT%H%M%S"))
                 except Exception:
                     pass
-                self.audit({"event": "ledger_corrupt_quarantined"})
+                self.audit({"event": "ledger_corrupt_quarantined",
+                            "reason": str(_e)[:40]})
 
     @staticmethod
     def _load(path, default):
@@ -5499,9 +5513,16 @@ class Executor:
         # "list indices...", so the step failed after the click landed
         # and a replay would click twice (proven). State files are
         # dicts or they are empty.
+        # Cycle 741: bounded binary read is the authority (stat-then-
+        # read is a TOCTOU race); oversize/corrupt/nested-JSON all
+        # land on the same default for disposable state. The ledger
+        # does NOT use this path (see __init__ corrupt handling).
         try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
+            with open(path, "rb") as f:
+                raw = f.read(MAX_STATE_BYTES + 1)
+            if len(raw) > MAX_STATE_BYTES:
+                return default
+            data = json.loads(raw)
             return data if isinstance(data, dict) else default
         except Exception:
             return default
@@ -6911,13 +6932,24 @@ def _token(base):
     os.makedirs(base, exist_ok=True)
     path = os.path.join(base, "token.txt")
     if os.path.exists(path):
-        with open(path) as f:
-            existing = f.read().strip()
+        # Cycle 741 + council: unbounded read returned an 8M-char
+        # "token" as-is (proven). Bounded binary read; oversize or
+        # non-UTF-8 regenerates like a short token -- never
+        # truncate-and-accept an attacker-chosen prefix.
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(MAX_TOKEN_BYTES + 1)
+            existing = raw.decode("utf-8").strip() \
+                if len(raw) <= MAX_TOKEN_BYTES else ""
+        except Exception:
+            existing = ""
         if len(existing) >= 32:
             return existing
     tok = secrets.token_hex(32)
-    with open(path, "w") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
         f.write(tok)
+    os.replace(tmp, path)
     try:
         os.chmod(path, 0o600)
     except Exception:
