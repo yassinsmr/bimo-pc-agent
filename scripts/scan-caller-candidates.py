@@ -235,8 +235,14 @@ def selftest() -> int:
     assert trend["semi_orphan"] == 3 and trend["none_link"] == 1, trend
     assert trend["oldest_days"] == 1 and trend["expired"] == 0, trend
     assert trend["trend_label"].startswith("age only"), trend
-    late = debt_trend(reg, hist, datetime.date(2026, 12, 24))
-    assert late["expired"] == 4, late
+    # expiry counting on a mutant with past review dates, never on the
+    # live registry (council-715 renewal moved live dates; a date-coupled
+    # assertion here went red on renewal, cycle 715)
+    mut_exp = json.loads(json.dumps(reg))
+    for e in mut_exp["orphan_burn"]:
+        e["review_date"] = "2026-12-23"
+    late = debt_trend(mut_exp, hist, datetime.date(2026, 12, 24))
+    assert late["expired"] == len(mut_exp["orphan_burn"]), late
     print(f"caller-candidate scanner selftest: OK "
           f"({sum(len(v['candidates']) for v in result.values())} candidates proposed, "
           f"registry untouched, no promotion)")
