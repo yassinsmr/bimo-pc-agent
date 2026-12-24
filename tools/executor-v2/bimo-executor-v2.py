@@ -4063,24 +4063,62 @@ def _absent_morph_contains(needle, line):
     [suffix], prefixes un/non/re/auto/over/pre (de/in/im/
     pro/dis excluded: design/information/important/
     profile/disconnect stay pass, parked), inflectional
-    suffixes s/es/d/ed/ing only (derivational er/ion/
-    ment parked: deletion/printer pass, recorded loss).
-    Stem variants: e-drop before d/ed/ing (saving --
-    substring never caught it, tightening), doubled
-    consonant before ed/ing (formatting), y->i before
-    es/ed. Short/non-alpha needle tokens: identity only.
-    Council-693 kept: save/Unsaved, delete/deleted,
-    error/errors still fail absent."""
+    suffixes s/es/d/ed/ing. Stem variants: e-drop before
+    d/ed/ing (saving -- substring never caught it,
+    tightening), doubled consonant before ed/ing
+    (formatting), y->i before es/ed. Short/non-alpha
+    needle tokens: identity only. Council-693 kept:
+    save/Unsaved, delete/deleted, error/errors still
+    fail absent.
+    Cycle 731 + council 2-1 (C park dissent recorded:
+    contract/corpus/treadmill): derivational suffixes
+    added, length-gated -- er/or len>=4 (reader/sender/
+    editor/scanner), ion/ation len>=6 (deletion/
+    connection/installation; edit/edition, quest/
+    question, port/portion stay pass), ment/ness
+    len>=4 (movement/payment-class, darkness/
+    happiness), al len>=6 (removal/approval/personal),
+    ure len>=5 (closure/pressure), +s plurals, stem
+    variants e-drop/doubling/y->i (manager/beginner/
+    carrier). Closed derived exceptions pay/payment,
+    act/action, fail/failure, edit/edition (+plurals,
+    prefix-composed: nonpayment). Benign pair exceptions
+    corn/corner, butt/butter (+plurals). Parked ity/ous/
+    ful/less/ly/able/ive/ance/ence and mutation
+    subclasses (permit/permission, decide/decision).
+    Recorded losses own/owner, use/user, sign/signal,
+    danger/dangerous, active/activity; recorded
+    false-abort cost should/shoulder, busy/business,
+    serve/server, numb/number, engine/engineer,
+    depart/department, person/personal."""
     nt = _ordered_tokens(needle)
     lt = _ordered_tokens(line)
     if not nt or len(nt) > len(lt):
         return False
+
+    _derived_exc = {"pay": ("payment", "payments"),
+                    "act": ("action", "actions"),
+                    "fail": ("failure", "failures"),
+                    "edit": ("edition", "editions")}
+    _benign_exc = {("corn", "corner"), ("corn", "corners"),
+                   ("butt", "butter"), ("butt", "butters")}
 
     def _pair(n, t):
         if n == t:
             return True
         if len(n) < 3 or not n.isalpha() or not t.isalpha():
             return False
+        if (n, t) in _benign_exc:
+            return False
+        deriv = []
+        if len(n) >= 4:
+            deriv += ["er", "or", "ers", "ors",
+                      "ment", "ments", "ness", "nesses"]
+        if len(n) >= 5:
+            deriv += ["ure", "ures"]
+        if len(n) >= 6:
+            deriv += ["ion", "ation", "ions", "ations",
+                      "al", "als"]
         stems = [(n, ("", "s", "es", "d", "ed", "ing"))]
         if n.endswith("e"):
             stems.append((n[:-1], ("d", "ed", "ing")))
@@ -4090,11 +4128,15 @@ def _absent_morph_contains(needle, line):
         if n.endswith("y") and len(n) >= 3 \
                 and n[-2] not in "aeiou":
             stems.append((n[:-1] + "i", ("es", "ed")))
+        stems = [(stem, suffixes + tuple(deriv))
+                 for stem, suffixes in stems]
         for prefix in ("", "un", "non", "re", "auto",
                        "over", "pre"):
             if prefix and not t.startswith(prefix):
                 continue
             rest = t[len(prefix):]
+            if rest in _derived_exc.get(n, ()):
+                return True
             for stem, suffixes in stems:
                 if rest.startswith(stem) and \
                         rest[len(stem):] in suffixes:

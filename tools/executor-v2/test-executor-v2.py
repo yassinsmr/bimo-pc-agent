@@ -5174,17 +5174,16 @@ console.log(JSON.stringify(out));
     def test_cycle730_morph_absent_leg(self):
         # Council 730 2-1 (C keep-substring dissent):
         # benign substring embeddings pass absent;
-        # morphological variants still fail (693 kept);
-        # derivational deletion/printer recorded loss.
+        # morphological variants still fail (693 kept).
+        # Derivational deletion/printer flipped to fail
+        # in cycle 731 (see test below).
         for needle, line in [
                 ("format", "information"), ("error", "terror"),
                 ("cat", "category"), ("sign", "design"),
                 ("port", "important"), ("file", "profile"),
                 ("art", "start"), ("sign", "designer"),
                 ("cat", "categories"), ("file", "profiles"),
-                ("delete", "deletion"),
-                ("connect", "disconnected"),
-                ("print", "printer")]:
+                ("connect", "disconnected")]:
             ex, b = make({"foreground": [line]})
             out = ex.run_plan({"plan_id": "c730p", "steps": [
                 {"verb": "assert_absent", "text": needle}]})
@@ -5203,6 +5202,77 @@ console.log(JSON.stringify(out));
             out = ex.run_plan({"plan_id": "c730f", "steps": [
                 {"verb": "assert_absent", "text": needle}]})
             self.assertFalse(out["ok"], (needle, line, out))
+
+    def test_cycle731_derivational_absent_leg(self):
+        # Council 731 2-1 adopt-wider (C park dissent):
+        # derivational family fails absent; length gates
+        # and benign exceptions pass; recorded losses pass.
+        for needle, line in [
+                ("delete", "deletion"), ("print", "printer"),
+                ("print", "printers"), ("install", "installer"),
+                ("install", "installation"),
+                ("connect", "connection"),
+                ("connect", "connector"), ("move", "movement"),
+                ("ship", "shipment"), ("agree", "agreement"),
+                ("manage", "manager"), ("manage", "management"),
+                ("create", "creation"), ("create", "creator"),
+                ("receive", "receiver"), ("update", "updater"),
+                ("remove", "removal"), ("approve", "approval"),
+                ("complete", "completion"),
+                ("develop", "development"),
+                ("state", "statement"), ("place", "placement"),
+                ("employ", "employment"), ("treat", "treatment"),
+                ("require", "requirement"),
+                ("improve", "improvement"),
+                ("announce", "announcement"),
+                ("select", "selection"), ("protect", "protection"),
+                ("direct", "direction"), ("correct", "correction"),
+                ("prevent", "prevention"),
+                ("collect", "collection"),
+                ("inspect", "inspection"),
+                ("predict", "prediction"), ("invent", "invention"),
+                ("dark", "darkness"), ("weak", "weakness"),
+                ("happy", "happiness"), ("judge", "judgment"),
+                ("judge", "judgement"), ("argue", "argument"),
+                ("commit", "commitment"), ("close", "closure"),
+                ("read", "reader"), ("send", "sender"),
+                ("play", "player"), ("work", "worker"),
+                ("edit", "editor"), ("scan", "scanner"),
+                ("pay", "payment"), ("pay", "payments"),
+                ("pay", "nonpayment"), ("act", "action"),
+                ("fail", "failure"), ("edit", "edition"),
+                ("carry", "carrier"), ("supply", "supplier"),
+                ("begin", "beginner"), ("program", "programmer"),
+                ("control", "controller"), ("person", "personal"),
+                ("origin", "original"), ("nation", "national"),
+                ("press", "pressure"), ("expose", "exposure"),
+                ("depart", "departure"), ("ready", "readiness"),
+                ("install", "uninstaller"),
+                ("connect", "reconnection"),
+                # recorded false-abort cost, asserted as cost
+                ("should", "shoulder"), ("busy", "business"),
+                ("serve", "server"), ("close", "closer"),
+                ("engine", "engineer"), ("depart", "department")]:
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": "c731f", "steps": [
+                {"verb": "assert_absent", "text": needle}]})
+            self.assertFalse(out["ok"], (needle, line, out))
+        for needle, line in [
+                ("corn", "corner"), ("corn", "corners"),
+                ("butt", "butter"), ("own", "owner"),
+                ("use", "user"), ("port", "portion"),
+                ("pass", "passion"), ("miss", "mission"),
+                ("quest", "question"), ("sign", "signal"),
+                ("form", "formal"), ("ham", "hammer"),
+                ("sum", "summer"), ("let", "letter"),
+                ("mat", "matter"), ("danger", "dangerous"),
+                ("success", "successful"),
+                ("active", "activity"),
+                ("connect", "disconnected")]:
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": "c731p", "steps": [
+                {"verb": "assert_absent", "text": needle}]})
+            self.assertTrue(out["ok"], (needle, line, out))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
