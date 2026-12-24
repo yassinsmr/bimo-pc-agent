@@ -45,6 +45,7 @@ MAX_AUDIT_BYTES = 4194304  # cycle 745: audit rotation cap (4 MiB, +1 archive)
 MAX_SCREENSHOT_BYTES = 26214400  # cycle 748 council: retained failure shots cap (25 MiB total)
 DEFAULT_DEADLINE_S = 180
 READ_DEADLINE_S = 10.0  # cycle 749: total header+body read deadline from accept
+MAX_HEADER_BYTES = 16384  # cycle 750: total request-line+headers cap, pre-auth
 
 ALLOWED_VERBS = {
     "wait_ms", "click_xy", "move", "click_cached", "cache_selector", "click_text",
@@ -7260,6 +7261,50 @@ def _loads_plan(body):
 
 
 # ------------------------------------------------------------------ HTTP daemon
+class _HeaderTooLarge(Exception):
+    pass
+
+
+class _HeaderCountingReader:
+    """Cycle 750 + council 3/3 adopt-narrowed: Python caps each header
+    line at 64KiB and count at 100, so ~5.9MB of unauthenticated
+    headers were parsed in full before rejection (proven). Count
+    request-line + header bytes during readline, raise past
+    MAX_HEADER_BYTES before returning the crossing chunk (returning
+    b"" would fake the header terminator -- auth-first padding could
+    then authenticate). Blank line ends the header phase; body read()
+    passes through under MAX_BODY; a later readline re-arms counting
+    for a next request on the same connection."""
+    def __init__(self, raw):
+        self._raw = raw
+        self._count = 0
+        self._in_headers = True
+    def readline(self, size=-1):
+        if not self._in_headers:
+            self._count = 0
+            self._in_headers = True
+        limit = MAX_HEADER_BYTES - self._count + 1
+        if size is not None and size >= 0:
+            limit = min(size, limit)
+        line = self._raw.readline(limit)
+        self._count += len(line)
+        if self._count > MAX_HEADER_BYTES:
+            raise _HeaderTooLarge()
+        if line in (b"\r\n", b"\n"):
+            self._in_headers = False
+        return line
+    def read(self, size=-1):
+        return self._raw.read(size)
+    def read1(self, size=-1):
+        return self._raw.read1(size)
+    def readinto(self, b):
+        return self._raw.readinto(b)
+    def close(self):
+        return self._raw.close()
+    def __getattr__(self, name):
+        return getattr(self.__dict__["_raw"], name)
+
+
 def _token(base):
     # Cycle 666: an existing but empty/short token.txt (crash during
     # rotate/write, truncated copy) was returned as-is -- with an empty
@@ -7329,12 +7374,25 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
             pass
         def setup(self):
             super().setup()
+            self.rfile = _HeaderCountingReader(self.rfile)
             self._read_done = False
             self._read_lock = threading.Lock()
             self._read_timer = threading.Timer(READ_DEADLINE_S,
                                                self._expire_read)
             self._read_timer.daemon = True
             self._read_timer.start()
+        def handle_one_request(self):
+            try:
+                super().handle_one_request()
+            except _HeaderTooLarge:
+                # 431 once, never drain the rest (draining reintroduces
+                # the pre-auth cost the cap exists to remove).
+                self.close_connection = True
+                try:
+                    self._send(431, {"ok": False,
+                                     "error": "headers_too_large"})
+                except OSError:
+                    pass
         def _expire_read(self):
             with self._read_lock:
                 if self._read_done:

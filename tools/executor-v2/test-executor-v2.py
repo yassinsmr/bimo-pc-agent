@@ -6469,5 +6469,64 @@ class TestReadDeadline749(unittest.TestCase):
             self.assertTrue(json.load(r)["ok"])
 
 
+class TestHeaderCap750(unittest.TestCase):
+    # Proven pre-fix: 99 headers x ~60KB = 5.9MB parsed pre-auth
+    # before rejection. Council 3/3 adopt-narrowed: 16KiB total
+    # request-line+headers, raise (never fake b"" terminator), 431,
+    # no drain.
+    def _server(self):
+        base = tempfile.mkdtemp()
+        srv, ex = exv2.make_server(base, port=0, backend=exv2.FakeBackend())
+        t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+        self.addCleanup(srv.shutdown)
+        tok = open(os.path.join(base, "token.txt")).read().strip()
+        return srv.server_address[1], tok
+    def _raw(self, port, data):
+        import socket as _sock
+        s = _sock.create_connection(("127.0.0.1", port)); s.settimeout(5)
+        try:
+            s.sendall(data)
+        except OSError:
+            pass
+        out = b""
+        try:
+            while True:
+                c = s.recv(4096)
+                if not c:
+                    break
+                out += c
+        except OSError:
+            pass
+        s.close()
+        return out
+    def test_oversize_headers_431_auth_first_not_executed(self):
+        port, tok = self._server()
+        attack = (b"GET / HTTP/1.1\r\nHost: x\r\n" + b"".join(
+            b"X-Pad-%d: " % i + b"A" * 60000 + b"\r\n"
+            for i in range(99)) + b"\r\n")
+        self.assertIn(b" 431 ", self._raw(port, attack)[:20])
+        body = json.dumps({"plan_id": "h750", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]}).encode()
+        auth_first = (f"POST / HTTP/1.1\r\nHost: x\r\n"
+                      f"Authorization: Bearer {tok}\r\n"
+                      f"Content-Length: {len(body)}\r\nX-Pad: "
+                      .encode() + b"A" * 60000 + b"\r\n\r\n" + body)
+        self.assertIn(b" 431 ", self._raw(port, auth_first)[:20])
+        cancel = (f"POST /cancel HTTP/1.1\r\nHost: x\r\n"
+                  f"Authorization: Bearer {tok}\r\n"
+                  f"Content-Length: 0\r\n\r\n").encode()
+        self.assertIn(b" 200 ", self._raw(port, cancel)[:20])
+    def test_exactly_at_cap_ok_cap_plus_one_431(self):
+        port, tok = self._server()
+        prefix = (f"GET / HTTP/1.1\r\nHost: x\r\n"
+                  f"Authorization: Bearer {tok}\r\nX-Pad: ").encode()
+        suffix = b"\r\n\r\n"
+        pad = exv2.MAX_HEADER_BYTES - len(prefix) - len(suffix)
+        self.assertIn(b" 200 ",
+                      self._raw(port, prefix + b"A" * pad + suffix)[:20])
+        self.assertIn(b" 431 ",
+                      self._raw(port, prefix + b"A" * (pad + 1) + suffix)[:20])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
