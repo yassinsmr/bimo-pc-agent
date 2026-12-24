@@ -53,9 +53,18 @@ ALLOWED_VERBS = {
     "delete", "send", "submit",
 }
 DANGEROUS_VERBS = {"delete", "send", "submit"}
+# Cycle 746 + council 3/3: step_intent gate covers every mutating
+# verb, not only dangerous ones -- proven: audit swapped to a
+# symlink mid-plan, then click_xy executed ok=True unaudited
+# (flagged only after). cache_selector persists state steering
+# later clicks (poisoned-target primitive); read_file disclosure
+# is irreversible once returned. Other perception reads stay
+# ungated (plan_started records verbs; latency loop) -- parked
+# sensitive-read classification before execution is enabled.
 NON_IDEMPOTENT = {"click_xy", "click_cached", "click_text", "type_paste", "key",
                   "open_app", "close_app", "delete", "send", "submit",
                   "cdp_click", "cdp_type", "move"}  # council 679: retry
+AUDIT_GATED_VERBS = NON_IDEMPOTENT | {"cache_selector", "read_file"}
                   # outwaits the activity guard / polls for a transient
                   # dialog; hover side-effects are not replayable.
 # Cycle 674: open_app/close_app were missing here, so the
@@ -6410,7 +6419,16 @@ class Executor:
         # step_intent record immediately before delivery (covers
         # if_text branches via this wrapper). Failure refuses the
         # step -- category refusal, never on_fail-skippable.
-        if s["verb"] in DANGEROUS_VERBS and not self.audit(
+        # Cycle 746 + council 3/3: gate widened to every mutating
+        # verb + cache_selector + read_file (AUDIT_GATED_VERBS);
+        # proven click_xy executed unaudited after a mid-plan swap.
+        # The intent write goes through the same fenced audit path
+        # (O_NOFOLLOW + fstat regular/single-link, cycle 742), so a
+        # swapped symlink refuses instead of absorbing the record.
+        # Intent is not outcome: plan_id claim + final record carry
+        # completion; a refusal mid-plan leaves partial state named
+        # in steps/stopped_at, never blind-retryable.
+        if s["verb"] in AUDIT_GATED_VERBS and not self.audit(
                 {"event": "step_intent", "verb": s["verb"]}):
             raise PlanError("audit_unavailable")
         extra = self._run_step_inner(s, plan, scope, limit)

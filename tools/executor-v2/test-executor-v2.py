@@ -6209,6 +6209,85 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertEqual(marker["replaced_archive_bytes"], 500)
 
 
+    # Cycle 746: step_intent gate covered only dangerous verbs --
+    # proven audit swapped mid-plan then click_xy executed ok=True
+    # unaudited. Council 3/3: gate every mutating verb +
+    # cache_selector + read_file; perception reads stay ungated.
+    def _swap_audit_on_move(self, ex, b):
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL\n")
+        real_move = b.move
+        def swapping_move(x, y):
+            real_move(x, y)
+            os.remove(ex.audit_file)
+            os.symlink(victim, ex.audit_file)
+        b.move = swapping_move
+        return victim
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_audit_swap_mid_plan_blocks_mutating_step(self):
+        ex, b = make()
+        victim = self._swap_audit_on_move(ex, b)
+        out = ex.run_plan({"plan_id": "gate746", "steps": [
+            {"verb": "move", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator", "on_fail": "skip"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "audit_unavailable")
+        self.assertEqual(out["stopped_at"], 1)  # partial state named
+        self.assertEqual(b.clicks, [])  # never delivered, never skipped
+        self.assertTrue(out["steps"][1]["refusal_skip_attempted"])
+        with open(victim) as f:
+            self.assertEqual(f.read(), "ORIGINAL\n")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_audit_swap_blocks_cache_selector_and_read_file(self):
+        ex, b = make()
+        with open(os.path.join(ex.base, "note.txt"), "w") as f:
+            f.write("salam")
+        self._swap_audit_on_move(ex, b)
+        out = ex.run_plan({"plan_id": "gate746b", "steps": [
+            {"verb": "move", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "cache_selector", "cache_key": "btn", "x": 100,
+             "y": 200, "expect_text": "Calculator"}]})
+        self.assertEqual(out["error"], "audit_unavailable")
+        self.assertNotIn("btn", ex.cache)  # no poisoned target stored
+        ex2, b2 = make()
+        with open(os.path.join(ex2.base, "note.txt"), "w") as f:
+            f.write("salam")
+        self._swap_audit_on_move(ex2, b2)
+        out = ex2.run_plan({"plan_id": "gate746c", "steps": [
+            {"verb": "move", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "read_file", "name": "note.txt"}]})
+        self.assertEqual(out["error"], "audit_unavailable")
+        self.assertNotIn("content", out["steps"][1])  # nothing disclosed
+
+    def test_step_intent_records_and_verb_classification(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "gate746d", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"])
+        recs = [json.loads(l) for l in
+                open(ex.audit_file, encoding="utf-8").read().splitlines()]
+        intents = [r["verb"] for r in recs
+                   if r.get("event") == "step_intent"]
+        self.assertEqual(intents, ["click_xy"])  # assert ungated
+        # council B: every verb explicitly classified, none silently
+        # ungated -- a future verb must land in one set deliberately
+        ungated = {"wait_ms", "wait_for_text", "assert_text",
+                   "assert_absent", "snapshot_text",
+                   "snapshot_elements", "read_window", "cdp_health",
+                   "cdp_page_text", "ocr_text", "if_text", "list_dir"}
+        self.assertEqual(exv2.AUDIT_GATED_VERBS | ungated,
+                         exv2.ALLOWED_VERBS)
+        self.assertFalse(exv2.AUDIT_GATED_VERBS & ungated)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
