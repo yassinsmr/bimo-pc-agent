@@ -7016,6 +7016,66 @@ class TestStopClaimRelease755(unittest.TestCase):
              "x": 100, "y": 200, "expect_text": "Calculator"}]})
         self.assertTrue(out["ok"], out)
 
+    # ---- cycle 758 (council 757): plan_id length cap
+    def test_plan_id_129_refused_unclaimed_no_echo(self):
+        ex, b = make()
+        big = "q" * 129
+        out = ex.run_plan({"plan_id": big, "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 1, "y": 2}]})
+        self.assertEqual(out["error"], "plan_id_too_long")
+        self.assertEqual(b.clicks, [])
+        self.assertNotIn(big, ex.executed)
+        self.assertNotIn(big, open(ex.audit_file).read())
+
+    def test_plan_id_128_runs(self):
+        ex, b = make()
+        pid = "r" * 128
+        out = ex.run_plan({"plan_id": pid, "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertIn(pid, ex.executed)
+
+    def test_plan_id_huge_and_nonstring_not_echoed(self):
+        ex, b = make()
+        huge = "z" * 250000
+        out = ex.run_plan({"plan_id": huge, "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertEqual(out["error"], "plan_id_too_long")
+        out = ex.run_plan({"plan_id": ["y" * 5000], "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertEqual(out["error"], "plan_id_not_string")
+        audit = open(ex.audit_file).read()
+        self.assertNotIn(huge, audit)
+        self.assertNotIn("y" * 5000, audit)
+        self.assertLess(os.path.getsize(ex.audit_file), 4096)
+
+    def test_plan_id_busy_audit_shape_only_and_restart_ledger(self):
+        ex, b = make()
+        huge = "w" * 5000
+        self.assertTrue(ex.plan_lock.acquire(blocking=False))
+        try:
+            out = ex.run_plan({"plan_id": huge, "steps": [
+                {"verb": "assert_text", "text": "Calculator"}]})
+        finally:
+            ex.plan_lock.release()
+        self.assertEqual(out["error"], "executor_busy")
+        self.assertNotIn(huge, open(ex.audit_file).read())
+        # restart invariant: 1000 max-size ids stay under state cap
+        base = tempfile.mkdtemp()
+        # worst case: 128 astral chars (4 UTF-8 bytes each) via the
+        # real _save format (ensure_ascii=False, indent=1)
+        ledger = {("p%04d" % i) + "\U0001F600" * 123:
+                  {"ts": 1700000000.0, "status": "started"}
+                  for i in range(1000)}
+        path = os.path.join(base, "executed-plans.json")
+        ex._save(path, ledger)
+        self.assertLess(os.path.getsize(path), exv2.MAX_STATE_BYTES)
+        ex2 = exv2.Executor(exv2.FakeBackend(), base)
+        self.assertFalse(ex2._ledger_corrupt)
+        self.assertEqual(len(ex2.executed), 1000)
+
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -47,6 +47,7 @@ DEFAULT_DEADLINE_S = 180
 READ_DEADLINE_S = 3.0  # cycle 749/751: total header+body read deadline from accept (localhost client sends in one write; 10s was 3x the needed pre-auth hold)
 MAX_CONNECTIONS = 16  # cycle 751: concurrent handler cap, pre-auth (legit peak ~3: plan+cancel+health)
 MAX_HEADER_BYTES = 16384  # cycle 750: total request-line+headers cap, pre-auth
+MAX_PLAN_ID = 128  # cycle 758 (council 757): real ids are short slugs/uuids; uncapped ids poisoned the restart ledger + audit rotation
 
 ALLOWED_VERBS = {
     "wait_ms", "click_xy", "move", "click_cached", "cache_selector", "click_text",
@@ -5845,6 +5846,11 @@ class Executor:
             raise PlanError("unknown_plan_key")
         if plan.get("plan_id") is not None and not isinstance(plan["plan_id"], str):
             raise PlanError("plan_id_not_string")
+        if isinstance(plan.get("plan_id"), str) \
+                and len(plan["plan_id"]) > MAX_PLAN_ID:
+            # Cycle 758 (council 757): never truncate (collisions);
+            # refused before audit echo/claim, zero steps.
+            raise PlanError("plan_id_too_long")
         if any(s.get("verb") in NON_IDEMPOTENT for s in steps if isinstance(s, dict)) \
                 and not plan.get("plan_id"):
             raise PlanError("plan_id_required_for_non_idempotent")
@@ -7064,10 +7070,22 @@ class Executor:
                 b.sent.append(s["text"])
         return {}
 
+    @staticmethod
+    def _plan_id_audit(plan_id):
+        # Cycle 758 (council 757): pre-validation audit records
+        # (busy/validate) must not echo an overlong/non-string id
+        # verbatim -- shape only. Valid ids echo as before.
+        if plan_id is None or (isinstance(plan_id, str)
+                               and len(plan_id) <= MAX_PLAN_ID):
+            return plan_id
+        return {"invalid_plan_id_type": type(plan_id).__name__,
+                "len": len(plan_id) if hasattr(plan_id, "__len__") else None}
+
     # ---- whole plan
     def run_plan(self, plan):
         if not self.plan_lock.acquire(blocking=False):
-            self.audit({"plan_id": plan.get("plan_id") if isinstance(plan, dict) else None,
+            self.audit({"plan_id": self._plan_id_audit(
+                            plan.get("plan_id") if isinstance(plan, dict) else None),
                         "ok": False, "error": "executor_busy"})
             return {"ok": False, "error": "executor_busy", "steps": [],
                     "total_ms": 0, "diff": [], "version": VERSION}
@@ -7085,12 +7103,14 @@ class Executor:
         try:
             steps = self.validate(plan)
         except PlanError as e:
-            self.audit({"plan_id": plan_id, "ok": False, "error": str(e), "stage": "validate"})
+            self.audit({"plan_id": self._plan_id_audit(plan_id),
+                        "ok": False, "error": str(e), "stage": "validate"})
             return {"ok": False, "error": _sanitize_error(e), "steps": [],
                     "total_ms": 0, "diff": [], "version": VERSION}
         except Exception:
             e = PlanError("validation_error")
-            self.audit({"plan_id": plan_id, "ok": False, "error": str(e), "stage": "validate"})
+            self.audit({"plan_id": self._plan_id_audit(plan_id),
+                        "ok": False, "error": str(e), "stage": "validate"})
             return {"ok": False, "error": "validation_error", "steps": [],
                     "total_ms": 0, "diff": [], "version": VERSION}
         if plan.get("dry_run") is True:
