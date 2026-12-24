@@ -44,7 +44,8 @@ MAX_TOKEN_BYTES = 4096  # cycle 741: a real token is tens of bytes
 MAX_AUDIT_BYTES = 4194304  # cycle 745: audit rotation cap (4 MiB, +1 archive)
 MAX_SCREENSHOT_BYTES = 26214400  # cycle 748 council: retained failure shots cap (25 MiB total)
 DEFAULT_DEADLINE_S = 180
-READ_DEADLINE_S = 10.0  # cycle 749: total header+body read deadline from accept
+READ_DEADLINE_S = 3.0  # cycle 749/751: total header+body read deadline from accept (localhost client sends in one write; 10s was 3x the needed pre-auth hold)
+MAX_CONNECTIONS = 16  # cycle 751: concurrent handler cap, pre-auth (legit peak ~3: plan+cancel+health)
 MAX_HEADER_BYTES = 16384  # cycle 750: total request-line+headers cap, pre-auth
 
 ALLOWED_VERBS = {
@@ -7358,10 +7359,9 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
     ex = Executor(backend or WindowsBackend(), base, cdp=cdp)
 
     class H(BaseHTTPRequestHandler):
-        # Cycle 749 + council adopt-narrowed (cap dissent recorded:
-        # a connection cap without a retrying /cancel client trades
-        # thread exhaustion for emergency-stop denial, so no cap --
-        # bounded lifetime bounds threads to churn x deadline).
+        # Cycle 749 + council adopt-narrowed; connection cap added
+        # cycle 751 together with the retrying /cancel client (749
+        # rejected cap alone: emergency-stop denial).
         # Proven before: timeout=None and uncapped -- 30 unauthenticated
         # partial-header connections held 30 threads indefinitely.
         # A per-recv timeout alone is drip-reset forever, so a timer
@@ -7434,7 +7434,8 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 return self._send(401, {"ok": False, "error": "unauthorized"})
             self._send(200, {"ok": True, "service": "bimo-executor",
                              "version": VERSION, "port": port, "bind": "127.0.0.1",
-                             "state_degraded": ex._ledger_corrupt or ex._audit_degraded})
+                             "state_degraded": ex._ledger_corrupt or ex._audit_degraded,
+                             "rejected_connections": self.server.rejected_connections})
 
         def do_POST(self):
             if not self._auth():
@@ -7477,6 +7478,47 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
     class S(ThreadingHTTPServer):
         daemon_threads = True
         block_on_close = False
+        request_queue_size = 64
+        # Cycle 751 + council 3/3 adopt-narrowed (749/750 parked cap
+        # + retrying /cancel client, shipped together): connections
+        # were uncapped -- 60 unauthenticated partial-header sockets
+        # held +120 threads (handler+timer), proven; churn converts
+        # the read deadline into unbounded thread/FD growth. Cap is
+        # acquired non-blocking in the accept loop BEFORE thread
+        # spawn; excess sockets close immediately (a 503 write could
+        # block accepts on a non-reading peer). Release exactly once
+        # in the worker finally, and on spawn failure. Honest limit
+        # (council): bounds resource exhaustion; does NOT guarantee
+        # /cancel under sustained refill -- that needs an out-of-band
+        # stop path, parked. Rejections counted, never logged per
+        # connection (log flood would replace thread flood).
+        def __init__(self, *a, **kw):
+            self._conn_sem = threading.BoundedSemaphore(MAX_CONNECTIONS)
+            self.rejected_connections = 0
+            super().__init__(*a, **kw)
+        def process_request(self, request, client_address):
+            if not self._conn_sem.acquire(blocking=False):
+                self.rejected_connections += 1
+                try:
+                    request.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                request.close()
+                return
+            try:
+                super().process_request(request, client_address)
+            except Exception:
+                # Thread spawn failed: worker finally never runs.
+                self._conn_sem.release()
+                try:
+                    self.shutdown_request(request)
+                except Exception:
+                    pass
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                self._conn_sem.release()
         def handle_error(self, request, client_address):
             # Timed-out/reset held connections are expected under the
             # read deadline; never traceback-spam for them.

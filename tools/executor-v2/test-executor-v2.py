@@ -6528,5 +6528,80 @@ class TestHeaderCap750(unittest.TestCase):
                       self._raw(port, prefix + b"A" * (pad + 1) + suffix)[:20])
 
 
+class TestConnectionCap751(unittest.TestCase):
+    # Proven pre-fix: 60 unauthenticated partial-header connections
+    # held +120 threads, uncapped. Council 3/3 adopt-narrowed:
+    # MAX_CONNECTIONS semaphore before spawn, excess closed at once
+    # (no 503), retrying idempotent /cancel client, plan never
+    # auto-retried, read deadline 10s->3s, rejections counted only.
+    def _server(self):
+        base = tempfile.mkdtemp()
+        srv, ex = exv2.make_server(base, port=0, backend=exv2.FakeBackend())
+        t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+        self.addCleanup(srv.shutdown)
+        tok = open(os.path.join(base, "token.txt")).read().strip()
+        return srv, srv.server_address[1], tok
+    def test_cap_closes_excess_and_releases_slots(self):
+        import socket as _sock, urllib.request
+        srv, port, tok = self._server()
+        held = []
+        for _ in range(exv2.MAX_CONNECTIONS):
+            c = _sock.create_connection(("127.0.0.1", port))
+            c.sendall(b"POST / HTTP/1.1\r\nX-Pad: ")
+            held.append(c)
+        time.sleep(0.3)
+        excess = _sock.create_connection(("127.0.0.1", port))
+        excess.settimeout(2)
+        excess.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        self.assertEqual(excess.recv(4096), b"")  # closed, no 503
+        excess.close()
+        self.assertGreaterEqual(srv.rejected_connections, 1)
+        for c in held:
+            c.close()
+        # slots release: legit cancel lands after churn
+        deadline = time.time() + 5
+        while True:
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/cancel", data=b"",
+                    headers={"Authorization": f"Bearer {tok}"})
+                with urllib.request.urlopen(req, timeout=2) as r:
+                    self.assertTrue(json.load(r)["ok"])
+                break
+            except Exception:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.1)
+    def test_cancel_client_retries_but_not_on_401(self):
+        import urllib.error
+        spec_c = importlib.util.spec_from_file_location(
+            "client751", os.path.join(os.path.dirname(
+                os.path.abspath(__file__)), "executor-client-v2.py"))
+        client = importlib.util.module_from_spec(spec_c)
+        spec_c.loader.exec_module(client)
+        os.environ["BIMO_EXECUTOR_TOKEN"] = "x" * 64
+        calls = []
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self): return b'{"ok": true}'
+        def flaky(req, timeout=None):
+            calls.append(1)
+            if len(calls) < 3:
+                raise ConnectionResetError("closed at cap")
+            return Resp()
+        out = client.cancel(budget_s=5, _sleep=lambda s: None,
+                            _rand=lambda: 0, _open=flaky)
+        self.assertTrue(out["ok"]); self.assertEqual(out["attempts"], 3)
+        def unauthorized(req, timeout=None):
+            calls.append(1)
+            raise urllib.error.HTTPError(req.full_url, 401, "no", {}, None)
+        before = len(calls)
+        with self.assertRaises(urllib.error.HTTPError):
+            client.cancel(budget_s=5, _sleep=lambda s: None,
+                          _rand=lambda: 0, _open=unauthorized)
+        self.assertEqual(len(calls) - before, 1)  # 4xx never retried
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
