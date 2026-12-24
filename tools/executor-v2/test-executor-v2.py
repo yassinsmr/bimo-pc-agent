@@ -5772,6 +5772,36 @@ class TestReadTruncationHonesty(unittest.TestCase):
         out = self._read(ex, "f.txt")
         self.assertTrue(out["ok"], out)
         self.assertIs(out["steps"][0]["truncated"], True)
+        self.assertEqual(len(out["steps"][0]["content"]), 20000)
+
+    def test_read_invalid_utf8_exactly_at_cap(self):
+        # Cycle 740: invalid byte immediately after the 20000th
+        # char errored path_not_utf8 (> instead of >=; split
+        # multibyte miscounted via chunk[:e.start]), proven.
+        # Council 3/3 adopt-narrowed: past cap = truncated,
+        # inside = path_not_utf8, exactly 20000 chars returned.
+        ex, b = make()
+        cases = [
+            (b"A" * 20000 + b"\xff", True),
+            (b"A" * 19999 + "é".encode() + b"\xff", True),
+            (b"A" * 19999 + b"\xff", False),
+            (b"A" * 19999 + b"\xc3\x28", False),
+            # é is char 20000, split across the 24576-byte chunk
+            # boundary (4576 é + 15423 A = 19999 chars, 24575 B)
+            (("é" * 4576 + "A" * 15423).encode()
+             + "é".encode() + b"\xff", True),
+        ]
+        for data, ok in cases:
+            with open(os.path.join(ex.base, "f.txt"), "wb") as f:
+                f.write(data)
+            out = self._read(ex, "f.txt")
+            self.assertIs(out["ok"], ok, (len(data), out))
+            if ok:
+                self.assertEqual(
+                    len(out["steps"][0]["content"]), 20000)
+                self.assertIs(out["steps"][0]["truncated"], True)
+            else:
+                self.assertEqual(out["error"], "path_not_utf8")
 
     def test_list_boundaries_and_total(self):
         ex, b = make()

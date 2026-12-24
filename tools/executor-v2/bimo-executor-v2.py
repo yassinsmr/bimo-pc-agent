@@ -6543,10 +6543,25 @@ class Executor:
                     except UnicodeDecodeError as e:
                         # Invalid byte past the cap is unknown, not
                         # an error; inside the prefix it errors.
-                        prefix = chunk[:e.start].decode(
-                            "utf-8", errors="ignore")
-                        if total + len(prefix) > MAX_TEXT:
-                            parts.append(prefix)
+                        # Cycle 740 + council 3/3 adopt-narrowed:
+                        # exactly-at-cap invalid byte errored (>
+                        # instead of >=) and chunk[:e.start]
+                        # miscounted split multibyte chars, since
+                        # e.start indexes the decoder's buffered
+                        # bytes + chunk (e.object), proven:
+                        # 20000A+0xFF and 19999A+é+0xFF raised
+                        # path_not_utf8 while incomplete-at-EOF at
+                        # cap returned truncated. Strict prefix
+                        # decode, fail-closed on any surprise;
+                        # truncated=true proves only the returned
+                        # prefix is UTF-8, suffix validity unknown.
+                        try:
+                            prefix = e.object[:e.start].decode("utf-8")
+                        except UnicodeDecodeError:
+                            raise PlanError("path_not_utf8")
+                        if total + len(prefix) >= MAX_TEXT:
+                            parts.append(
+                                prefix[:MAX_TEXT - total])
                             truncated = True
                             break
                         raise
