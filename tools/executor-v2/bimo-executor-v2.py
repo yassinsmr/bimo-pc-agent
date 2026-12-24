@@ -1444,11 +1444,158 @@ def _lex():
                   ("cinquantieme", 50), ("soixantieme", 60),
                   ("centieme", 100)):
         lex[w] = ("a", v)
+    # Cycle 720 + council 2-1 (contrarian C park dissent
+    # recorded: treadmill/false-abort/locale; chair: five
+    # Latin-script languages only, TR/RU/ZH + eight-y +
+    # base64/morse parked). ES/DE/IT/PT/NL cardinal words
+    # laundered assert_absent -- 500 vs quinientos /
+    # funfhundert / cinquecento / quinhentos /
+    # vijfhonderd, 80 vs ochenta/achtzig/ottanta/
+    # oitenta/tachtig (proven). Folded forms (casefold +
+    # mark strip: funf, dreissig, milhao). Article forms
+    # of one (un/una/um/uma/ein/eine/een) excluded as
+    # standalone entries; they count only inside a
+    # sequence/compound (see _ARTICLE_ONES). Irregular
+    # hundreds are additive values; regular hundred
+    # words are multipliers; thousand/million scale.
+    # Glued compounds (DE/NL/IT) segment in
+    # _absent_words_expr, not by lexicon enumeration.
+    _es = ("cero uno dos tres cuatro cinco seis siete "
+           "ocho nueve diez once doce trece catorce "
+           "quince dieciseis diecisiete dieciocho "
+           "diecinueve veinte").split()
+    for i, w in enumerate(_es):
+        lex[w] = ("a", i)
+    for w, v in (("veintiuno", 21), ("veintiun", 21),
+                 ("veintidos", 22), ("veintitres", 23),
+                 ("veinticuatro", 24), ("veinticinco", 25),
+                 ("veintiseis", 26), ("veintisiete", 27),
+                 ("veintiocho", 28), ("veintinueve", 29),
+                 ("treinta", 30), ("cuarenta", 40),
+                 ("cincuenta", 50), ("sesenta", 60),
+                 ("setenta", 70), ("ochenta", 80),
+                 ("noventa", 90), ("cien", 100),
+                 ("doscientos", 200), ("doscientas", 200),
+                 ("trescientos", 300),
+                 ("trescientas", 300),
+                 ("cuatrocientos", 400),
+                 ("cuatrocientas", 400),
+                 ("quinientos", 500), ("quinientas", 500),
+                 ("seiscientos", 600), ("seiscientas", 600),
+                 ("setecientos", 700), ("setecientas", 700),
+                 ("ochocientos", 800), ("ochocientas", 800),
+                 ("novecientos", 900),
+                 ("novecientas", 900)):
+        lex[w] = ("a", v)
+    lex["ciento"] = ("h", 100)
+    lex["mil"] = ("s", 10 ** 3)
+    for w in ("millon", "millones"):
+        lex[w] = ("s", 10 ** 6)
+    _de = ("null eins zwei drei vier funf sechs sieben "
+           "acht neun zehn elf zwolf dreizehn vierzehn "
+           "funfzehn sechzehn siebzehn achtzehn "
+           "neunzehn zwanzig").split()
+    for i, w in enumerate(_de):
+        lex[w] = ("a", i)
+    for w, v in (("dreissig", 30), ("vierzig", 40),
+                 ("funfzig", 50), ("sechzig", 60),
+                 ("siebzig", 70), ("achtzig", 80),
+                 ("neunzig", 90)):
+        lex[w] = ("a", v)
+    lex["hundert"] = ("h", 100)
+    lex["tausend"] = ("s", 10 ** 3)
+    for w in ("million", "millionen"):
+        lex[w] = ("s", 10 ** 6)
+    lex["milliarde"] = ("s", 10 ** 9)
+    _it = ("zero uno due tre quattro cinque sei sette "
+           "otto nove dieci undici dodici tredici "
+           "quattordici quindici sedici diciassette "
+           "diciotto diciannove venti").split()
+    for i, w in enumerate(_it):
+        lex[w] = ("a", i)
+    _it_tens = (("venti", 20), ("trenta", 30),
+                ("quaranta", 40), ("cinquanta", 50),
+                ("sessanta", 60), ("settanta", 70),
+                ("ottanta", 80), ("novanta", 90))
+    _it_units = ("uno due tre quattro cinque sei sette "
+                 "otto nove").split()
+    for w, v in _it_tens:
+        lex[w] = ("a", v)
+        # Tens+unit compounds, vowel drop before uno/otto
+        # (ventuno/ventotto, novantanove).
+        for u, uw in enumerate(_it_units, 1):
+            stem = w[:-1] if uw in ("uno", "otto") else w
+            lex[stem + uw] = ("a", v + u)
+    for w, v in (("duecento", 200), ("trecento", 300),
+                 ("quattrocento", 400),
+                 ("cinquecento", 500), ("seicento", 600),
+                 ("settecento", 700), ("ottocento", 800),
+                 ("novecento", 900)):
+        lex[w] = ("a", v)
+    lex["cento"] = ("h", 100)
+    lex["mille"] = ("s", 10 ** 3)
+    lex["mila"] = ("s", 10 ** 3)
+    for w in ("milione", "milioni"):
+        lex[w] = ("s", 10 ** 6)
+    lex["miliardo"] = ("s", 10 ** 9)
+    _pt = ("zero um dois tres quatro cinco seis sete "
+           "oito nove dez onze doze treze catorze "
+           "quinze dezasseis dezassete dezoito "
+           "dezanove vinte").split()
+    for i, w in enumerate(_pt):
+        if w != "um":  # article form, sequence-only
+            lex[w] = ("a", i)
+    for w, v in (("duas", 2), ("quatorze", 14),
+                 ("dezesseis", 16), ("dezessete", 17),
+                 ("dezenove", 19), ("trinta", 30),
+                 ("quarenta", 40), ("cinquenta", 50),
+                 ("sessenta", 60), ("setenta", 70),
+                 ("oitenta", 80), ("noventa", 90),
+                 ("cem", 100), ("duzentos", 200),
+                 ("duzentas", 200), ("trezentos", 300),
+                 ("trezentas", 300),
+                 ("quatrocentos", 400),
+                 ("quatrocentas", 400),
+                 ("quinhentos", 500), ("quinhentas", 500),
+                 ("seiscentos", 600), ("seiscentas", 600),
+                 ("setecentos", 700), ("setecentas", 700),
+                 ("oitocentos", 800), ("oitocentas", 800),
+                 ("novecentos", 900),
+                 ("novecentas", 900)):
+        lex[w] = ("a", v)
+    lex["cento"] = ("h", 100)
+    lex["mil"] = ("s", 10 ** 3)
+    for w in ("milhao", "milhoes"):
+        lex[w] = ("s", 10 ** 6)
+    lex["bilhao"] = ("s", 10 ** 9)
+    _nl = ("nul een twee drie vier vijf zes zeven acht "
+           "negen tien elf twaalf dertien veertien "
+           "vijftien zestien zeventien achttien "
+           "negentien twintig").split()
+    for i, w in enumerate(_nl):
+        if w != "een":  # article form, sequence-only
+            lex[w] = ("a", i)
+    for w, v in (("dertig", 30), ("veertig", 40),
+                 ("vijftig", 50), ("zestig", 60),
+                 ("zeventig", 70), ("tachtig", 80),
+                 ("negentig", 90)):
+        lex[w] = ("a", v)
+    lex["honderd"] = ("h", 100)
+    lex["duizend"] = ("s", 10 ** 3)
+    lex["miljoen"] = ("s", 10 ** 6)
+    lex["miljard"] = ("s", 10 ** 9)
     return lex
 
 
 _NUM_WORDS = _lex()
-_NUM_CONNECTORS = {"and", "et", "و", "of", "de"}
+_NUM_CONNECTORS = {"and", "et", "و", "of", "de",
+                   "y", "e", "und", "en"}
+# Article forms of one (cycle 720): never standalone
+# values (false-abort on ordinary prose), counted only
+# inside a multi-word sequence or glued compound.
+_ARTICLE_ONES = {"un", "una", "um", "uma", "ein",
+                 "eine", "einen", "einem", "einer",
+                 "een"}
 
 
 def _parse_num_words(words):
@@ -1467,6 +1614,9 @@ def _parse_num_words(words):
             i += 2
         elif words[i] in _NUM_WORDS:
             merged.append(_NUM_WORDS[words[i]])
+            i += 1
+        elif words[i] in _ARTICLE_ONES and len(words) > 1:
+            merged.append(("a", 1))
             i += 1
         elif words[i] in ("a", "an") and i + 1 < len(words) \
                 and _NUM_WORDS.get(words[i + 1],
@@ -2553,14 +2703,62 @@ def _absent_words_expr(t):
                if m.group(2) in _unit_words
                or not m.group(1).isdigit()
                else m.group(0), t)
+    # Cycle 720: glued compounds segment whole-token
+    # into lexicon/connector/article pieces (DE
+    # funfhundert/einundzwanzig/neunhundertneunund-
+    # neunzig, NL vijfhonderd/eenentwintig, IT
+    # cinquecentocinquanta, EN twohundredfifty).
+    # Whole-token consumption only, >=2 non-connector
+    # pieces, connectors never first/last; every
+    # segmentation's parse values emit (absent
+    # over-match). Ordinary words that do not fully
+    # segment (century, millionaire, together) emit
+    # nothing.
+    def _glued_compound(m):
+        tok = m.group(0)
+        if tok in _NUM_WORDS or tok in _ARTICLE_ONES:
+            return tok
+        pieces_at = [[] for _ in range(len(tok) + 1)]
+        pieces_at[0] = [[]]
+        for i in range(len(tok)):
+            if not pieces_at[i]:
+                continue
+            for j in range(i + 1, len(tok) + 1):
+                w = tok[i:j]
+                if len(w) == 1 and w not in _NUM_CONNECTORS:
+                    continue
+                if w in _NUM_WORDS or w in _NUM_CONNECTORS \
+                        or w in _ARTICLE_ONES:
+                    for prev in pieces_at[i][:32]:
+                        if len(prev) < 8:
+                            pieces_at[j].append(prev + [w])
+        values = set()
+        for pieces in pieces_at[len(tok)]:
+            core = [w for w in pieces
+                    if w not in _NUM_CONNECTORS]
+            if len(core) < 2 or pieces[0] in \
+                    _NUM_CONNECTORS or pieces[-1] in \
+                    _NUM_CONNECTORS:
+                continue
+            values |= _parse_num_words(core)
+        if not values:
+            return tok
+        return tok + " " + " ".join(
+            "v" + v for v in sorted(values))
+    t = re.sub(r"(?<![\w])[^\W\d_]{6,40}(?![\w])",
+               _glued_compound, t)
     # Number-word sequences (space/hyphen separated, bounded).
     word_alt = "|".join(sorted(
         (re.escape(w) for w in _NUM_WORDS),
         key=len, reverse=True))
+    _art_alt = "|".join(sorted(_ARTICLE_ONES,
+                               key=len, reverse=True))
     seq_re = re.compile(
-        r"(?<![\w])(?:و)?(?:" + word_alt + r"|a|an)"
+        r"(?<![\w])(?:و)?(?:" + word_alt + r"|" + _art_alt
+        + r"|a|an)"
         r"(?:[ \t\-]+(?:و)?(?:"
-        + word_alt + r"|and|et|of|de|a|an)){0,11}(?![\w])")
+        + word_alt + r"|" + _art_alt
+        + r"|and|et|of|de|y|e|und|en|a|an)){0,11}(?![\w])")
 
     def _seq(m):
         raw = m.group(0)

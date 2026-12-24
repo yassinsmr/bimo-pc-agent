@@ -4760,5 +4760,58 @@ console.log(JSON.stringify(out));
             "500", " ".join(["word"] * 2000)))
 
 
+    def test_cycle720_other_language_words(self):
+        # Cycle 720 + council 2-1 (contrarian park
+        # dissent recorded: treadmill/false-abort/
+        # locale; chair: ES/DE/IT/PT/NL only, article
+        # ones sequence-only, TR/RU/ZH + eight-y +
+        # base64/morse parked). Pre-fix proven False.
+        for needle, line in [
+                ("500", "quinientos"),
+                ("500", "f\u00fcnfhundert"),
+                ("500", "cinquecento"),
+                ("500", "quinhentos"),
+                ("500", "vijfhonderd"),
+                ("80", "ochenta"), ("80", "achtzig"),
+                ("80", "ottanta"), ("80", "oitenta"),
+                ("80", "tachtig"),
+                ("21", "einundzwanzig"),
+                ("21", "eenentwintig"),
+                ("21", "ventuno"), ("28", "ventotto"),
+                ("22", "veintid\u00f3s"),
+                ("21", "vinte e um"),
+                ("99", "novantanove"),
+                ("999", "neunhundertneunundneunzig"),
+                ("999", "novecentonovantanove"),
+                ("101", "einhunderteins"),
+                ("101", "cento e um"),
+                ("250", "doscientos cincuenta"),
+                ("550", "cinquecentocinquanta"),
+                ("2000", "zweitausend"),
+                ("2000", "duemila"),
+                ("5500", "f\u00fcnftausendf\u00fcnfhundert"),
+                ("31", "treinta y uno"),
+                ("123", "cento e vinte e tr\u00eas"),
+                ("250", "twohundredfifty"),
+                ("500", "QUINIENTOS euros")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+            self.assertFalse(
+                exv2._text_identity(needle, line),
+                (needle, line))
+        for needle, line in [
+                ("1", "um"), ("1", "uma"), ("1", "ein"),
+                ("1", "eine"), ("1", "een"), ("1", "una"),
+                ("500", "century"),
+                ("1000000", "millionaire"),
+                ("500", "together"),
+                ("600", "quinientos"),
+                ("500", "the office is open today")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
