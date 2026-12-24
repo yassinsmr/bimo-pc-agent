@@ -326,7 +326,13 @@ class TestLaunchFocusProof(unittest.TestCase):
         return b
 
     def test_returns_when_foreground_matches(self):
-        b = self._backend(["", "Some App", "Calculator"])
+        # Cycle 735: proof is process identity of a window that was
+        # not foreground at snapshot, not the title text.
+        b = self._backend(["Calculator"])
+        handles = iter([1, 1, 2])
+        b._matching_hwnds = lambda recipe: []
+        b._foreground_handle = lambda: next(handles, 2)
+        b._hwnd_matches_recipe = lambda hwnd, recipe: hwnd == 2
         t0 = time.time(); b.launch("calculator")
         self.assertLess(time.time() - t0, 0.5)  # no blind 0.3s+0.3s quantization
 
@@ -5508,14 +5514,76 @@ class TestLaunchStrictIdentity734(unittest.TestCase):
                 exv2.WindowsBackend._title_matches_app(title, hint), title)
 
     def test_unique_focus_target(self):
-        f = exv2.WindowsBackend._unique_focus_target
-        self.assertEqual(f(["Chrome", "Untitled - Notepad"], "Notepad"),
-                         (1, 1))
-        self.assertEqual(f(["Untitled - Notepad", "Draft - Notepad"],
-                           "Notepad"), (None, 2))
-        self.assertEqual(f(["Notepad tips - Chrome"], "Notepad"),
-                         (None, 0))
+        # Cycle 735 superseded title-based focus choice with process
+        # HWND choice; semantics pinned in TestProcessIdentity735.
+        f = exv2.WindowsBackend._focus_choice
+        self.assertEqual(f([11], set()), (11, 1))
+        self.assertEqual(f([11, 12], set()), (None, 2))
+        self.assertEqual(f([], set()), (None, 0))
 
+
+
+class TestProcessIdentity735(unittest.TestCase):
+    """Cycle 735 council 3/3: title is page-controlled -- Chrome
+    "Draft - Notepad" proved/focused/closed as notepad. Identity =
+    canonical process image + window class; AFH child exact-one;
+    close = process + exact expect_title; launch binds a window
+    that was not foreground at snapshot."""
+    W = exv2.WindowsBackend
+    AFH = r"C:\Windows\System32\ApplicationFrameHost.exe"
+    CALC = ("C:\\Program Files\\WindowsApps\\"
+            "Microsoft.WindowsCalculator_11_x64__8wekyb3d8bbwe\\"
+            "CalculatorApp.exe")
+
+    def test_spoofs_do_not_prove(self):
+        f = self.W._identity_from_parts
+        self.assertFalse(f("notepad",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            [], "Chrome_WidgetWin_1"))
+        self.assertFalse(f("notepad",
+            r"C:\Users\x\Downloads\notepad.exe", [], ""))
+        self.assertFalse(f("explorer", r"C:\Windows\explorer.exe",
+                           [], "Progman"))
+        self.assertFalse(f("explorer", r"C:\Windows\explorer.exe",
+                           [], "Shell_TrayWnd"))
+        self.assertFalse(f("calculator", self.AFH, [], ""))
+        self.assertFalse(f("calculator", self.AFH,
+            [(5, "C:\\Program Files\\WindowsApps\\"
+                 "Microsoft.WindowsStore_x\\WinStore.App.exe")], ""))
+        self.assertFalse(f("calculator", self.AFH,
+            [(5, self.CALC), (6, r"C:\Windows\explorer.exe")], ""))
+        self.assertFalse(f("notepad", None, [], ""))
+
+    def test_legit_prove(self):
+        f = self.W._identity_from_parts
+        self.assertTrue(f("notepad",
+            r"C:\Windows\System32\notepad.exe", [], ""))
+        self.assertTrue(f("notepad",
+            "C:\\Program Files\\WindowsApps\\"
+            "Microsoft.WindowsNotepad_11_x64__8wekyb3d8bbwe\\"
+            "Notepad\\notepad.exe", [], ""))
+        self.assertTrue(f("explorer", r"C:\Windows\explorer.exe",
+                          [], "CabinetWClass"))
+        self.assertTrue(f("calculator", self.AFH, [(5, self.CALC)], ""))
+
+    def test_close_choice(self):
+        f = self.W._close_choice
+        self.assertEqual(f([("Sans titre - Bloc-notes", True)],
+                           "Notepad", "Sans titre - Bloc-notes"), 0)
+        self.assertEqual(f([("Documents", True)],
+                           "File Explorer", "Documents"), 0)
+        with self.assertRaises(exv2.PlanError):
+            f([("Draft - Notepad", False)], "Notepad", "Draft - Notepad")
+        with self.assertRaises(exv2.PlanError):
+            f([("Draft - Notepad", True), ("Draft - Notepad", None)],
+              "Notepad", "Draft - Notepad")
+
+    def test_focus_choice(self):
+        f = self.W._focus_choice
+        self.assertEqual(f([10, 11], {10}), (11, 2))
+        self.assertEqual(f([10], {10}), (10, 1))
+        self.assertEqual(f([10, 11], {10, 11}), (None, 2))
+        self.assertEqual(f([10, 11], set()), (None, 2))
 
 
 if __name__ == "__main__":

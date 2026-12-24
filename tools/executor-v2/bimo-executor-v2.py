@@ -4256,6 +4256,9 @@ class FakeBackend:
             return out[:limit]
         return list(self.windows.get(scope, self.windows.get("foreground", [])))[:limit]
 
+    def read_app(self, recipe, limit=80):
+        return self.texts(APP_RECIPES[recipe]["title_hint"], limit)
+
     def texts_ex(self, scope="foreground", limit=80):
         lines = self.texts(scope, 100000)
         return lines[:limit], len(lines) > limit
@@ -4721,57 +4724,181 @@ class WindowsBackend:
             return False
         return len(wins) == 1 and wins[0].handle == self._foreground_handle()
 
+    # Cycle 735 council 3/3 adopt-narrowed: title is page-controlled
+    # text ("Draft - Notepad" in Chrome proved notepad, was the unique
+    # focus target and the close target -- proven). Identity is now
+    # the owning process image at a canonical path + window class;
+    # title only narrows close. Basename alone is spoofable by a
+    # renamed binary, so paths are anchored. Unreadable = fail closed,
+    # never a title-only fallback.
+    _IMAGE_PATTERNS = {
+        "calculator": (r"^[a-z]:\\program files\\windowsapps\\microsoft\.windowscalculator[^\\]*\\calculatorapp\.exe$",
+                       r"^[a-z]:\\windows\\system32\\calc\.exe$"),
+        "notepad": (r"^[a-z]:\\windows\\(system32|syswow64)\\notepad\.exe$",
+                    r"^[a-z]:\\windows\\notepad\.exe$",
+                    r"^[a-z]:\\program files\\windowsapps\\microsoft\.windowsnotepad[^\\]*\\(notepad\\)?notepad\.exe$"),
+        "chrome_cdp": (r"\\google\\chrome\\application\\chrome\.exe$",),
+        "explorer": (r"^[a-z]:\\windows\\explorer\.exe$",),
+        "settings": (r"^[a-z]:\\windows\\immersivecontrolpanel\\systemsettings\.exe$",
+                     r"^[a-z]:\\program files\\windowsapps\\[^\\]*\\systemsettings\.exe$"),
+    }
+    _AFH = r"^[a-z]:\\windows\\system32\\applicationframehost\.exe$"
+
+    @classmethod
+    def _image_matches_recipe(cls, image, recipe):
+        if not image:
+            return False
+        path = image.strip().lower().replace("/", "\\")
+        return any(re.search(pat, path)
+                   for pat in cls._IMAGE_PATTERNS.get(recipe, ()))
+
+    @classmethod
+    def _identity_from_parts(cls, recipe, top_image, child_parts,
+                             class_name):
+        """Pure identity predicate. child_parts: [(pid, image), ...]
+        for descendant windows whose pid differs from the top pid.
+        ApplicationFrameHost never proves identity itself: exactly one
+        distinct differing child pid and its image must match."""
+        # Explorer's process also owns desktop/taskbar; only a folder
+        # window class is Explorer-the-app (council B/A counterexample).
+        if recipe == "explorer" and class_name not in (
+                "CabinetWClass", "ExploreWClass"):
+            return False
+        if top_image and re.search(
+                cls._AFH, top_image.strip().lower().replace("/", "\\")):
+            pids = {pid for pid, _ in child_parts}
+            if len(pids) != 1:
+                return False
+            return any(cls._image_matches_recipe(img, recipe)
+                       for _, img in child_parts)
+        return cls._image_matches_recipe(top_image, recipe)
+
+    @staticmethod
+    def _process_image(pid):
+        import ctypes
+        if not pid:
+            return None
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED
+        if not handle:
+            return None
+        try:
+            size = ctypes.c_ulong(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not k32.QueryFullProcessImageNameW(
+                    handle, 0, buf, ctypes.byref(size)):
+                return None
+            return buf.value or None
+        finally:
+            k32.CloseHandle(handle)
+
+    def _hwnd_identity_parts(self, hwnd):
+        """(top_image|None, [(child_pid, image)], class_name)"""
+        import ctypes
+        u32 = ctypes.windll.user32
+        pid = ctypes.c_ulong(0)
+        if not u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
+            return None, [], ""
+        cls_buf = ctypes.create_unicode_buffer(256)
+        u32.GetClassNameW(hwnd, cls_buf, 256)
+        top_image = self._process_image(pid.value)
+        child_parts = []
+        if top_image and re.search(
+                self._AFH, top_image.strip().lower().replace("/", "\\")):
+            seen = set()
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p,
+                                ctypes.c_void_p)
+            def _cb(child, _lparam):
+                cpid = ctypes.c_ulong(0)
+                if u32.GetWindowThreadProcessId(
+                        child, ctypes.byref(cpid)) and \
+                        cpid.value and cpid.value != pid.value and \
+                        cpid.value not in seen:
+                    seen.add(cpid.value)
+                    child_parts.append(
+                        (cpid.value, self._process_image(cpid.value)))
+                return True
+            u32.EnumChildWindows(hwnd, _cb, 0)
+        return top_image, child_parts, cls_buf.value or ""
+
+    def _hwnd_matches_recipe(self, hwnd, recipe):
+        if not hwnd:
+            return False
+        try:
+            top, children, cls_name = self._hwnd_identity_parts(hwnd)
+        except Exception:
+            return False
+        return self._identity_from_parts(recipe, top, children, cls_name)
+
+    def _matching_hwnds(self, recipe):
+        """Top-level HWNDs whose process identity matches recipe."""
+        import ctypes
+        u32 = ctypes.windll.user32
+        out = []
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def _cb(hwnd, _lparam):
+            if u32.IsWindowVisible(hwnd) and \
+                    self._hwnd_matches_recipe(hwnd, recipe):
+                out.append(hwnd)
+            return True
+        u32.EnumWindows(_cb, 0)
+        return out
+
+    @staticmethod
+    def _focus_choice(matching, preexisting):
+        """Prefer exactly one NEW matching window; else exactly one
+        pre-existing (single-instance reuse); else ambiguous -> None.
+        Returns (hwnd|None, candidate_count)."""
+        new = [h for h in matching if h not in preexisting]
+        if len(new) == 1:
+            return new[0], len(matching)
+        if not new and len(matching) == 1:
+            return matching[0], 1
+        return None, len(matching)
+
     def launch(self, recipe):
         exe = APP_RECIPES[recipe]["launch"]
         if not exe:
             raise PlanError(f"app_not_launchable:{recipe}")
+        # Snapshot BEFORE Popen: a pre-existing foreground draft must
+        # not satisfy launch (council counterexample: type_paste into
+        # Yassin's unsaved document). Proof = a process-matching
+        # window that was not foreground at snapshot becoming
+        # foreground (new window, or single-instance reuse brought
+        # forward by the launch).
+        try:
+            preexisting = set(self._matching_hwnds(recipe))
+        except Exception:
+            preexisting = set()
+        fg_before = self._foreground_handle()
         import subprocess
         subprocess.Popen([exe])
-        # Gate finding 2026-12-22: Popen alone does not foreground the app
-        # when executor runs in background; input verbs then hit wrong window.
-        # Cycle 642 speed fix: poll the foreground title cheaply (Win32, no
-        # UIA enumeration) and return only on proven foreground match; the
-        # old code slept a blind 0.3s after set_focus and polled UIA every
-        # 0.3s, so focus was both slower AND unproven. UIA scan + set_focus
-        # only if the app has not foregrounded itself within 0.5s, retried
-        # every 0.5s until the same 8s deadline (fail closed, unchanged).
-        hint = APP_RECIPES[recipe]["title_hint"]
         deadline = time.time() + 8
         next_scan = time.time() + 0.5
-        strict_seen = 0
+        candidates = 0
         while time.time() < deadline:
-            # Cycle 734 council 3/3: substring proof was false identity
-            # ("Notepad tips - Chrome" proved notepad). Same strict
-            # exact/suffix rule as close() (674); set_focus fallback
-            # only on a UNIQUE strict match -- first-match/ambiguous
-            # focus is an identity guess, fail closed at deadline.
-            if self._title_matches_app(self._foreground_title(), hint):
+            fg = self._foreground_handle()
+            if fg and fg != fg_before and \
+                    self._hwnd_matches_recipe(fg, recipe):
                 return
             if time.time() >= next_scan:
                 next_scan = time.time() + 0.5
                 try:
-                    from pywinauto import Desktop
-                    wins = Desktop(backend="uia").windows()
-                    titles = []
-                    for w in wins:
-                        try:
-                            titles.append(w.window_text() or "")
-                        except Exception:
-                            titles.append("")
-                    idx, strict_seen = self._unique_focus_target(titles, hint)
-                    if idx is not None:
-                        wins[idx].set_focus()
+                    matching = self._matching_hwnds(recipe)
+                    choice, candidates = self._focus_choice(
+                        matching, preexisting)
+                    if choice is not None and \
+                            self._hwnd_matches_recipe(choice, recipe):
+                        from pywinauto import Desktop
+                        wins = Desktop(backend="uia").windows(
+                            handle=choice)
+                        if len(wins) == 1 and wins[0].handle == choice:
+                            wins[0].set_focus()
                 except Exception:
                     pass
             time.sleep(0.02)
-        raise PlanError(f"app_focus_failed:{recipe}:strict_candidates={strict_seen}")
-
-    @classmethod
-    def _unique_focus_target(cls, titles, hint):
-        """(index|None, strict_count): focus only a unique strict match."""
-        hits = [i for i, t in enumerate(titles)
-                if cls._title_matches_app(t, hint)]
-        return (hits[0] if len(hits) == 1 else None), len(hits)
+        raise PlanError(
+            f"app_focus_failed:{recipe}:candidates={candidates}")
 
     @staticmethod
     def _title_matches_app(title, hint):
@@ -4786,14 +4913,8 @@ class WindowsBackend:
 
     @classmethod
     def _unique_close_target(cls, titles, hint, expect_title=None):
-        """Index of the unique matching title, else raise.
-
-        Cycle 674: close() took the FIRST title match -- with
-        "Yassin draft - Notepad" and "Untitled - Notepad" both open
-        it closed the draft (proven by predicate). Closing is
-        destructive-ish: identity must be unique, same invariant
-        as click_text/CDP (cycles 670-673). No first-match escape.
-        """
+        """Legacy title-only predicate, kept for its 674 tests; close()
+        itself no longer trusts it alone (cycle 735)."""
         hits = [i for i, t in enumerate(titles)
                 if cls._title_matches_app(t, hint)
                 and (expect_title is None
@@ -4805,19 +4926,64 @@ class WindowsBackend:
             raise PlanError(f"window_ambiguous:{len(hits)}")
         return hits[0]
 
+    @classmethod
+    def _close_choice(cls, rows, hint, expect_title=None):
+        """rows: [(title, identity)] identity True/False/None(unreadable).
+        Process identity + (exact expect_title if given, else strict
+        title) unique. An unreadable-process window carrying the
+        wanted title is an ambiguity blocker, not invisible."""
+        def wanted(title):
+            if expect_title is not None:
+                return (title or "").strip().lower() == \
+                    expect_title.strip().lower()
+            return cls._title_matches_app(title, hint)
+        hits = [i for i, (t, ident) in enumerate(rows)
+                if ident is True and wanted(t)]
+        blockers = [i for i, (t, ident) in enumerate(rows)
+                    if ident is None and wanted(t)]
+        if not hits:
+            raise PlanError("window_not_found")
+        if len(hits) > 1 or blockers:
+            raise PlanError(
+                f"window_ambiguous:{len(hits) + len(blockers)}")
+        return hits[0]
+
     def close(self, recipe, expect_title=None):
         if not APP_RECIPES[recipe]["closable"]:
             raise PlanError(f"app_not_closable:{recipe}")
         from pywinauto import Desktop
         hint = APP_RECIPES[recipe]["title_hint"]
         wins = Desktop(backend="uia").windows()
-        titles = [(w.window_text() or "") for w in wins]
+        rows = []
+        for w in wins:
+            title = w.window_text() or ""
+            handle = getattr(w, "handle", None)
+            try:
+                top, children, cls_name = \
+                    self._hwnd_identity_parts(handle)
+                if top is None:
+                    ident = None
+                else:
+                    ident = self._identity_from_parts(
+                        recipe, top, children, cls_name)
+            except Exception:
+                ident = None
+            rows.append((title, ident))
         try:
-            idx = self._unique_close_target(titles, hint, expect_title)
+            idx = self._close_choice(rows, hint, expect_title)
         except PlanError as e:
             raise PlanError(f"{e}:{recipe}")
         target = wins[idx]
         handle = getattr(target, "handle", None)
+        # Re-verify identity+title on the same HWND immediately before
+        # WM_CLOSE (HWND reuse / title change between scan and act).
+        if handle is not None:
+            if not self._hwnd_matches_recipe(handle, recipe):
+                raise PlanError(f"window_identity_changed:{recipe}")
+            if expect_title is not None and \
+                    (target.window_text() or "").strip().lower() != \
+                    expect_title.strip().lower():
+                raise PlanError(f"window_identity_changed:{recipe}")
         # Council 674: WM_CLOSE is a request, not proof. Verify the
         # HWND disappears; a save prompt leaves it alive -> refuse
         # close_blocked, never answer the prompt, never force-kill.
@@ -4832,6 +4998,27 @@ class WindowsBackend:
                 return
             time.sleep(0.1)
         raise PlanError(f"close_blocked:{recipe}")
+
+    def read_app(self, recipe, limit=80):
+        # Cycle 735: read_window was title-substring scope -- a Chrome
+        # window titled "Draft - Notepad" was readable as notepad.
+        # Unique process-matching window only; ambiguity refuses.
+        matching = self._matching_hwnds(recipe)
+        if not matching:
+            raise PlanError(f"window_not_found:{recipe}")
+        if len(matching) > 1:
+            raise PlanError(f"window_ambiguous:{len(matching)}:{recipe}")
+        from pywinauto import Desktop
+        wins = Desktop(backend="uia").windows(handle=matching[0])
+        if len(wins) != 1 or wins[0].handle != matching[0]:
+            raise PlanError(f"window_not_found:{recipe}")
+        # Reuse texts() traversal on the bound window only.
+        saved = self._wins
+        try:
+            self._wins = lambda scope: wins
+            return self.texts("foreground", limit)
+        finally:
+            self._wins = saved
 
     def delete(self, target):
         raise PlanError("delete_not_implemented")  # permanent delete: Yassin's hand only
@@ -6182,7 +6369,7 @@ class Executor:
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
             b.close(s["app"], s["expect_title"])
         elif verb == "read_window":
-            return {"lines": b.texts(APP_RECIPES[s["app"]]["title_hint"], limit)}
+            return {"lines": b.read_app(s["app"], limit)}
         elif verb == "cdp_health":
             return self.cdp.health()
         elif verb == "cdp_page_text":
