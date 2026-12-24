@@ -515,9 +515,69 @@ def _affixed_token(t, m):
     return sign + core + affix + trail
 
 
+def _absent_decode_once(raw):
+    """Cycle 717 + council 2-1 (contrarian C park dissent:
+    rendered-text argument, deterministic false-abort
+    lockout on code/URL/log screens named). Encoded forms
+    laundered assert_absent: HTML numeric refs, percent-
+    encoding and unicode/hex escapes of 500 all passed falsely
+    (proven). Absent-only decode, bounded 2 passes by
+    caller; malformed stays literal, never raises;
+    decoded controls/format chars become separators."""
+    def _char(cp):
+        if cp <= 0 or cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+            return None
+        ch = chr(cp)
+        if ch.isprintable() or ch in " \t\n\r":
+            return ch
+        return " "
+    def _html(m):
+        body = m.group(1)
+        cp = int(body[1:], 16) if body[:1] in "xX" \
+            else int(body, 10)
+        ch = _char(cp)
+        return ch if ch is not None else m.group(0)
+    raw = re.sub(r"&#([xX][0-9a-fA-F]{1,6}|[0-9]{1,7});",
+                 _html, raw)
+    raw = re.sub(r"&(nbsp|Tab|NewLine);", " ", raw)
+    def _pct(m):
+        try:
+            dec = bytes(int(h, 16) for h in
+                        re.findall(r"%([0-9a-fA-F]{2})",
+                                   m.group(0))).decode("utf-8")
+        except (UnicodeDecodeError, ValueError):
+            return m.group(0)
+        return "".join(c if (c.isprintable()
+                             or c in " \t\n\r") else " "
+                       for c in dec)
+    raw = re.sub(r"(?:%[0-9a-fA-F]{2})+", _pct, raw)
+    def _esc(m):
+        body = m.group(1) or m.group(2) or m.group(3)
+        cp = int(body, 16)
+        ch = _char(cp)
+        return ch if ch is not None else m.group(0)
+    raw = re.sub(r"\\u\{([0-9a-fA-F]{1,6})\}"
+                 r"|\\u([0-9a-fA-F]{4})"
+                 r"|\\x([0-9a-fA-F]{2})", _esc, raw)
+    # Sub-3 digit grouping: 5_00 / 5'00 are 500 (5_000
+    # already matched); separator flanked by digits only.
+    prev = None
+    while prev != raw:
+        prev = raw
+        raw = re.sub(r"(?<=\d)[_'](?=\d)", "", raw)
+    return raw
+
+
 def _ordered_tokens(text, absent=False):
     raw = str(text)
     if absent:
+        # Cycle 717: bounded decode (double-encoding
+        # included, deeper nesting parked residual).
+        for _ in range(2):
+            dec = _absent_decode_once(raw)
+            if dec == raw:
+                break
+            raw = dec
         # Mark superscript exponent runs before NFKD folds
         # 10\u00b2 to 102 (702 council: parse before normalize).
         raw = re.sub("[" + "".join(_SUPER) + "]+",

@@ -4635,6 +4635,46 @@ console.log(JSON.stringify(out));
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
 
+    def test_cycle717_encoded_forms(self):
+        # Cycle 717 + council 2-1 A (contrarian C park
+        # dissent: rendered-text argument, deterministic
+        # false-abort lockout named; provenance/sunset
+        # parked). Pre-fix proven False vs 500.
+        for line in ["&#53;&#48;&#48;", "&#x35;&#x30;&#x30;",
+                     "&#53;00", "5&#48;0",
+                     "five&#32;hundred", "five&nbsp;hundred",
+                     "%35%30%30", "5%30%30",
+                     "five%20hundred",
+                     "\\u0035\\u0030\\u0030",
+                     "\\x35\\x30\\x30",
+                     "\\u{35}\\u{30}\\u{30}",
+                     "5_00", "5'00",
+                     "&#38;#53;&#38;#48;&#38;#48;",
+                     "%2535%2530%2530"]:
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+            self.assertFalse(exv2._text_identity("500", line),
+                             line)
+        # Encoder zoo (council idea adopted): generated
+        # encodings of the needle all detected.
+        for enc in [lambda d: "&#%d;" % ord(d),
+                    lambda d: "&#x%x;" % ord(d),
+                    lambda d: "%%%02x" % ord(d),
+                    lambda d: "\\u%04x" % ord(d),
+                    lambda d: "\\x%02x" % ord(d)]:
+            line = "".join(enc(d) for d in "500")
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+        for needle, line in [("600", "&#53;&#48;&#48;"),
+                             ("500", "&#53;&#48;"),
+                             ("500", "&#xZZ;00"),
+                             ("500", "%ZZ%30%30"),
+                             ("500", "\\uZZZZ00"),
+                             ("500", "5_0")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
