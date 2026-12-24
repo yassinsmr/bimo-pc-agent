@@ -5370,5 +5370,123 @@ console.log(JSON.stringify(out));
                 {"verb": "assert_absent", "text": needle}]})
             self.assertTrue(out["ok"], (needle, line, out))
 
+    def test_cycle733_needle_inventory_screen_corpus(self):
+        # Council 732 C condition (needle inventory +
+        # screen corpus, consumer pre-execution gate):
+        # 30 realistic plan needles x 131 benign lines
+        # from 12 Windows app screens = 3930 pairs.
+        # Exactly 24 hits, every one true semantic
+        # presence (pinned below); 0 false aborts.
+        # Also pins behaviour identity of the cycle-733
+        # lexicon-regex precompile (same 24 hits).
+        needles = ["500", "1500", "800", "save", "delete",
+                   "send", "error", "password", "Calculator",
+                   "total", "pay", "install", "update",
+                   "close", "open", "file", "search",
+                   "settings", "download", "upload", "remove",
+                   "confirm", "cancel", "warning", "failed",
+                   "success", "login", "account", "price",
+                   "free"]
+        screens = {
+            "explorer": ["File Explorer", "Quick access",
+                         "Desktop", "Downloads", "Documents",
+                         "Pictures", "This PC",
+                         "Local Disk (C:)",
+                         "500 GB free of 512 GB", "New folder",
+                         "Search This PC", "Sort", "View",
+                         "Details pane"],
+            "settings": ["Settings", "System",
+                         "Bluetooth & devices",
+                         "Network & internet",
+                         "Personalization", "Apps", "Accounts",
+                         "Windows Update",
+                         "You're up to date",
+                         "Last checked: Today",
+                         "Privacy & security", "Accessibility",
+                         "About"],
+            "chrome": ["New Tab",
+                       "Search Google or type a URL", "Gmail",
+                       "Images", "Bookmarks", "History",
+                       "Downloads", "Extensions", "Settings",
+                       "Help", "About Chrome",
+                       "Version 131.0.6778.86"],
+            "capcut": ["CapCut", "New project", "Import",
+                       "Media", "Audio", "Text", "Stickers",
+                       "Effects", "Transitions", "Export",
+                       "1080p", "Timeline", "Drafts"],
+            "steam": ["Steam", "Store", "Library",
+                      "Community", "Downloads", "Friends",
+                      "Settings", "Big Picture Mode",
+                      "Go Online", "Change Account",
+                      "Exit Steam"],
+            "spotify": ["Spotify", "Home", "Search",
+                        "Your Library", "Liked Songs",
+                        "Create Playlist", "Recently played",
+                        "Made For You", "Good evening"],
+            "vscode": ["Visual Studio Code", "Explorer",
+                       "Search", "Source Control",
+                       "Run and Debug", "Extensions",
+                       "Terminal", "Problems", "Output",
+                       "No problems have been detected"],
+            "whatsapp": ["WhatsApp", "Chats", "Status",
+                         "Calls", "Communities", "Settings",
+                         "Archived", "Starred messages",
+                         "Linked devices"],
+            "taskmgr": ["Task Manager", "Processes",
+                        "Performance", "App history",
+                        "Startup apps", "Users", "Details",
+                        "Services", "CPU", "Memory", "Disk",
+                        "Network", "GPU"],
+            "notepad": ["Untitled - Notepad", "File", "Edit",
+                        "View", "Ln 1, Col 1", "100%",
+                        "Windows (CRLF)", "UTF-8"],
+            "photos": ["Photos", "Gallery", "Albums",
+                       "Favorites", "People", "Places",
+                       "Import", "Settings", "OneDrive"],
+            "store": ["Microsoft Store", "Home", "Apps",
+                      "Gaming", "Movies & TV", "Library",
+                      "Updates & downloads", "Get updates",
+                      "Free", "Top free apps"],
+        }
+        expected = {
+            ("500", "explorer", "500 GB free of 512 GB"),
+            ("update", "settings", "Windows Update"),
+            ("update", "store", "Updates & downloads"),
+            ("update", "store", "Get updates"),
+            ("file", "explorer", "File Explorer"),
+            ("file", "notepad", "File"),
+            ("search", "explorer", "Search This PC"),
+            ("search", "chrome",
+             "Search Google or type a URL"),
+            ("search", "spotify", "Search"),
+            ("search", "vscode", "Search"),
+            ("settings", "settings", "Settings"),
+            ("settings", "chrome", "Settings"),
+            ("settings", "steam", "Settings"),
+            ("settings", "whatsapp", "Settings"),
+            ("settings", "photos", "Settings"),
+            ("download", "explorer", "Downloads"),
+            ("download", "chrome", "Downloads"),
+            ("download", "steam", "Downloads"),
+            ("download", "store", "Updates & downloads"),
+            ("account", "settings", "Accounts"),
+            ("account", "steam", "Change Account"),
+            ("free", "explorer", "500 GB free of 512 GB"),
+            ("free", "store", "Free"),
+            ("free", "store", "Top free apps"),
+        }
+        hits = set()
+        for needle in needles:
+            for sname, lines in screens.items():
+                for line in lines:
+                    if (exv2._text_identity(needle, line)
+                            or exv2._absent_identity(needle,
+                                                     line)
+                            or exv2._absent_morph_contains(
+                                needle, line)):
+                        hits.add((needle, sname, line))
+        self.assertEqual(hits, expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

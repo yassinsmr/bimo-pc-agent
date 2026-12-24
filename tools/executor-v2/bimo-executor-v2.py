@@ -2023,6 +2023,38 @@ _ARTICLE_ONES = {"un", "una", "um", "uma", "ein",
 # standalone value (council 721 B+C convergence).
 _SEQ_ONLY = {"on", "yuz", "bin",
              "\u0442\u0440\u0438"}
+# Cycle 733: needle inventory + benign-screen corpus
+# (30 realistic needles x 131 lines / 12 screens = 3930
+# pairs: 24 hits, all true semantic presence, 0 false
+# aborts) exposed the scan cost instead: _absent_identity
+# ~4.4ms/pair, dominated by rebuilding + recompiling the
+# ~450-word lexicon regexes on every _absent_words_expr
+# call (profile: sorted/re.escape/re.compile). The
+# lexicon is static, so build once at import; patterns
+# are byte-identical to the per-call constructions.
+_SPACED_WORDS = set(_NUM_WORDS) | _NUM_CONNECTORS | {"an"}
+_SPACED_MAX = max(len(w) for w in _SPACED_WORDS)
+_UNIT_WORDS = {"dozen": 12, "score": 20, "gross": 144}
+_MULT_WORDS = {w: v for w, (k, v) in _NUM_WORDS.items()
+               if k == "a" and 2 <= v <= 999
+               and w not in _UNIT_WORDS}
+_COMPOSE_RE = re.compile(
+    r"(?<![\w])("
+    + "|".join(sorted((re.escape(w) for w in _MULT_WORDS),
+                      key=len, reverse=True))
+    + r"|\d{1,10})[ \t\-]+(dozen|score|gross"
+    r"|\d{1,12})(?![\w])")
+_WORD_ALT = "|".join(sorted(
+    (re.escape(w) for w in _NUM_WORDS),
+    key=len, reverse=True))
+_ART_ALT = "|".join(sorted(_ARTICLE_ONES,
+                           key=len, reverse=True))
+_SEQ_RE = re.compile(
+    r"(?<![\w])(?:و)?(?:" + _WORD_ALT + r"|" + _ART_ALT
+    + r"|a|an)"
+    r"(?:[ \t\-]+(?:و)?(?:"
+    + _WORD_ALT + r"|" + _ART_ALT
+    + r"|and|et|of|de|y|e|und|en|a|an)){0,11}(?![\w])")
 
 
 def _parse_num_words(words):
@@ -2966,9 +2998,8 @@ def _absent_words_expr(t):
     # greedy longest lexicon word (or connector) at each
     # position replaces its span, other letters stay single;
     # non-lexicon runs untouched. Absent-only, action exact.
-    _spaced_words = set(_NUM_WORDS) | _NUM_CONNECTORS \
-        | {"an"}
-    _spaced_max = max(len(w) for w in _spaced_words)
+    _spaced_words = _SPACED_WORDS
+    _spaced_max = _SPACED_MAX
 
     def _spaced_letters(m):
         # Roman marking inserted vN after uppercase I/V/etc
@@ -3121,10 +3152,8 @@ def _absent_words_expr(t):
     # (space/hyphen, no comma list form), constituents
     # preserved, emitted before word sequences so the
     # v token composes with expressions (two dozen+1).
-    _unit_words = {"dozen": 12, "score": 20, "gross": 144}
-    _mult_words = {w: v for w, (k, v) in _NUM_WORDS.items()
-                   if k == "a" and 2 <= v <= 999
-                   and w not in _unit_words}
+    _unit_words = _UNIT_WORDS
+    _mult_words = _MULT_WORDS
 
     def _compose(m):
         left, right = m.group(1), m.group(2)
@@ -3137,16 +3166,11 @@ def _absent_words_expr(t):
             return m.group(0)
         return m.group(0) + " v%d" % (lv * rv)
 
-    t = re.sub(r"(?<![\w])("
-               + "|".join(sorted(
-                   (re.escape(w) for w in _mult_words),
-                   key=len, reverse=True))
-               + r"|\d{1,10})[ \t\-]+(dozen|score|gross"
-               r"|\d{1,12})(?![\w])",
-               lambda m: _compose(m)
-               if m.group(2) in _unit_words
-               or not m.group(1).isdigit()
-               else m.group(0), t)
+    t = _COMPOSE_RE.sub(
+        lambda m: _compose(m)
+        if m.group(2) in _unit_words
+        or not m.group(1).isdigit()
+        else m.group(0), t)
     # Cycle 720: glued compounds segment whole-token
     # into lexicon/connector/article pieces (DE
     # funfhundert/einundzwanzig/neunhundertneunund-
@@ -3192,17 +3216,7 @@ def _absent_words_expr(t):
     t = re.sub(r"(?<![\w])[^\W\d_]{6,40}(?![\w])",
                _glued_compound, t)
     # Number-word sequences (space/hyphen separated, bounded).
-    word_alt = "|".join(sorted(
-        (re.escape(w) for w in _NUM_WORDS),
-        key=len, reverse=True))
-    _art_alt = "|".join(sorted(_ARTICLE_ONES,
-                               key=len, reverse=True))
-    seq_re = re.compile(
-        r"(?<![\w])(?:و)?(?:" + word_alt + r"|" + _art_alt
-        + r"|a|an)"
-        r"(?:[ \t\-]+(?:و)?(?:"
-        + word_alt + r"|" + _art_alt
-        + r"|and|et|of|de|y|e|und|en|a|an)){0,11}(?![\w])")
+    seq_re = _SEQ_RE
 
     def _seq(m):
         raw = m.group(0)
