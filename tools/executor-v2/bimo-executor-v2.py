@@ -2171,14 +2171,32 @@ def _absent_spaced_glued(t):
     # noise replaced by one space (never join); suffix =
     # 0-3 alpha tokens, common-or-empty across the block;
     # digit-bearing or >3-token suffix still blocks.
+    # Cycle 716 + council 2-1 (contrarian B dissent
+    # recorded: semantic operators +/&/- inline parked,
+    # false-abort lockout named): general marker/wrapper
+    # + line-boundary rule. Proven pre-fix laundering vs
+    # 500: arrow/hash/check/triangle/middle-dot markers,
+    # [1]/(a) bracketed index, quoted/wrapped digit word
+    # in a marker list, bare CRLF/CR/U+2028/U+2029/VT/FF/
+    # NEL vertical lists, two-line bare list, inline
+    # five|zero|zero and bullet/arrow separators.
+    # Marker = checkbox, bracketed index/letter, numbered
+    # or letter marker, or any punctuation/symbol run;
+    # punctuation wrapping around the digit word is
+    # noise. Guards unchanged: >=2 lines, suffix 0-3
+    # alpha tokens common-or-empty, absent-only.
+    t = re.sub(r"\r\n|\r|\x0b|\x0c|\x85|\u2028|\u2029",
+               "\n", t)
     _marker_re = re.compile(
-        r"^" + _ws + r"*(-" + _ws + r"+\[[ xX](?: v\d+)?\]|"
-        r"[-+*\u2022>\u2013\u2014]|\(\d{1,3}\)|"
-        r"\d{1,3}[.):]|[a-zA-Z](?: v\d+)?[.)])" + _ws + r"+(" +
+        r"^" + _ws + r"*(?:-" + _ws + r"+\[[ xX](?: v\d+)?\]|"
+        r"[\(\[\{<]" + _ws + r"*(?:\d{1,3}|[a-zA-Z])" + _ws +
+        r"*[\)\]\}>]|[#\u2116]\d{1,3}|\d{1,3}[.):]|"
+        r"[a-zA-Z](?: v\d+)?[.)]|[ivxlcdm]{1,6}[.)]|"
+        r"[^\w\s]{1,4})" + _ws + r"*[^\w\s]{0,3}(" +
         _dw_elem + r")((?:[^\w\n].*)?)$")
 
     def _suffix_ok(m):
-        rest = (m.group(3) or "").lower()
+        rest = (m.group(2) or "").lower()
         toks = re.sub(r"[^\w]+", " ", rest).split()
         if len(toks) > 3 or any(
                 not re.fullmatch(r"[^\W\d_]+", t) for t in toks):
@@ -2209,15 +2227,30 @@ def _absent_spaced_glued(t):
         _sufs = {_suffix_ok(g) for g in _grp} - {""}
         if len(_grp) >= 2 and len(_sufs) <= 1:
             _suf = _sufs.pop() if _sufs else ""
-            _out.append(" ".join(g.group(2) for g in _grp) +
+            _out.append(" ".join(g.group(1) for g in _grp) +
                         (" " + _suf if _suf else ""))
         else:
             _out.extend(_lines[_i:_j])
         _i = _j
     t = "\n".join(_out)
-    t = re.sub(r"(?m)^[ \t]*" + _dw_elem +
-               r"(?:[ \t]*\n[ \t]*" + _dw_elem + r"){2,}[ \t]*$",
-               lambda m: m.group(0).replace("\n", " "), t)
+    # Bare vertical list, >=2 lines, optional punctuation
+    # wrapping per line (716); join to one sequence.
+    _bare = (r"[ \t]*[^\w\s]{0,3}(" + _dw_elem +
+             r")[^\w\s]{0,3}[ \t]*")
+    t = re.sub(r"(?m)^" + _bare +
+               r"(?:\n" + _bare + r"){1,}$",
+               lambda m: " ".join(
+                   re.findall(_dw_elem, m.group(0))), t)
+    # Inline non-semantic separators between digit words
+    # (716; +/&/- parked as semantic operators).
+    for _ in range(15):
+        t2 = re.sub(r"(?<![^\W_])(" + _dw_elem +
+                    r")[ \t]*[|\u2022\u00b7\u2192\u00bb\u203a]"
+                    r"[ \t]*(" + _dw_elem + r")(?![^\W_])",
+                    r"\1 \2", t)
+        if t2 == t:
+            break
+        t = t2
     _elem = (r"(?:(?:double|triple)[ \t]?(?:oh|" + _dw_alt +
              r"|\d)|oh|" + _dw_alt + r"|0{2,3}|\d)")
     _dw_re = re.compile(

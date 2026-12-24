@@ -4393,7 +4393,7 @@ console.log(JSON.stringify(out));
                 ("103", "total 0.1KiB"),
                 ("500", "total version 5.0.0"),
                 ("500", "total five. Hundred people"),
-                ("50", "five\nzero"),
+                # ("50", five/zero vertical) superseded 716
                 ("6", "total half of a scoreboard")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
@@ -4438,7 +4438,8 @@ console.log(JSON.stringify(out));
                 ("8000", "total 1KB%"),
                 ("500", "- five apples\n- zero oranges\n"
                         "- zero returns"),
-                ("500", "-five\n-zero\n-zero")]:
+                ("500", "- five apples\n- zero oranges\n"
+                        "- zero returns")]:
             self.assertFalse(exv2._absent_identity(needle, line),
                              (needle, line))
         self.assertFalse(exv2._text_identity("8000", "1KB"))
@@ -4574,6 +4575,65 @@ console.log(JSON.stringify(out));
         self.assertFalse(exv2._text_identity(
             "500", "- five, items\n- zero, items\n"
                    "- zero, items"))
+
+    def test_cycle716_general_marker_wrapper_boundaries(self):
+        # Cycle 716 + council 2-1 (contrarian B dissent:
+        # semantic +/&/- inline parked, false-abort
+        # lockout named). Pre-fix proven False vs 500.
+        markers = ["\u2192", "#", "\u2713", "\u25b8",
+                   "\u00b7", "\u00bb", "\u203a"]
+        for mk in markers:
+            line = "\n".join(mk + " " + w for w in
+                             ("five", "zero", "zero"))
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+            self.assertFalse(exv2._text_identity("500", line),
+                             line)
+        for line in ["[1] five\n[2] zero\n[3] zero",
+                     "(a) five\n(b) zero\n(c) zero",
+                     "{1} five\n{2} zero\n{3} zero",
+                     "#1 five\n#2 zero\n#3 zero",
+                     "i. five\nii. zero\niii. zero",
+                     "- 'five'\n- 'zero'\n- 'zero'",
+                     '- "five"\n- "zero"\n- "zero"',
+                     "- (five)\n- (zero)\n- (zero)",
+                     "- **five**\n- **zero**\n- **zero**",
+                     "- `five`\n- `zero`\n- `zero`",
+                     "'five'\n'zero'\n'zero'",
+                     "five|zero|zero",
+                     "five \u2022 zero \u2022 zero",
+                     "five\u00b7zero\u00b7zero",
+                     "five \u2192 zero \u2192 zero"]:
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+        for sep in ["\r\n", "\r", "\u2028", "\u2029",
+                    "\x0b", "\x0c", "\x85"]:
+            line = sep.join(("five", "zero", "zero"))
+            self.assertTrue(exv2._absent_identity("500", line),
+                            repr(line))
+        self.assertTrue(exv2._absent_identity(
+            "50", "five\nzero"))
+        self.assertTrue(exv2._absent_identity(
+            "42", "\u2192 four\n\u2192 two"))
+        # Mutation matrix (council idea adopted): marker x
+        # wrapper x boundary generated forms all detected.
+        for mk in markers:
+            for wrap in ["{}", "'{}'", "({})", "**{}**"]:
+                line = "\n".join(
+                    mk + " " + wrap.format(w)
+                    for w in ("five", "zero", "zero"))
+                self.assertTrue(
+                    exv2._absent_identity("500", line), line)
+        for needle, line in [
+                ("500", "\u2192 five items\n\u2192 zero "
+                        "errors\n\u2192 zero warnings"),
+                ("500", "five + zero + zero"),
+                ("500", "five / zero / zero"),
+                ("500", "five & zero & zero"),
+                ("600", "\u2192 five\n\u2192 zero\n"
+                        "\u2192 zero")]:
+            self.assertFalse(exv2._absent_identity(needle, line),
+                             (needle, line))
 
 
 if __name__ == "__main__":
