@@ -5019,6 +5019,53 @@ console.log(JSON.stringify(out));
             self.assertEqual(
                 once, exv2._absent_decode_once(once), s)
 
+    def test_cycle726_homoglyph_leet_zh_shadow(self):
+        # Cycle 726 + council 2-1 adopt-narrowed (A+B; C
+        # park-all dissent recorded, shadow counter built;
+        # atbash parked, digit reversal no-abort consensus).
+        # Pre-fix proven: Cyrillic 5OO, leet f1v3 hundr3d /
+        # d3l3t3, ZH digit-string and formal forms.
+        for needle, line in [
+                ("500", "total 5\u041e\u041e"),
+                ("five hundred", "total f1v3 hundr3d"),
+                ("delete", "total d3l3t3"),
+                ("delete", "x d\u0435lete"),
+                ("500", "total \u4e94\u3007\u3007"),
+                ("500", "total \u4f0d\u4f70"),
+                ("501", "total \u4f0d\u4f70\u58f9"),
+                ("2026", "year \u4e8c\u3007\u4e8c\u516d")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Parked/benign stay absent: digit reversal and
+        # atbash never abort (shadow only), leet substring
+        # and model numbers do not collide.
+        for needle, line in [
+                ("500", "total 005"),
+                ("250", "total 052"),
+                ("delete", "total wvovgv"),
+                ("five hundred", "total uriv sfmwivw"),
+                ("delete", "total d3l3t3x"),
+                ("500", "model G513"),
+                ("hello", "total h3llo")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Shadow counter: class counts only, no abort.
+        self.assertEqual(
+            exv2._shadow_would_abort(
+                "total 005 wvovgv uriv sfmwivw 052"),
+            {"digit_reversal": 2, "atbash": 2})
+        self.assertEqual(
+            exv2._shadow_would_abort("total 500 delete"),
+            {"digit_reversal": 0, "atbash": 0})
+        for s in ["total 5\u041e\u041e",
+                  "total f1v3 hundr3d",
+                  "x d\u0435lete"]:
+            once = exv2._absent_decode_once(s)
+            self.assertEqual(
+                once, exv2._absent_decode_once(once), s)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -757,6 +757,99 @@ def _absent_decode_once(raw):
             i = j + 1
         out.append(raw[pos:])
         raw = "".join(out)
+    # Cycle 726 + council 2-1 adopt-narrowed (A+B; C park
+    # all + counter dissent recorded, counter built below
+    # as shadow; atbash parked 2-1, digit reversal no-abort
+    # consensus). Direct-read forms laundered assert_absent:
+    # Cyrillic homoglyph 5\u041e\u041e vs 500, leet f1v3
+    # hundr3d / d3l3t3 vs five hundred / delete (proven).
+    # Homoglyph numeric: token with >=1 ASCII digit, every
+    # other char a digit confusable (Cyrillic/Latin O->0,
+    # l/I->1); mixed-script alpha token whose Cyrillic
+    # skeleton is in the closed lexicon (pure Cyrillic
+    # stays prose/shadow). Leet: mixed letter+leet token,
+    # exact lexicon match only, >=2 subs under 6 chars,
+    # 1->{i,l} branching capped at 3. Absent-only, emitted
+    # alongside original, idempotent.
+    _homo_num = {"\u041e": "0", "\u043e": "0", "O": "0",
+                 "o": "0", "l": "1", "I": "1"}
+    def _homo725(m):
+        tok = m.group(0)
+        if not any(c.isdigit() and c.isascii()
+                   for c in tok):
+            return tok
+        dec = "".join(_homo_num.get(c, c) for c in tok)
+        if dec == tok or not dec.isdigit():
+            return tok
+        # v-token: a bare emitted number glues with a
+        # following unit (5OO dh -> v500500dh, regression
+        # caught by cycle706 test).
+        emit = "v" + dec
+        if m.string[:m.start()].endswith("(") and \
+                m.string[m.end():].startswith(")"):
+            emit = "(" + emit + ")"
+        if m.string[m.end():].startswith(" " + emit):
+            return tok
+        return tok + " " + emit
+    raw = re.sub(r"(?<![0-9A-Za-z\u0400-\u04ff])"
+                 r"[0-9OoIl\u041e\u043e]{2,32}"
+                 r"(?![0-9A-Za-z\u0400-\u04ff])",
+                 _homo725, raw)
+    _cyr_skel = {"\u0430": "a", "\u0435": "e",
+                 "\u043e": "o", "\u0440": "p",
+                 "\u0441": "c", "\u0445": "x",
+                 "\u0443": "y", "\u0410": "a",
+                 "\u0412": "b", "\u0415": "e",
+                 "\u041a": "k", "\u041c": "m",
+                 "\u041d": "h", "\u041e": "o",
+                 "\u0420": "p", "\u0421": "c",
+                 "\u0422": "t", "\u0425": "x"}
+    def _skel726(m):
+        tok = m.group(0)
+        if not (any("\u0400" <= c <= "\u04ff"
+                    for c in tok)
+                and any(c.isascii() and c.isalpha()
+                        for c in tok)):
+            return tok
+        dec = "".join(_cyr_skel.get(c, c)
+                      for c in tok).lower()
+        if dec not in _lex725 or tok.lower() in _lex725:
+            return tok
+        if m.string[m.end():].startswith(" " + dec):
+            return tok
+        return tok + " " + dec
+    raw = re.sub(r"(?<![A-Za-z\u0400-\u04ff])"
+                 r"[A-Za-z\u0400-\u04ff]{4,32}"
+                 r"(?![A-Za-z\u0400-\u04ff])",
+                 _skel726, raw)
+    _leet726 = {"0": "o", "3": "e", "4": "a", "5": "s",
+                "7": "t", "8": "b", "@": "a", "$": "s"}
+    def _leet(m):
+        tok = m.group(0)
+        subs = [c for c in tok if c in _leet726
+                or c == "1"]
+        if not subs or not any(
+                c.isalpha() and c.isascii() for c in tok):
+            return tok
+        if len(tok) < 6 and len(subs) < 2:
+            return tok
+        if tok.count("1") > 3:
+            return tok
+        variants = [""]
+        for c in tok.lower():
+            opts = ("i", "l") if c == "1" else (
+                _leet726.get(c, c),)
+            variants = [v + o for v in variants
+                        for o in opts]
+        hits = [v for v in variants if v in _lex725]
+        if not hits:
+            return tok
+        dec = hits[0]
+        if m.string[m.end():].startswith(" " + dec):
+            return tok
+        return tok + " " + dec
+    raw = re.sub(r"(?<![A-Za-z0-9@$])[A-Za-z0-9@$]{4,32}"
+                 r"(?![A-Za-z0-9@$])", _leet, raw)
     # Sub-3 digit grouping: 5_00 / 5'00 are 500 (5_000
     # already matched); separator flanked by digits only.
     prev = None
@@ -764,6 +857,31 @@ def _absent_decode_once(raw):
         prev = raw
         raw = re.sub(r"(?<=\d)[_'](?=\d)", "", raw)
     return raw
+
+
+def _shadow_would_abort(text):
+    """Cycle 726 + council (all three advisors): parked
+    transforms measured, never aborting. Digit reversal
+    (005) and atbash (wvovgv) would-have-aborted counts by
+    class only -- no raw span retained. Consumer: re-gate
+    / next identity cycle promotion decision; a class
+    with no corpus data in two cycles is dropped."""
+    lex = {w for w in _NUM_WORDS
+           if w.isascii() and w.isalpha()
+           and len(w) >= 4} | {
+        "delete", "remove", "discard", "submit", "send"}
+    counts = {"digit_reversal": 0, "atbash": 0}
+    for tok in re.findall(r"[0-9]{3,32}", str(text)):
+        rev = tok[::-1]
+        if rev != tok and not rev.startswith("0"):
+            counts["digit_reversal"] += 1
+    for tok in re.findall(r"[A-Za-z]{4,32}", str(text)):
+        dec = "".join(
+            chr((25 - (ord(c.lower()) - 97)) + 97)
+            for c in tok)
+        if dec in lex and tok.lower() not in lex:
+            counts["atbash"] += 1
+    return counts
 
 
 def _ordered_tokens(text, absent=False):
@@ -3085,12 +3203,21 @@ def _absent_words_expr(t):
     # section (wanyi invalid); colloquial trailing unit
     # after bai/qian dual-emits (er-bai-wu = 205/250);
     # every contiguous subrun parses (absent over-match).
-    _zh_unit = {"\u96f6": 0, "\u4e00": 1, "\u4e8c": 2,
-                "\u4e24": 2, "\u4e09": 3, "\u56db": 4,
-                "\u4e94": 5, "\u516d": 6, "\u4e03": 7,
-                "\u516b": 8, "\u4e5d": 9}
-    _zh_small = {"\u5341": 10, "\u767e": 100,
-                 "\u5343": 1000}
+    # Cycle 726 + council 2-1 (A+B; C park dissent):
+    # formal ZH (wu-bai formal chars) and digit-string
+    # (wu-ling-ling) laundered assert_absent (proven);
+    # formal units join the same parser, digit-string is
+    # whole-run only (maximal, never substring).
+    _zh_unit = {"\u96f6": 0, "\u3007": 0, "\u4e00": 1,
+                "\u58f9": 1, "\u4e8c": 2, "\u8d30": 2,
+                "\u4e24": 2, "\u4e09": 3, "\u53c1": 3,
+                "\u56db": 4, "\u8086": 4, "\u4e94": 5,
+                "\u4f0d": 5, "\u516d": 6, "\u9646": 6,
+                "\u4e03": 7, "\u67d2": 7, "\u516b": 8,
+                "\u634c": 8, "\u4e5d": 9, "\u7396": 9}
+    _zh_small = {"\u5341": 10, "\u62fe": 10,
+                 "\u767e": 100, "\u4f70": 100,
+                 "\u5343": 1000, "\u4edf": 1000}
     _zh_big = {"\u4e07": 10 ** 4, "\u842c": 10 ** 4,
                "\u4ebf": 10 ** 8, "\u5104": 10 ** 8}
 
@@ -3137,6 +3264,10 @@ def _absent_words_expr(t):
         if len(run) > 16:
             return run
         values = set()
+        if all(c in _zh_unit for c in run):
+            digits = "".join(str(_zh_unit[c])
+                             for c in run)
+            values.add(str(int(digits)))
         for a in range(len(run)):
             for b in range(a + 2, len(run) + 1):
                 values |= _zh_parse(run[a:b])
