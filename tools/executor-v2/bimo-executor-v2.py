@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import base64, codecs, hashlib, json, math, os, re, secrets, stat, threading, time, unicodedata
+import base64, codecs, hashlib, json, math, os, re, secrets, stat, sys, tempfile, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -213,6 +213,76 @@ APP_RECIPES = {
     "explorer":   {"launch": "explorer.exe", "title_hint": "File Explorer", "closable": True},
     "settings":   {"launch": None, "title_hint": "Settings", "closable": False},
 }
+
+
+# Cycle 742 + council 3/3 adopt-narrowed: state paths used plain
+# open() -- a FIFO cache hung startup forever, a token.txt symlink
+# returned a planted known token, a predictable "<state>.tmp"
+# symlink truncated its victim on save/regenerate, and an audit
+# symlink redirected appends into its victim (all proven). This is
+# hang/link-escape containment, NOT a boundary against a state-dir
+# writer (who can replace token.txt directly; ACL verification and
+# Windows reparse completeness are parked to the ASUS gate).
+# Final component only: a junctioned/redirected base dir itself is
+# untouched, and cloud-placeholder reparse tags are not refused.
+_REPARSE_LINK_TAGS = {0xA000000C, 0xA0000003}  # symlink, mount point
+
+def _state_lstat(path, single_link=False):
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError("state_symlink")
+    if getattr(st, "st_reparse_tag", 0) in _REPARSE_LINK_TAGS:
+        raise ValueError("state_reparse_link")
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("state_not_regular")
+    if single_link and getattr(st, "st_nlink", 1) > 1:
+        raise ValueError("state_hardlinked")
+    return st
+
+def _read_state_bytes(path, cap, single_link=False):
+    """Bounded read of an internal state file: lstat fence before
+    touching (FIFO/device never opened), O_NONBLOCK/O_NOFOLLOW where
+    the platform has them, fstat regular + identity match on the
+    handle. Raises on any refusal; callers keep 669/741 semantics."""
+    st = _state_lstat(path, single_link=single_link)
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+                 | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_BINARY", 0))
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise ValueError("state_not_regular")
+        if st.st_ino and (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+            raise ValueError("state_swapped")
+        if single_link and getattr(fst, "st_nlink", 1) > 1:
+            raise ValueError("state_hardlinked")
+        chunks, left = [], cap + 1
+        while left > 0:
+            chunk = os.read(fd, min(65536, left))
+            if not chunk:
+                break
+            chunks.append(chunk); left -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+def _atomic_write_text(path, text):
+    """Unique exclusive tmp in the destination dir + os.replace:
+    a pre-planted predictable "<path>.tmp" link is never followed,
+    and replace swaps a destination symlink itself, not its target.
+    mkstemp creates 0600. Tmp is cleaned up on failure."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".bimo-tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 class PlanError(ValueError):
@@ -5482,11 +5552,12 @@ class Executor:
         # refuses in-memory. Macros are never written back, so an
         # oversize macros file defaults in memory only, untouched.
         self._ledger_corrupt = False
+        self._audit_degraded = False
         self.executed = {}
         if os.path.exists(self.plans_file):
             try:
-                with open(self.plans_file, "rb") as f:
-                    _raw_bytes = f.read(MAX_STATE_BYTES + 1)
+                _raw_bytes = _read_state_bytes(self.plans_file,
+                                               MAX_STATE_BYTES)
                 if len(_raw_bytes) > MAX_STATE_BYTES:
                     raise ValueError("oversize")
                 _raw = json.loads(_raw_bytes)
@@ -5518,8 +5589,7 @@ class Executor:
         # land on the same default for disposable state. The ledger
         # does NOT use this path (see __init__ corrupt handling).
         try:
-            with open(path, "rb") as f:
-                raw = f.read(MAX_STATE_BYTES + 1)
+            raw = _read_state_bytes(path, MAX_STATE_BYTES)
             if len(raw) > MAX_STATE_BYTES:
                 return default
             data = json.loads(raw)
@@ -5528,17 +5598,44 @@ class Executor:
             return default
 
     def _save(self, path, data):
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        # Cycle 742: unique exclusive tmp (see _atomic_write_text);
+        # the old predictable "<path>.tmp" symlink truncated victims.
+        _atomic_write_text(path, json.dumps(data, ensure_ascii=False,
+                                            indent=1))
 
     def audit(self, record):
+        # Cycle 742 + council: never append through a link or into a
+        # non-regular/hardlinked audit path (victim untouched), and
+        # never raise into cancel/safety paths -- refusal latches
+        # _audit_degraded (health state_degraded) and is loud on
+        # stderr. No trustworthy audit = no execution is a parked
+        # pre-execution gate, not silently dropped records.
         record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **record}
         if record.get("error"):
             record["error"] = _sanitize_error(record["error"])
-        with open(self.audit_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        try:
+            if os.path.lexists(self.audit_file):
+                _state_lstat(self.audit_file, single_link=True)
+            fd = os.open(self.audit_file,
+                         os.O_WRONLY | os.O_CREAT | os.O_APPEND
+                         | getattr(os, "O_NONBLOCK", 0)
+                         | getattr(os, "O_NOFOLLOW", 0)
+                         | getattr(os, "O_BINARY", 0), 0o600)
+            try:
+                fst = os.fstat(fd)
+                if not stat.S_ISREG(fst.st_mode) \
+                        or getattr(fst, "st_nlink", 1) > 1:
+                    raise ValueError("audit_not_regular")
+                os.write(fd, (json.dumps(record, ensure_ascii=False)
+                              + "\n").encode("utf-8"))
+            finally:
+                os.close(fd)
+            return True
+        except Exception as e:
+            self._audit_degraded = True
+            print(f"AUDIT DEGRADED: {type(e).__name__}: {e}",
+                  file=sys.stderr)
+            return False
 
     # ---- validation
     def validate(self, plan):
@@ -6937,8 +7034,8 @@ def _token(base):
         # non-UTF-8 regenerates like a short token -- never
         # truncate-and-accept an attacker-chosen prefix.
         try:
-            with open(path, "rb") as f:
-                raw = f.read(MAX_TOKEN_BYTES + 1)
+            raw = _read_state_bytes(path, MAX_TOKEN_BYTES,
+                                    single_link=True)
             existing = raw.decode("utf-8").strip() \
                 if len(raw) <= MAX_TOKEN_BYTES else ""
         except Exception:
@@ -6946,10 +7043,12 @@ def _token(base):
         if len(existing) >= 32:
             return existing
     tok = secrets.token_hex(32)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        f.write(tok)
-    os.replace(tmp, path)
+    if os.path.lexists(path):
+        # Cycle 742: regeneration over an existing file/link is loud,
+        # never a silent credential swap.
+        print("TOKEN REGENERATED: existing token.txt refused/short",
+              file=sys.stderr)
+    _atomic_write_text(path, tok)
     try:
         os.chmod(path, 0o600)
     except Exception:
@@ -6998,7 +7097,7 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 return self._send(401, {"ok": False, "error": "unauthorized"})
             self._send(200, {"ok": True, "service": "bimo-executor",
                              "version": VERSION, "port": port, "bind": "127.0.0.1",
-                             "state_degraded": ex._ledger_corrupt})
+                             "state_degraded": ex._ledger_corrupt or ex._audit_degraded})
 
         def do_POST(self):
             if not self._auth():

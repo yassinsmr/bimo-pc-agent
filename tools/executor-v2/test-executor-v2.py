@@ -5920,6 +5920,80 @@ class TestReadTruncationHonesty(unittest.TestCase):
         self.assertEqual(exv2._token(d), tok)  # stable afterwards
 
 
+    # Cycle 742: state paths used plain open() -- FIFO cache hung
+    # startup, token symlink returned a planted known token,
+    # predictable ".tmp" symlinks truncated victims on save/regen,
+    # audit symlink redirected appends (all proven). Council 3/3
+    # adopt-narrowed: hang/link-escape containment, not a boundary
+    # against a state-dir writer.
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO only")
+    def test_fifo_state_files_do_not_hang(self):
+        d = tempfile.mkdtemp()
+        os.mkfifo(os.path.join(d, "selector-cache.json"))
+        os.mkfifo(os.path.join(d, "executed-plans.json"))
+        ex = exv2.Executor(exv2.FakeBackend(), d)  # must return
+        self.assertEqual(ex.cache, {})
+        self.assertTrue(ex._ledger_corrupt)  # refused, quarantined
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_token_symlink_and_hardlink_regenerate(self):
+        for mode in ("symlink", "hardlink"):
+            d = tempfile.mkdtemp()
+            victim = os.path.join(d, "known.txt")
+            with open(victim, "w") as f:
+                f.write("A" * 64)
+            if mode == "symlink":
+                os.symlink(victim, os.path.join(d, "token.txt"))
+            else:
+                os.link(victim, os.path.join(d, "token.txt"))
+            tok = exv2._token(d)
+            self.assertNotEqual(tok, "A" * 64, mode)
+            with open(victim) as f:
+                self.assertEqual(f.read(), "A" * 64, mode)  # untouched
+            self.assertEqual(exv2._token(d), tok, mode)  # stable
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_save_tmp_and_destination_symlinks_never_followed(self):
+        ex, b = make()
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("PRECIOUS")
+        target = os.path.join(ex.base, "selector-cache.json")
+        os.symlink(victim, target + ".tmp")   # predictable tmp plant
+        ex._save(target, {"a": 1})
+        with open(victim) as f:
+            self.assertEqual(f.read(), "PRECIOUS")
+        os.remove(target)
+        os.symlink(victim, target)            # destination link itself
+        ex._save(target, {"b": 2})
+        with open(victim) as f:
+            self.assertEqual(f.read(), "PRECIOUS")
+        self.assertFalse(os.path.islink(target))
+        with open(target) as f:
+            self.assertEqual(json.load(f), {"b": 2})
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_audit_symlink_refused_cancel_still_works(self):
+        ex, b = make()
+        victim = os.path.join(ex.base, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL\n")
+        os.symlink(victim, ex.audit_file)
+        self.assertFalse(ex.audit({"event": "x"}))
+        self.assertTrue(ex._audit_degraded)
+        with open(victim) as f:
+            self.assertEqual(f.read(), "ORIGINAL\n")
+        out = ex.cancel()  # audit refusal never blocks stopping
+        self.assertTrue(out["ok"])
+
+    def test_audit_normal_append_and_no_tmp_leftovers(self):
+        ex, b = make()
+        self.assertTrue(ex.audit({"event": "x"}))
+        self.assertFalse(ex._audit_degraded)
+        ex._save(ex.cache_file, {"k": 1})
+        self.assertEqual([n for n in os.listdir(ex.base)
+                          if n.startswith(".bimo-tmp-")], [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
