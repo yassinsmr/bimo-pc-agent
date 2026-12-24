@@ -58,13 +58,26 @@ DANGEROUS_VERBS = {"delete", "send", "submit"}
 # symlink mid-plan, then click_xy executed ok=True unaudited
 # (flagged only after). cache_selector persists state steering
 # later clicks (poisoned-target primitive); read_file disclosure
-# is irreversible once returned. Other perception reads stay
-# ungated (plan_started records verbs; latency loop) -- parked
-# sensitive-read classification before execution is enabled.
+# is irreversible once returned.
+# Cycle 747 + council 2-1 adopt-narrowed (Contrarian C/B dissent
+# recorded): the parked sensitive reads disclosed the same way --
+# proven snapshot_text/snapshot_elements/read_window/list_dir
+# ok=True with content after a mid-plan audit swap, observe=text
+# diff returned, audit_degraded flagged only after disclosure.
+# Bulk-disclosure perception verbs are gated before capture (incl
+# ocr/cdp_page_text before attempt, so enabling them cannot
+# reopen the hole). Presence oracles (wait/assert/if_text) and
+# wait_ms/cdp_health stay ungated: 1-bit, polling latency;
+# plan_started records verbs only, so the oracle residual is a
+# named pre-enable item (pinned audit-identity check / batch
+# read-segment intent parked in the ready queue).
 NON_IDEMPOTENT = {"click_xy", "click_cached", "click_text", "type_paste", "key",
                   "open_app", "close_app", "delete", "send", "submit",
                   "cdp_click", "cdp_type", "move"}  # council 679: retry
-AUDIT_GATED_VERBS = NON_IDEMPOTENT | {"cache_selector", "read_file"}
+AUDIT_GATED_VERBS = NON_IDEMPOTENT | {
+    "cache_selector", "read_file", "snapshot_text",
+    "snapshot_elements", "read_window", "cdp_page_text",
+    "ocr_text", "list_dir"}
                   # outwaits the activity guard / polls for a transient
                   # dialog; hover side-effects are not replayable.
 # Cycle 674: open_app/close_app were missing here, so the
@@ -7106,17 +7119,33 @@ class Executor:
                     ok, err, stopped_at = False, _sanitize_error(last), i
                     results.append(rec)
                     break
-        after = []
+        # Cycle 747 + council: observe diff/text is bulk disclosure
+        # outside the verb gate -- proven returned after a mid-plan
+        # audit swap. Pre-disclosure intent must land or the diff
+        # is withheld (ok stays execution truth, audit_degraded
+        # flagged); capture happens only after the intent.
+        after, observe_withheld = [], False
         if observe in ("diff", "text"):
-            try:
-                after = self.backend.texts(scope, limit)
-            except Exception:
-                after = []
+            if self.audit({"event": "observe_intent",
+                           "observe": observe}):
+                try:
+                    after = self.backend.texts(scope, limit)
+                except Exception:
+                    after = []
+            else:
+                observe_withheld = True
         diff = [t for t in after if t not in before][-40:] if observe == "diff" else after[-40:]
         total_ms = round((time.time() - t0) * 1000)
         out = {"ok": ok, "error": err, "stopped_at": stopped_at, "steps": results,
                "total_ms": total_ms, "diff": diff, "version": VERSION}
-        if not ok and plan.get("screenshot_on_failure") is True:
+        if observe_withheld:
+            out["audit_degraded"] = True
+        # Same gate for the failure screenshot: intent before
+        # capture, never write the image then decide (council).
+        if not ok and plan.get("screenshot_on_failure") is True \
+                and not self.audit({"event": "screenshot_intent"}):
+            out["audit_degraded"] = True
+        elif not ok and plan.get("screenshot_on_failure") is True:
             path = os.path.join(self.base, f"failure-{int(time.time())}.png")
             saved = self.backend.screenshot(path)
             if saved:

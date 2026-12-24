@@ -6281,12 +6281,73 @@ class TestReadTruncationHonesty(unittest.TestCase):
         # council B: every verb explicitly classified, none silently
         # ungated -- a future verb must land in one set deliberately
         ungated = {"wait_ms", "wait_for_text", "assert_text",
-                   "assert_absent", "snapshot_text",
-                   "snapshot_elements", "read_window", "cdp_health",
-                   "cdp_page_text", "ocr_text", "if_text", "list_dir"}
+                   "assert_absent", "cdp_health", "if_text"}
         self.assertEqual(exv2.AUDIT_GATED_VERBS | ungated,
                          exv2.ALLOWED_VERBS)
         self.assertFalse(exv2.AUDIT_GATED_VERBS & ungated)
+
+    # Cycle 747: sensitive perception reads disclosed ok=True
+    # after a mid-plan audit swap (proven snapshot/elements/
+    # read_window/list_dir + observe diff). Council 2-1 A-narrowed.
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_audit_swap_blocks_sensitive_reads(self):
+        move = {"verb": "move", "x": 100, "y": 200,
+                "expect_text": "Calculator"}
+        for step in ({"verb": "snapshot_text"},
+                     {"verb": "snapshot_elements"},
+                     {"verb": "read_window", "app": "calculator"},
+                     {"verb": "list_dir", "name": "."},
+                     {"verb": "ocr_text"},
+                     {"verb": "cdp_page_text",
+                      "expect_url": "https://example.com"}):
+            ex, b = make()
+            victim = self._swap_audit_on_move(ex, b)
+            out = ex.run_plan({"plan_id": "gate747-" + step["verb"],
+                               "steps": [dict(move),
+                                         dict(step, on_fail="skip")]})
+            self.assertFalse(out["ok"], step)
+            self.assertEqual(out["error"], "audit_unavailable", step)
+            self.assertEqual(out["stopped_at"], 1, step)
+            for key in ("lines", "elements", "entries"):
+                self.assertNotIn(key, out["steps"][1], step)
+            with open(victim) as f:
+                self.assertEqual(f.read(), "ORIGINAL\n")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink only")
+    def test_audit_swap_withholds_observe_and_screenshot(self):
+        ex, b = make()
+        self._swap_audit_on_move(ex, b)
+        shots = []
+        b.screenshot = lambda path: shots.append(path) or path
+        out = ex.run_plan({"plan_id": "gate747-obs",
+                           "observe": "text",
+                           "screenshot_on_failure": True,
+                           "steps": [
+                               {"verb": "move", "x": 100, "y": 200,
+                                "expect_text": "Calculator"},
+                               {"verb": "assert_text", "text": "ZZZ"}]})
+        self.assertFalse(out["ok"])  # assert truth unchanged
+        self.assertEqual(out["diff"], [])  # withheld, not disclosed
+        self.assertNotIn("failure_screenshot", out)
+        self.assertEqual(shots, [])  # never captured
+        self.assertTrue(out["audit_degraded"])
+        # Healthy audit: observe + screenshot still work, intents land.
+        ex2, b2 = make()
+        b2.screenshot = lambda path: path
+        out = ex2.run_plan({"plan_id": "gate747-obs2",
+                            "observe": "text",
+                            "screenshot_on_failure": True,
+                            "steps": [{"verb": "assert_text",
+                                       "text": "ZZZ"}]})
+        self.assertTrue(out["diff"])
+        self.assertIn("failure_screenshot", out)
+        recs = [json.loads(l) for l in
+                open(ex2.audit_file, encoding="utf-8")
+                .read().splitlines()]
+        events = [r.get("event") for r in recs]
+        self.assertIn("observe_intent", events)
+        self.assertIn("screenshot_intent", events)
+
 
 
 if __name__ == "__main__":
