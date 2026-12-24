@@ -4021,7 +4021,6 @@ console.log(JSON.stringify(out));
                 ("500", "total five hundred dirhams"),
                 ("500", "total cinq cents dirhams"),
                 ("500", "المجموع خمسمائة درهم"),
-                ("500", "total D dirhams"),
                 ("14", "chapter XIV"), ("14", "chapter xiv"),
                 ("4", "chapter IIII"), ("900", "total DCCCC"),
                 ("500", "total 250+250"),
@@ -4050,7 +4049,6 @@ console.log(JSON.stringify(out));
                 ("1/500", "five hundredth"),
                 ("total 500", "total five hundred"),
                 ("five hundred", "total 500"),
-                ("D", "total 500"),
                 ("250+250", "total 500")]:
             self.assertTrue(exv2._absent_identity(needle, line),
                             (needle, line))
@@ -5055,16 +5053,62 @@ console.log(JSON.stringify(out));
         self.assertEqual(
             exv2._shadow_would_abort(
                 "total 005 wvovgv uriv sfmwivw 052"),
-            {"digit_reversal": 2, "atbash": 2})
+            {"digit_reversal": 2, "atbash": 2,
+             "single_roman": 0})
         self.assertEqual(
             exv2._shadow_would_abort("total 500 delete"),
-            {"digit_reversal": 0, "atbash": 0})
+            {"digit_reversal": 0, "atbash": 0,
+             "single_roman": 0})
         for s in ["total 5\u041e\u041e",
                   "total f1v3 hundr3d",
                   "x d\u0435lete"]:
             once = exv2._absent_decode_once(s)
             self.assertEqual(
                 once, exv2._absent_decode_once(once), s)
+
+    def test_cycle727_single_roman_false_abort(self):
+        # Cycle 727 + council 2-1 (A+B adopt; C context-
+        # classifier dissent recorded). Benign corpus
+        # (490 pairs) proved structural false-abort:
+        # single ASCII Roman letter on ordinary Windows
+        # screens. Supersedes 704 no-exemption for
+        # single letters; residual "total D"=500 counted
+        # shadow-only.
+        for needle, line in [
+                ("100", "C:\\Users\\Yassin"),
+                ("500", "D drive"), ("500", "D:"),
+                ("100", "C drive"), ("5", "V volume"),
+                ("50", "L size"), ("1000", "M size"),
+                ("10", "X close"), ("1", "I agree"),
+                ("500", "vitamin D"),
+                ("500", "chapter D"),
+                ("100", "grade C"),
+                ("500", "total D dirhams"),
+                ("D", "total 500")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Unambiguous forms still abort: multi-letter
+        # Roman, Unicode glyph (single included),
+        # vinculum; raw identity D vs D unchanged.
+        for needle, line in [
+                ("14", "chapter XIV"),
+                ("900", "total DCCCC"),
+                ("600", "total DC"),
+                ("500", "total \u216e"),
+                ("100", "total \u216d"),
+                ("12", "total \u216b"),
+                ("5000", "total V\u0305"),
+                ("D", "total D")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        self.assertTrue(exv2._text_identity("D", "total D"))
+        # Shadow counter measures the residual class.
+        self.assertEqual(
+            exv2._shadow_would_abort("D drive C:\\Users"),
+            {"digit_reversal": 0, "atbash": 0,
+             "single_roman": 2})
 
 
 if __name__ == "__main__":

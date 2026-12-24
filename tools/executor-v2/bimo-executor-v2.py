@@ -870,7 +870,14 @@ def _shadow_would_abort(text):
            if w.isascii() and w.isalpha()
            and len(w) >= 4} | {
         "delete", "remove", "discard", "submit", "send"}
-    counts = {"digit_reversal": 0, "atbash": 0}
+    counts = {"digit_reversal": 0, "atbash": 0,
+              "single_roman": 0}
+    # Cycle 727: standalone single ASCII Roman letters
+    # no longer abort (structural false-abort); count
+    # them shadow-only so a future context rule has
+    # corpus data. Class count only, no raw span.
+    counts["single_roman"] = len(re.findall(
+        r"(?<![\w])[IVXLCDM](?![\w])", str(text)))
     for tok in re.findall(r"[0-9]{3,32}", str(text)):
         rev = tok[::-1]
         if rev != tok and not rev.startswith("0"):
@@ -1619,13 +1626,33 @@ def _mark_ocr(raw):
 
 
 def _mark_roman(raw):
+    # Cycle 727 + council 2-1 (A+B adopt; C context-
+    # classifier dissent recorded): a single ASCII Roman
+    # letter false-aborted on structural Windows text --
+    # needle 100 vs "C:\\Users" (C=100), 500 vs "D drive",
+    # 1 vs "I agree", 10 vs "X close" (490-pair benign
+    # corpus, proven). This explicitly supersedes cycle
+    # 704's no-exemption ruling for single letters: the
+    # collision is structural, not vernacular. ASCII
+    # Roman now requires >=2 letters, symmetric needle/
+    # screen; raw identity (D vs D) unchanged. Unicode
+    # Roman glyphs are unambiguous and keep emitting
+    # (single glyph included); vinculum unchanged.
+    # Residual accepted: standalone "total D" = 500
+    # laundering, counted shadow-only (single_roman).
     for glyph, ascii_form in _ROMAN_UNICODE.items():
-        raw = raw.replace(glyph, ascii_form)
+        if ascii_form.isupper():
+            val = _roman_value(ascii_form)
+            raw = raw.replace(
+                glyph, ascii_form + " v%d" % val)
+        else:
+            raw = raw.replace(glyph, ascii_form)
 
     def _sub(m):
         val = _roman_value(m.group(0))
         return m.group(0) + " v%d" % val if val else m.group(0)
-    return re.sub(r"(?<![\w])[IVXLCDM]+(?![\w])", _sub, raw)
+    return re.sub(r"(?<![\w])[IVXLCDM]{2,}(?![\w])",
+                  _sub, raw)
 
 
 # Number-word lexicon: word -> (kind, value); kind a=add,
