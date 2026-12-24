@@ -51,3 +51,12 @@ Remove-Item -LiteralPath "$env:USERPROFILE\Documents\BIMO\executor\STOP" -Force
 then confirm health shows `"stop_flag": false` before sending work.
 Cooperative brake only: a step already past its last check can
 still land; killing the executor process remains the hard stop.
+
+Cycle 754: if STOP lands during a plan's last step, the plan result
+keeps its true `ok` (never flipped — a false failure invites a
+non-idempotent retry) and adds `"stop_flag": true` meaning
+completed-but-halted: start nothing further. Observe text/diff and
+the failure screenshot are withheld/discarded if STOP is present at
+the disclosure boundary or lands during capture
+(`disclosure_withheld_stop`); removing the file mid-run does not
+re-enable disclosure in that run.

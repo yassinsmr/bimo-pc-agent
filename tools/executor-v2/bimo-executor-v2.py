@@ -5598,6 +5598,7 @@ class Executor:
         self.stop_file = os.path.join(base_dir, "STOP")
         self._stop_stat_error = False
         self._stop_refusals = 0
+        self._stop_seen_in_run = False  # cycle 754 disclosure latch
         self.cache = self._load(self.cache_file, {})
         self.macros = self._load(self.macros_file, {})
         # Council 669 condition: dict-or-default is safe for cache but
@@ -6194,8 +6195,10 @@ class Executor:
             return False
         except OSError:
             self._stop_stat_error = True
+            self._stop_seen_in_run = True
             return True
         self._stop_stat_error = False
+        self._stop_seen_in_run = True
         return True
 
     def _raise_if_stop(self):
@@ -6999,6 +7002,7 @@ class Executor:
             self.plan_lock.release()
 
     def _run_plan_locked(self, plan):
+        self._stop_seen_in_run = False  # cycle 754: per-run latch
         t0 = time.time()
         with self._cancel_lock:
             cancel_gen_at_start = self._cancel_gen
@@ -7116,6 +7120,20 @@ class Executor:
         # out of run_plan (HTTP 500), left the plan_id claimed "started"
         # forever, and ran no step. Fail structured instead: no step runs
         # without its before picture, plan marked failed, audit written.
+        # Cycle 754 council: STOP may land after the pre-plan check
+        # (validate/audit/claim window) -- recheck before the
+        # baseline capture; present = no capture, no steps.
+        if observe == "diff" and self._stop_flag():
+            if plan_id:
+                self.executed[plan_id] = {"ts": self.clock(), "status": "failed"}
+                self._save(self.plans_file, self.executed)
+            self.audit({"plan_id": plan_id, "ok": False,
+                        "error": "stop_flag", "stage": "observe_before",
+                        "steps_run": 0, "steps_total": len(steps),
+                        "ms": round((time.time() - t0) * 1000)})
+            return {"ok": False, "error": "stop_flag", "stopped_at": 0,
+                    "steps": [], "total_ms": round((time.time() - t0) * 1000),
+                    "diff": [], "version": VERSION, "stop_flag": True}
         try:
             before = self.backend.texts(scope, limit) if observe == "diff" else []
         except Exception as e:
@@ -7216,16 +7234,45 @@ class Executor:
         # is withheld (ok stays execution truth, audit_degraded
         # flagged); capture happens only after the intent.
         after, observe_withheld = [], False
+        withheld_stop = False
         # Cycle 753 council: after an operator STOP, no observe
         # capture/disclosure and no failure screenshot -- the
         # operator said stop, screen content stays put.
-        if observe in ("diff", "text") and err != "stop_flag":
+        # Cycle 754 (proven): suppression keyed only on
+        # err == "stop_flag", so STOP landing during the last
+        # (successful) step still disclosed observe text, and
+        # STOP during a failing step still captured the failure
+        # screenshot. Council 3/3 adopt-narrowed: recheck the
+        # flag at the disclosure boundary and again after
+        # capture (discard if it landed during capture); the
+        # in-run latch means removing the file mid-run does not
+        # re-enable disclosure; ok stays execution truth (never
+        # flipped -- a false failure invites non-idempotent
+        # retry), stop_flag=True means completed-but-halted.
+        # Residual race recorded: STOP after the final check but
+        # before the caller consumes the result is not closable
+        # without a stop-epoch; this narrows, not guarantees.
+        if observe in ("diff", "text") and (
+                err == "stop_flag" or self._stop_flag()
+                or self._stop_seen_in_run):
+            withheld_stop = True
+            if not self.audit({"event": "disclosure_withheld_stop",
+                               "observe": observe}):
+                observe_withheld = True
+        elif observe in ("diff", "text"):
             if self.audit({"event": "observe_intent",
                            "observe": observe}):
                 try:
                     after = self.backend.texts(scope, limit)
                 except Exception:
                     after = []
+                if self._stop_flag() or self._stop_seen_in_run:
+                    after = []  # landed during capture: discard
+                    withheld_stop = True
+                    if not self.audit(
+                            {"event": "disclosure_discarded_stop",
+                             "observe": observe}):
+                        observe_withheld = True
             else:
                 observe_withheld = True
         diff = [t for t in after if t not in before][-40:] if observe == "diff" else after[-40:]
@@ -7234,11 +7281,18 @@ class Executor:
                "total_ms": total_ms, "diff": diff, "version": VERSION}
         if observe_withheld:
             out["audit_degraded"] = True
+        if withheld_stop:
+            out["disclosure_withheld_stop"] = True
         # Same gate for the failure screenshot: intent before
         # capture, never write the image then decide (council).
-        if not ok and err == "stop_flag" \
-                and plan.get("screenshot_on_failure") is True:
-            pass  # cycle 753: suppressed after STOP, see observe above
+        if not ok and plan.get("screenshot_on_failure") is True and (
+                err == "stop_flag" or self._stop_flag()
+                or self._stop_seen_in_run):
+            # cycle 753/754: suppressed after STOP, see observe above
+            out["disclosure_withheld_stop"] = True
+            if not self.audit({"event": "disclosure_withheld_stop",
+                               "observe": "screenshot"}):
+                out["audit_degraded"] = True
         elif not ok and plan.get("screenshot_on_failure") is True \
                 and not self.audit({"event": "screenshot_intent"}):
             out["audit_degraded"] = True
@@ -7270,6 +7324,11 @@ class Executor:
                 if not saved or size == 0 or \
                         (lst.st_dev, lst.st_ino) != (ident.st_dev, ident.st_ino):
                     raise ValueError("screenshot_unusable")
+                if self._stop_flag() or self._stop_seen_in_run:
+                    # cycle 754: STOP landed during capture --
+                    # discard (cleanup below unlinks only the
+                    # identity-proven file), never report the path
+                    raise ValueError("screenshot_withheld_stop")
                 out["failure_screenshot"] = path
                 shots = []
                 for name in os.listdir(self.base):
@@ -7294,6 +7353,8 @@ class Executor:
                     except Exception:
                         break
             except Exception:
+                if self._stop_seen_in_run:
+                    out["disclosure_withheld_stop"] = True
                 # Evidence failure never obscures the plan error.
                 if fd is not None:
                     try:
@@ -7309,6 +7370,8 @@ class Executor:
                             os.remove(path)
                     except Exception:
                         pass
+        if self._stop_flag() or self._stop_seen_in_run:
+            out["stop_flag"] = True  # cycle 754: completed-but-halted
         if plan_id:
             self.executed[plan_id] = {"ts": self.clock(),
                                       "status": "done" if ok else "failed"}

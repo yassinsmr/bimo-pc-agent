@@ -6718,5 +6718,83 @@ class TestStopFlag753(unittest.TestCase):
         self.assertEqual(h["stop_file"], os.path.join(base, "STOP"))
 
 
+
+class TestStopDisclosure754(unittest.TestCase):
+    # Proven pre-fix: suppression keyed only on err == "stop_flag"
+    # -- STOP during the last successful step still disclosed
+    # observe text (ok=True, no stop_flag field); STOP during a
+    # failing step still captured/reported the failure screenshot.
+    # Council 3/3 adopt-narrowed: recheck at disclosure boundary
+    # and after capture (discard), in-run latch, ok never flipped.
+    def _flag(self, ex):
+        open(ex.stop_file, "w").write("stop\n")
+    def test_stop_during_last_step_withholds_observe(self):
+        ex, b = make()
+        orig = b.click
+        b.click = lambda x, y: (orig(x, y), self._flag(ex))
+        out = ex.run_plan({"plan_id": "s754a", "observe": "text",
+                           "steps": [{"verb": "click_xy",
+                                      "expect_text": "Calculator",
+                                      "x": 100, "y": 200}]})
+        self.assertTrue(out["ok"])  # execution truth, never flipped
+        self.assertEqual(out["diff"], [])
+        self.assertTrue(out["stop_flag"])
+        self.assertTrue(out["disclosure_withheld_stop"])
+        self.assertNotIn("audit_degraded", out)
+    def test_stop_during_failing_step_withholds_screenshot(self):
+        ex, b = make()
+        shots = []
+        b.screenshot = lambda fp: shots.append(1) or fp.write(b"PNG")
+        orig_texts = b.texts
+        def texts(scope="foreground", limit=80):
+            self._flag(ex)
+            return orig_texts(scope, limit)
+        b.texts = texts
+        out = ex.run_plan({"plan_id": "s754b",
+                           "screenshot_on_failure": True,
+                           "steps": [{"verb": "assert_text",
+                                      "text": "NOT THERE"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "expect_text_mismatch")
+        self.assertEqual(shots, [])  # capture never called
+        self.assertNotIn("failure_screenshot", out)
+        self.assertTrue(out["stop_flag"])
+    def test_stop_during_observe_capture_discards(self):
+        ex, b = make()
+        orig_texts = b.texts
+        def texts(scope="foreground", limit=80):
+            self._flag(ex)  # lands during the capture itself
+            return orig_texts(scope, limit)
+        b.texts = texts
+        out = ex.run_plan({"plan_id": "s754c", "observe": "text",
+                           "steps": [{"verb": "wait_ms", "ms": 1}]})
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["diff"], [])  # captured then discarded
+        self.assertTrue(out["disclosure_withheld_stop"])
+    def test_stop_during_screenshot_capture_discards_file(self):
+        ex, b = make()
+        def shot(fp):
+            self._flag(ex)
+            fp.write(b"PNGDATA")
+            return True
+        b.screenshot = shot
+        out = ex.run_plan({"plan_id": "s754d",
+                           "screenshot_on_failure": True,
+                           "steps": [{"verb": "assert_text",
+                                      "text": "NOT THERE"}]})
+        self.assertNotIn("failure_screenshot", out)
+        leftovers = [n for n in os.listdir(ex.base)
+                     if n.startswith("failure-")]
+        self.assertEqual(leftovers, [])  # identity-proven unlink
+        self.assertTrue(out["disclosure_withheld_stop"])
+    def test_no_stop_observe_unchanged_no_false_flag(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "s754e", "observe": "text",
+                           "steps": [{"verb": "wait_ms", "ms": 1}]})
+        self.assertTrue(out["ok"])
+        self.assertIn("Calculator", out["diff"])
+        self.assertNotIn("stop_flag", out)
+        self.assertNotIn("disclosure_withheld_stop", out)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
