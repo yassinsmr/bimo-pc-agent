@@ -2422,6 +2422,91 @@ def _absent_words_expr(t):
                r"(?:(?:[^\w]|_)+(?:v\d+(?:[^\w]|_)+)?"
                r"[^\W\d_]){2,}(?![\w])",
                _spaced_letters, t)
+    # Cycle 719 + council 2A/1B (contrarian B narrowed:
+    # "six ty" false-abort, clause-boundary crossing,
+    # chunk-cap bypass, greedy derail). Chunked number
+    # words laundered assert_absent -- "fi ve hundred",
+    # "fiv e hund red", "five hun dred", "tw o hundred
+    # fifty", "twe nty five", AR/FR chunks (proven).
+    # Bounded DP segmentation of chunk runs (1-8 letter
+    # chunks, non-alnum separators except clause breaks)
+    # into lexicon words / verbatim chunks / single
+    # letters, maximizing lexicon coverage; emission
+    # only when a lexicon word spans a chunk boundary
+    # AND starts inside a non-lexicon chunk ("six ty"
+    # stays prose; residual "eight y" parked). No chunk
+    # cap (DP is linear in run length). Absent-only.
+    def _chunked_words(m):
+        chunks = re.findall(r"[^\W\d_]+", m.group(0))
+        if len(chunks) < 2 or all(
+                c in _spaced_words for c in chunks):
+            return m.group(0)
+        letters = "".join(chunks)
+        starts, pos = [], 0
+        for c in chunks:
+            starts.append(pos)
+            pos += len(c)
+        bounds = set(starts[1:])
+        chunk_of = [0] * len(letters)
+        for idx, c in enumerate(chunks):
+            for k in range(starts[idx],
+                           starts[idx] + len(c)):
+                chunk_of[k] = idx
+        n = len(letters)
+        dpq = [[None, None] for _ in range(n + 1)]
+        dpq[n] = [((0, 0), None), ((0, 0), None)]
+        for i in range(n - 1, -1, -1):
+            cands = []
+            for j in range(i + 2, min(n, i + _spaced_max)
+                           + 1):
+                w = letters[i:j]
+                if w in _spaced_words:
+                    spans = any(b in bounds
+                                for b in range(i + 1, j))
+                    qual = spans and chunks[
+                        chunk_of[i]] not in _spaced_words
+                    cands.append((j, w, len(w), qual))
+            ci = chunk_of[i]
+            if starts[ci] == i:
+                cands.append((i + len(chunks[ci]),
+                              chunks[ci], 0, False))
+            cands.append((i + 1, letters[i], 0, False))
+            for q in (0, 1):
+                best = None
+                for j, piece, cov, qual in cands:
+                    q2 = 1 if (q or qual) else 0
+                    rest = dpq[j][q2]
+                    if rest is None:
+                        continue
+                    score = (cov + rest[0][0],
+                             rest[0][1] - 1)
+                    if best is None or score > best[0]:
+                        best = (score, (j, piece, q2))
+                dpq[i][q] = best
+        if dpq[0][0] is None:
+            return m.group(0)
+        # Qualified path must beat / exist: reconstruct
+        # the q=1-ending path by walking with flag flips.
+        # dpq[0][0] already allows qual transitions, so
+        # check whether its path contains a qualifying
+        # word; if not, untouched.
+        out, i, q, qualified = [], 0, 0, False
+        while i < n:
+            step = dpq[i][q]
+            if step is None or step[1] is None:
+                return m.group(0)
+            j, piece, q2 = step[1]
+            if q2 and not q:
+                qualified = True
+            out.append(piece)
+            i, q = j, q2
+        if not qualified:
+            return m.group(0)
+        return " ".join(out)
+    t = re.sub(r"(?<![\w])[^\W\d_]{1,8}"
+               r"(?:(?:(?![.!?;:]\s)[^\w]|_)+"
+               r"[^\W\d_]{1,8})+(?![\w])",
+               _chunked_words, t)
     t = _absent_spaced_glued(t)
     # Lowercase multi-letter Roman (xiv, iv -- 706 widened
     # {3,15} to {2,15}, canonical only); single lowercase

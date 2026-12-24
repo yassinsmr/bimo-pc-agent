@@ -4716,6 +4716,49 @@ console.log(JSON.stringify(out));
                 exv2._absent_identity(needle, line),
                 (needle, line))
 
+    def test_cycle719_chunked_words(self):
+        # Cycle 719 + council 2A/1B (contrarian narrowed:
+        # DP not greedy, clause separators excluded,
+        # spanning word must start in a non-lexicon chunk
+        # so "six ty" prose stays; residual "eight y").
+        # Pre-fix proven False vs needle.
+        for needle, line in [
+                ("500", "fi ve hundred"),
+                ("500", "fiv e hund red"),
+                ("500", "five hun dred"),
+                ("250", "tw o hundred fifty"),
+                ("25", "twe nty five"),
+                ("500", "cin q cents"),
+                ("500", "fi.ve.hundred"),
+                ("500", "fi-ve-hundred"),
+                ("500", "fi_ve hundred"),
+                ("500", "fi ve\nhundred"),
+                ("500", "\u062e\u0645 \u0633\u0645\u0627 "
+                        "\u0626\u0629"),
+                ("80", "eigh ty"),
+                ("500", "x fi ve hundred"),
+                ("500", "fi ve hundred dollars"),
+                ("500", "FI VE HUNDRED")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+            self.assertFalse(
+                exv2._text_identity(needle, line),
+                (needle, line))
+        for needle, line in [
+                ("60", "six ty"),
+                ("500", "the office is open today"),
+                ("500", "fi ve items"),
+                ("600", "fi ve hundred"),
+                ("500", "hello world this is fine"),
+                ("1", "a tone")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Bounded runtime on a long chunk run (DP linear).
+        self.assertFalse(exv2._absent_identity(
+            "500", " ".join(["word"] * 2000)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
