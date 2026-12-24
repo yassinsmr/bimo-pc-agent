@@ -2375,6 +2375,53 @@ def _absent_words_expr(t):
     t = t.translate({0x0629: 0x0647, 0x0649: 0x064A,
                      0x0625: 0x0627, 0x0623: 0x0627,
                      0x0622: 0x0627})
+    # Cycle 718 + council 2-1 A (contrarian C park dissent:
+    # maximal collapse bypassable by a prefix letter,
+    # subsequence collapse false-aborts on spaced headings;
+    # chair: subsequence emission is the established absent
+    # over-match, provenance parked 717). Letter-spaced /
+    # punctuated number words laundered assert_absent --
+    # "f i v e hundred", "f.i.v.e hundred", "f-i-v-e",
+    # "f/i/v/e", "five h u n d r e d", AR spaced (proven).
+    # Runs of >=3 single letters separated by non-alnum;
+    # greedy longest lexicon word (or connector) at each
+    # position replaces its span, other letters stay single;
+    # non-lexicon runs untouched. Absent-only, action exact.
+    _spaced_words = set(_NUM_WORDS) | _NUM_CONNECTORS \
+        | {"an"}
+    _spaced_max = max(len(w) for w in _spaced_words)
+
+    def _spaced_letters(m):
+        # Roman marking inserted vN after uppercase I/V/etc
+        # ("F I v1 V v5 E"); drop those marks, the recovered
+        # word re-emits its own value downstream.
+        letters = [c for c in re.sub(r"\bv\d+\b", " ",
+                                     m.group(0))
+                   if unicodedata.category(c)[0] == "L"]
+        if len(letters) > 64:
+            return m.group(0)
+        out, i = [], 0
+        while i < len(letters):
+            hit = None
+            for j in range(min(len(letters),
+                               i + _spaced_max), i + 1, -1):
+                w = "".join(letters[i:j])
+                if w in _spaced_words:
+                    hit = w
+                    break
+            if hit:
+                out.append(hit)
+                i += len(hit)
+            else:
+                out.append(letters[i])
+                i += 1
+        if all(len(w) == 1 for w in out):
+            return m.group(0)
+        return " ".join(out)
+    t = re.sub(r"(?<![\w])[^\W\d_]"
+               r"(?:(?:[^\w]|_)+(?:v\d+(?:[^\w]|_)+)?"
+               r"[^\W\d_]){2,}(?![\w])",
+               _spaced_letters, t)
     t = _absent_spaced_glued(t)
     # Lowercase multi-letter Roman (xiv, iv -- 706 widened
     # {3,15} to {2,15}, canonical only); single lowercase

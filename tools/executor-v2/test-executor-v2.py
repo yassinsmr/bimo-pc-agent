@@ -4675,6 +4675,47 @@ console.log(JSON.stringify(out));
                 exv2._absent_identity(needle, line),
                 (needle, line))
 
+    def test_cycle718_spaced_letters(self):
+        # Cycle 718 + council 2-1 A (contrarian C park
+        # dissent: prefix bypass vs false-abort; chair
+        # subsequence emission, provenance parked 717).
+        # Pre-fix proven False vs 500.
+        for line in ["f i v e hundred",
+                     "f.i.v.e hundred",
+                     "f-i-v-e hundred",
+                     "f i v e   h u n d r e d",
+                     "f i v e h u n d r e d",
+                     "five h u n d r e d",
+                     "F I V E HUNDRED",
+                     "x f i v e hundred",
+                     "a b f i v e hundred",
+                     "f/i/v/e hundred",
+                     "f_i_v_e hundred",
+                     "f\u00b7i\u00b7v\u00b7e hundred",
+                     "\u062e \u0645 \u0633 \u0645 \u0627 "
+                     "\u0626 \u0629",
+                     "c i n q cents",
+                     "f i v e a n d hundred"]:
+            self.assertTrue(exv2._absent_identity("500", line),
+                            line)
+            self.assertFalse(exv2._text_identity("500", line),
+                             line)
+        for needle, line in [("5", "f i v e"),
+                             ("2", "t w o"), ("1", "o n e"),
+                             ("6", "s i x"), ("10", "t e n")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        for needle, line in [("500", "f i v e items"),
+                             ("500", "a b c d e"),
+                             ("500", "h e l l o"),
+                             ("500", "f i n e hundred"),
+                             ("600", "f i v e hundred"),
+                             ("500", "t e n")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
