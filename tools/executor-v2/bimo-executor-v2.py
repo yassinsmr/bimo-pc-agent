@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import hashlib, json, math, os, re, secrets, threading, time, unicodedata
+import base64, hashlib, json, math, os, re, secrets, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -559,6 +559,81 @@ def _absent_decode_once(raw):
     raw = re.sub(r"\\u\{([0-9a-fA-F]{1,6})\}"
                  r"|\\u([0-9a-fA-F]{4})"
                  r"|\\x([0-9a-fA-F]{2})", _esc, raw)
+    # Cycle 722 + council 2-1 (A+B adopt narrowed; C park
+    # base64/morse dissent recorded: short-token collision
+    # in hashes, punctuation formatting). Base64/morse
+    # laundered assert_absent -- 500 vs "NTAw", 500 vs
+    # "..... ----- -----", 80 vs "---.." (proven).
+    # Base64: standalone token only (never substring of a
+    # longer identifier), canonical re-encode, printable
+    # decode, strong signal (digit/+/=/mixed case) so
+    # ordinary words never emit; decoded emitted alongside
+    # original. Morse: whole run of 1-5 symbol groups,
+    # digit groups exactly 5 or decoded number-lexicon
+    # word, longest group >=3 (ellipsis/hyphen-list
+    # guard); decoded emitted alongside. Absent-only.
+    def _b64(m):
+        tok = m.group(0)
+        if len(tok) < 4 or len(tok) % 4 or not any(
+                c.isalpha() for c in tok) or not (
+                any(c.isdigit() for c in tok)
+                or "+" in tok or "/" in tok or "=" in tok
+                or (any(c.islower() for c in tok)
+                    and any(c.isupper() for c in tok))):
+            return tok
+        try:
+            dec = base64.b64decode(tok, validate=True)
+            if base64.b64encode(dec).decode() != tok:
+                return tok
+            text = dec.decode("utf-8")
+        except Exception:
+            return tok
+        if not text or len(text) > 48 or not any(
+                c.isalnum() for c in text) or not all(
+                c.isprintable() or c in " \t" for c in text):
+            return tok
+        if m.string[m.end():].startswith(" " + text):
+            return tok  # second decode pass: idempotent
+        return tok + " " + text
+    raw = re.sub(r"(?<![A-Za-z0-9+/=_-])"
+                 r"[A-Za-z0-9+/]{2,64}={0,2}"
+                 r"(?![A-Za-z0-9+/=_-])", _b64, raw)
+    _morse = {".-": "a", "-...": "b", "-.-.": "c",
+              "-..": "d", ".": "e", "..-.": "f",
+              "--.": "g", "....": "h", "..": "i",
+              ".---": "j", "-.-": "k", ".-..": "l",
+              "--": "m", "-.": "n", "---": "o",
+              ".--.": "p", "--.-": "q", ".-.": "r",
+              "...": "s", "-": "t", "..-": "u",
+              "...-": "v", ".--": "w", "-..-": "x",
+              "-.--": "y", "--..": "z",
+              ".----": "1", "..---": "2", "...--": "3",
+              "....-": "4", ".....": "5", "-....": "6",
+              "--...": "7", "---..": "8", "----.": "9",
+              "-----": "0"}
+    _morse_words = {"zero", "one", "two", "three", "four",
+                    "five", "six", "seven", "eight", "nine",
+                    "ten", "eleven", "twelve", "thirteen",
+                    "fourteen", "fifteen", "sixteen",
+                    "seventeen", "eighteen", "nineteen",
+                    "twenty", "thirty", "forty", "fifty",
+                    "sixty", "seventy", "eighty", "ninety",
+                    "hundred", "thousand", "million"}
+    def _morse_run(m):
+        groups = re.split(r"[ /]+", m.group(0))
+        if len(groups) > 16 or max(
+                len(g) for g in groups) < 3 or any(
+                g not in _morse for g in groups):
+            return m.group(0)
+        dec = "".join(_morse[g] for g in groups)
+        if dec.isdigit() or dec in _morse_words:
+            if m.string[m.end():].startswith(" " + dec):
+                return m.group(0)
+            return m.group(0) + " " + dec
+        return m.group(0)
+    raw = re.sub(r"(?<![\w.\-])[.\-]{1,5}"
+                 r"(?:[ /]+[.\-]{1,5})*(?![\w.\-])",
+                 _morse_run, raw)
     # Sub-3 digit grouping: 5_00 / 5'00 are 500 (5_000
     # already matched); separator flanked by digits only.
     prev = None
@@ -2674,8 +2749,13 @@ def _absent_words_expr(t):
     # cap (DP is linear in run length). Absent-only.
     def _chunked_words(m):
         chunks = re.findall(r"[^\W\d_]+", m.group(0))
-        if len(chunks) < 2 or all(
-                c in _spaced_words for c in chunks):
+        if len(chunks) < 2 or (all(
+                c in _spaced_words for c in chunks)
+                and not any(
+                    len(chunks[k + 1]) == 1
+                    and chunks[k] + chunks[k + 1]
+                    in _spaced_words
+                    for k in range(len(chunks) - 1))):
             return m.group(0)
         letters = "".join(chunks)
         starts, pos = [], 0
@@ -2699,8 +2779,18 @@ def _absent_words_expr(t):
                 if w in _spaced_words:
                     spans = any(b in bounds
                                 for b in range(i + 1, j))
-                    qual = spans and chunks[
-                        chunk_of[i]] not in _spaced_words
+                    # Cycle 722: single-letter chunk
+                    # completing a lexicon word exactly
+                    # ("eight y" -> eighty; "six ty"
+                    # prose guard unchanged, council
+                    # 722 3/3 on this item).
+                    ci0 = chunk_of[i]
+                    qual = spans and (
+                        chunks[ci0] not in _spaced_words
+                        or (starts[ci0] == i
+                            and ci0 + 1 < len(chunks)
+                            and len(chunks[ci0 + 1]) == 1
+                            and j == starts[ci0 + 1] + 1))
                     cands.append((j, w, len(w), qual))
             ci = chunk_of[i]
             if starts[ci] == i:

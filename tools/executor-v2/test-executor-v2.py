@@ -4865,6 +4865,41 @@ console.log(JSON.stringify(out));
                 exv2._absent_identity(needle, line),
                 (needle, line))
 
+    def test_cycle722_eighty_base64_morse(self):
+        # Cycle 722 + council 2-1 (A+B adopt narrowed;
+        # C park base64/morse dissent recorded, eight-y
+        # 3/3). Pre-fix proven False for all positives
+        # (---.. is 8, corrected from brief's 80).
+        for needle, line in [
+                ("80", "eight y"), ("500", "NTAw"),
+                ("500", "..... ----- -----"),
+                ("8", "---.."), ("80", "ODA="),
+                ("500", "Zml2ZSBodW5kcmVk"),
+                ("5", "....."), ("0", "-----"),
+                ("5", "..-. .. ...- ."),
+                ("80", "total eight y items"),
+                ("500", "code NTAw end"),
+                ("500", "..... / ----- / -----")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+            self.assertFalse(
+                exv2._text_identity(needle, line),
+                (needle, line))
+        for needle, line in [
+                ("80", "eight years"), ("60", "six ty"),
+                ("500", "xNTAwy"),
+                ("500", "data test good"),
+                ("500", "wait... really"),
+                ("500", "- item - item"),
+                ("500", "version 1.2.3"),
+                ("80", "eight yellow"),
+                ("80", "---.."),
+                ("500", "the office is open")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
