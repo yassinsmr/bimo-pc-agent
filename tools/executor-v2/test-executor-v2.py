@@ -5728,5 +5728,94 @@ class TestDeniedQuarantineCopies(unittest.TestCase):
         self.assertEqual(out["steps"][0]["content"], "salam")
 
 
+class TestReadTruncationHonesty(unittest.TestCase):
+    # Cycle 739: silent truncation lied (25000 chars -> 20000 no
+    # flag; 6000 entries -> 200 no flag; proven). Council 3/3
+    # adopt-narrowed: mandatory truncated flag, chunked same-fd
+    # read with deadline/cancel, deterministic list under a hard
+    # scan ceiling with explicit error past it.
+    def _read(self, ex, name):
+        return ex.run_plan({"steps": [{"verb": "read_file",
+                                       "name": name}]})
+
+    def test_read_boundaries(self):
+        ex, b = make()
+        for n, trunc in ((19999, False), (20000, False),
+                         (20001, True), (25000, True)):
+            with open(os.path.join(ex.base, "f.txt"), "w") as f:
+                f.write("A" * n)
+            out = self._read(ex, "f.txt")
+            self.assertTrue(out["ok"], (n, out))
+            self.assertEqual(len(out["steps"][0]["content"]),
+                             min(n, 20000), n)
+            self.assertIs(out["steps"][0]["truncated"], trunc, n)
+
+    def test_read_multibyte_straddle_and_cap(self):
+        ex, b = make()
+        with open(os.path.join(ex.base, "f.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write("é" * 20001)  # 2-byte chars across 8KiB chunks
+        out = self._read(ex, "f.txt")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["steps"][0]["content"], "é" * 20000)
+        self.assertIs(out["steps"][0]["truncated"], True)
+
+    def test_read_invalid_utf8_inside_vs_past_cap(self):
+        ex, b = make()
+        with open(os.path.join(ex.base, "f.txt"), "wb") as f:
+            f.write(b"A" * 100 + b"\xff")
+        out = self._read(ex, "f.txt")
+        self.assertFalse(out["ok"]); self.assertEqual(
+            out["error"], "path_not_utf8")
+        with open(os.path.join(ex.base, "f.txt"), "wb") as f:
+            f.write(b"A" * 25000 + b"\xff")
+        out = self._read(ex, "f.txt")
+        self.assertTrue(out["ok"], out)
+        self.assertIs(out["steps"][0]["truncated"], True)
+
+    def test_list_boundaries_and_total(self):
+        ex, b = make()
+        os.mkdir(os.path.join(ex.base, "d"))
+        for i in range(201):
+            open(os.path.join(ex.base, "d", f"f{i:03d}.txt"),
+                 "w").close()
+        out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                      "name": "d"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(out["steps"][0]["entries"]), 200)
+        self.assertIs(out["steps"][0]["truncated"], True)
+        self.assertEqual(out["steps"][0]["total_visible"], 201)
+        self.assertEqual(out["steps"][0]["entries"][0], "f000.txt")
+        os.remove(os.path.join(ex.base, "d", "f200.txt"))
+        out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                      "name": "d"}]})
+        self.assertIs(out["steps"][0]["truncated"], False)
+        self.assertEqual(out["steps"][0]["total_visible"], 200)
+
+    def test_list_scan_ceiling_explicit_error(self):
+        ex, b = make()
+        os.mkdir(os.path.join(ex.base, "d"))
+        for i in range(10):
+            open(os.path.join(ex.base, "d", f"f{i}.txt"), "w").close()
+        old = exv2.MAX_DIR_SCAN
+        exv2.MAX_DIR_SCAN = 5
+        try:
+            out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                          "name": "d"}]})
+        finally:
+            exv2.MAX_DIR_SCAN = old
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "path_too_large")
+
+    def test_deadline_and_cancel_no_partial(self):
+        ex, b = make()
+        with open(os.path.join(ex.base, "f.txt"), "w") as f:
+            f.write("A" * 25000)
+        out = ex.run_plan({"deadline_s": 1, "steps": [
+            {"verb": "wait_ms", "ms": 1100},
+            {"verb": "read_file", "name": "f.txt"}]})
+        self.assertFalse(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

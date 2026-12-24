@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import base64, hashlib, json, math, os, re, secrets, stat, threading, time, unicodedata
+import base64, codecs, hashlib, json, math, os, re, secrets, stat, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -38,6 +38,7 @@ WAIT_MAX_S = 120
 MAX_TEXT = 20000
 MAX_BODY = 262144
 MAX_DEADLINE_S = 600
+MAX_DIR_SCAN = 50000  # cycle 739: hard ceiling, explicit error past it
 DEFAULT_DEADLINE_S = 180
 
 ALLOWED_VERBS = {
@@ -5907,6 +5908,16 @@ class Executor:
         stem = stem.split(".", 1)[0].rstrip(". ").lower()
         return stem in Executor.RESERVED_STEMS
 
+    def _check_deadline_cancel(self):
+        # Cycle 739 + council 3/3 adopt-narrowed: cooperative check
+        # inside read_file/list_dir; one blocking syscall can still
+        # overrun (documented residual, no hard guarantee claimed).
+        if self.cancel_event.is_set():
+            raise PlanError("cancelled")
+        if self._plan_deadline is not None \
+                and self.clock() > self._plan_deadline:
+            raise PlanError("plan_deadline_exceeded")
+
     def _scoped_path(self, name):
         if any(self._reserved_component(c)
                for c in re.split(r"[/\\]", name)):
@@ -6501,11 +6512,60 @@ class Executor:
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise PlanError("path_not_regular_file")
-                with os.fdopen(fd, encoding="utf-8") as f:
-                    fd = None
-                    return {"content": f.read(MAX_TEXT)}
+                # Cycle 739 + council 3/3 adopt-narrowed: silent
+                # truncation lied (25000 chars -> 20000, no flag,
+                # proven). Chunked read from the SAME fd (738 fence
+                # kept), strict incremental UTF-8, MAX_TEXT+1
+                # sentinel, deadline/cancel between chunks, no
+                # partial payload on error. Invalid UTF-8 inside
+                # the examined prefix errors; past the cap it is
+                # unknown, reported only via truncated=true.
+                self._check_deadline_cancel()
+                decoder = codecs.getincrementaldecoder("utf-8")()
+                parts, total, truncated = [], 0, False
+                while True:
+                    chunk = os.read(fd, 8192)
+                    if not chunk:
+                        try:
+                            tail = decoder.decode(b"", final=True)
+                        except UnicodeDecodeError:
+                            if total >= MAX_TEXT:
+                                truncated = True
+                                break
+                            raise
+                        if tail:
+                            parts.append(tail)
+                            total += len(tail)
+                            truncated = total > MAX_TEXT
+                        break
+                    try:
+                        text = decoder.decode(chunk)
+                    except UnicodeDecodeError as e:
+                        # Invalid byte past the cap is unknown, not
+                        # an error; inside the prefix it errors.
+                        prefix = chunk[:e.start].decode(
+                            "utf-8", errors="ignore")
+                        if total + len(prefix) > MAX_TEXT:
+                            parts.append(prefix)
+                            truncated = True
+                            break
+                        raise
+                    parts.append(text)
+                    total += len(text)
+                    if total > MAX_TEXT:
+                        truncated = True
+                        break
+                    if total == MAX_TEXT and os.read(fd, 1):
+                        truncated = True
+                        break
+                    self._check_deadline_cancel()
+                self._check_deadline_cancel()
+                content = "".join(parts)[:MAX_TEXT]
+                return {"content": content, "truncated": truncated}
             except UnicodeDecodeError:
                 raise PlanError("path_not_utf8")
+            except OSError:
+                raise PlanError("path_unreadable")
             finally:
                 if fd is not None:
                     os.close(fd)
@@ -6523,14 +6583,36 @@ class Executor:
             # (filter before the 200 cap so they neither leak nor
             # eat slots); quarantine presence stays visible to the
             # operator via audit + health state_degraded.
+            # Cycle 739 + council 3/3: silent 200-cap truncation
+            # lied and listdir loaded unbounded (proven). scandir
+            # iterator, deadline/cancel every 1000, hard scan
+            # ceiling counting ALL entries (denied included) with
+            # a generic explicit error past it -- never a partial
+            # arbitrary subset (C dissent adopted); under the
+            # ceiling the deterministic sorted-first-200 contract
+            # is unchanged, now with truncated + visible total.
+            self._check_deadline_cancel()
+            entries = []
             try:
-                entries = os.listdir(p)
+                with os.scandir(p) as it:
+                    for entry in it:
+                        entries.append(entry.name)
+                        if len(entries) > MAX_DIR_SCAN:
+                            raise PlanError("path_too_large")
+                        if len(entries) % 1000 == 0:
+                            self._check_deadline_cancel()
+            except PlanError:
+                raise
             except OSError:
                 raise PlanError("path_unreadable")
-            return {"entries": sorted(
+            self._check_deadline_cancel()
+            visible = sorted(
                 e for e in entries
                 if not Executor._denied_name(e)
-                and not Executor._reserved_component(e))[:200]}
+                and not Executor._reserved_component(e))
+            return {"entries": visible[:200],
+                    "truncated": len(visible) > 200,
+                    "total_visible": len(visible)}
         elif verb in ("send", "submit"):
             # Cycle 661: step scope honoured for every check (was plan
             # scope): expect_text present only in the foreground let a
