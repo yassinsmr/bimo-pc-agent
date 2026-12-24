@@ -6916,6 +6916,106 @@ class TestStopClaimRelease755(unittest.TestCase):
         self.assertEqual(out["error"], "stop_flag")
         self.assertFalse(out["claim_released"])  # no claim to free
 
+    def test_claim_save_failure_retryable_no_stuck_started(self):
+        # Cycle 756 (proven): claim-save OSError escaped run_plan,
+        # zero steps, plan_id stuck started, resubmit duplicate.
+        ex, b = make()
+        orig = ex._save
+        ex._save = lambda path, data: (_ for _ in ()).throw(
+            OSError("disk full"))
+        plan = {"plan_id": "l756a", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200}]}
+        out = ex.run_plan(plan)
+        self.assertEqual(out["error"], "ledger_unavailable")
+        self.assertTrue(out["ledger_degraded"])
+        self.assertEqual(b.clicks, [])
+        self.assertNotIn("l756a", ex.executed)  # no in-memory claim
+        self.assertTrue(ex._ledger_degraded)
+        ex._save = orig
+        out = ex.run_plan(plan)  # retryable after fix
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(b.clicks, [(100, 200)])
+        self.assertFalse(ex._ledger_degraded)  # latch cleared by save
+
+    def test_done_save_failure_ok_stands_latch_blocks_next(self):
+        ex, b = make()
+        orig = ex._save
+        calls = [0]
+        def flaky(path, data):
+            calls[0] += 1
+            if calls[0] >= 2:
+                raise OSError("disk full")
+            return orig(path, data)
+        ex._save = flaky
+        plan = {"plan_id": "l756b", "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator",
+             "x": 100, "y": 200}]}
+        out = ex.run_plan(plan)
+        self.assertTrue(out["ok"], out)  # never flipped, no 500
+        self.assertTrue(out["ledger_degraded"])
+        self.assertEqual(b.clicks, [(100, 200)])
+        # same-process resubmit still duplicate from memory
+        self.assertEqual(ex.run_plan(plan)["error"],
+                         "duplicate_plan_id")
+        # next plan refused while disk still failing (latch blocks)
+        out = ex.run_plan({"plan_id": "l756c", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertEqual(out["error"], "ledger_unavailable")
+        ex._save = orig
+        out = ex.run_plan({"plan_id": "l756c", "steps": [
+            {"verb": "assert_text", "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertFalse(ex._ledger_degraded)
+        # retained done record flushed by the successful save
+        self.assertEqual(json.load(open(ex.plans_file))["l756b"]
+                         ["status"], "done")
+
+    def test_observe_before_save_failure_preserves_error(self):
+        ex, b = make()
+        def boom(scope, limit):
+            raise RuntimeError("no_foreground_window")
+        b.texts = boom
+        orig = ex._save
+        def save(path, data):
+            if data.get("l756d", {}).get("status") == "failed":
+                raise OSError("disk full")
+            return orig(path, data)
+        ex._save = save
+        out = ex.run_plan({"plan_id": "l756d", "observe": "diff",
+                           "steps": [{"verb": "assert_text",
+                                      "text": "Calculator"}]})
+        self.assertFalse(out["ok"])
+        self.assertNotEqual(out["error"], "ledger_unavailable")
+        self.assertTrue(out["ledger_degraded"])
+        self.assertIn("l756d", ex.executed)  # burn stands
+
+    def test_cache_save_failure_never_masks_refusal(self):
+        ex, b = make(ttl=0.01)
+        out = ex.run_plan({"plan_id": "l756e", "steps": [
+            {"verb": "cache_selector", "cache_key": "btn",
+             "x": 100, "y": 200, "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        time.sleep(0.02)
+        orig = ex._save
+        def save(path, data):
+            if path == ex.cache_file:
+                raise OSError("disk full")
+            return orig(path, data)
+        ex._save = save
+        out = ex.run_plan({"plan_id": "l756f", "steps": [
+            {"verb": "click_cached", "cache_key": "btn",
+             "expect_text": "Calculator"}]})
+        self.assertEqual(out["steps"][0]["error"], "cache_expired")
+        self.assertTrue(ex._cache_degraded)
+        self.assertFalse(ex._ledger_degraded)  # separate latch
+        self.assertEqual(b.clicks, [])
+        # cache_selector still succeeds on in-memory cache
+        out = ex.run_plan({"plan_id": "l756g", "steps": [
+            {"verb": "cache_selector", "cache_key": "btn2",
+             "x": 100, "y": 200, "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

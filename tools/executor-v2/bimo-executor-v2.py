@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import base64, codecs, json, math, os, re, secrets, socket, stat, sys, tempfile, threading, time, unicodedata
+import base64, codecs, copy, json, math, os, re, secrets, socket, stat, sys, tempfile, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -5617,6 +5617,13 @@ class Executor:
         # oversize macros file defaults in memory only, untouched.
         self._ledger_corrupt = False
         self._audit_degraded = False
+        # Cycle 756: sticky persistence latches (health-visible).
+        # Ledger latch clears only on a successful ledger save --
+        # every ledger save writes the whole current snapshot under
+        # plan_lock, so it always flushes any retained done record;
+        # a cache save never clears it (separate latch, council B).
+        self._ledger_degraded = False
+        self._cache_degraded = False
         self._audit_lock = threading.RLock()  # cycle 745: rotation atomicity
         self.executed = {}
         if os.path.exists(self.plans_file):
@@ -5667,6 +5674,41 @@ class Executor:
         # the old predictable "<path>.tmp" symlink truncated victims.
         _atomic_write_text(path, json.dumps(data, ensure_ascii=False,
                                             indent=1))
+
+    def _save_ledger(self, data):
+        # Cycle 756 (proven): unguarded ledger _save raised out of
+        # run_plan -- claim-save failure stuck plan_id 'started'
+        # with zero steps (resubmit duplicate forever), done-save
+        # failure turned a landed click into HTTP 500 (invites
+        # non-idempotent retry) and skipped terminal audit.
+        # Council 3/3 adopt-narrowed: never raise; failure sets the
+        # sticky latch, success (whole-snapshot write under
+        # plan_lock) clears it. _atomic_write_text raises only
+        # before os.replace, so a failed claim save left the old
+        # ledger intact and the refusal is honestly retryable;
+        # directory-fsync durability stays best-effort (parked).
+        try:
+            self._save(self.plans_file, data)
+        except Exception:
+            self._ledger_degraded = True
+            return False
+        self._ledger_degraded = False
+        return True
+
+    def _save_cache(self):
+        # Cycle 756: cache is disposable and click_cached re-binds
+        # identity live before clicking (load-bearing), so a cache
+        # save failure must never mask a refusal category or fail
+        # a step whose in-memory update succeeded. OSError only --
+        # serialization bugs still surface. Separate latch: cache
+        # trouble is a canary, not ledger degradation.
+        try:
+            self._save(self.cache_file, self.cache)
+        except OSError:
+            self._cache_degraded = True
+            return False
+        self._cache_degraded = False
+        return True
 
     def audit(self, record, clears_degraded=False):
         # Cycle 742 + council: never append through a link or into a
@@ -6228,20 +6270,14 @@ class Executor:
                  "stage": stage, "capture_done": capture_done}):
             new = dict(self.executed)
             new.pop(plan_id, None)
-            try:
-                self._save(self.plans_file, new)
-            except Exception:
-                pass  # fall through: burn stands, fail closed
-            else:
+            if self._save_ledger(new):
                 self.executed = new
                 self._stop_releases += 1
                 return True
+            # fall through: burn stands, fail closed, latch set
         self.executed[plan_id] = {"ts": self.clock(),
                                   "status": "failed"}
-        try:
-            self._save(self.plans_file, self.executed)
-        except Exception:
-            pass  # in-memory burn stands; never mask the result
+        self._save_ledger(self.executed)  # in-memory burn stands
         return False
 
     def _check_deadline_cancel(self):
@@ -6304,7 +6340,7 @@ class Executor:
         # click_cached re-binds against the live element.
         self.cache[key] = {"x": x, "y": y, "scope": scope, "ts": self.clock(),
                            "label": label, "type": etype}
-        self._save(self.cache_file, self.cache)
+        self._save_cache()
 
     def cache_get(self, key, scope=None):
         if key not in self.cache:
@@ -6323,7 +6359,7 @@ class Executor:
             # Council 678: pre-678 entries carry no verified label;
             # unverified coords must not survive the fix.
             del self.cache[key]
-            self._save(self.cache_file, self.cache)
+            self._save_cache()
             raise PlanError("cache_stale_recache_required")
         if not isinstance(e, dict) or not _num(e.get("x")) \
                 or not _num(e.get("y")) or not _num(e.get("ts")) \
@@ -6334,7 +6370,7 @@ class Executor:
                 or len(e["label"]) > 160 \
                 or not isinstance(e.get("type", ""), str):
             del self.cache[key]
-            self._save(self.cache_file, self.cache)
+            self._save_cache()
             raise PlanError("cache_corrupt")
         # Cycle 660: the cache claimed scope binding but never enforced
         # it -- coords cached under scope "Settings" were clicked by a
@@ -6345,7 +6381,7 @@ class Executor:
             raise PlanError("cache_scope_mismatch")
         if self.clock() - e["ts"] > self.cache_ttl_s:
             del self.cache[key]
-            self._save(self.cache_file, self.cache)
+            self._save_cache()
             raise PlanError("cache_expired")
         return e
 
@@ -6635,7 +6671,7 @@ class Executor:
                     raise PlanError("click_cached_identity_mismatch")
             except PlanError:
                 self.cache.pop(s["cache_key"], None)
-                self._save(self.cache_file, self.cache)
+                self._save_cache()
                 raise
             if s.get("confirmed") is not True and \
                     CdpRoute._dangerous_label(el["text"]):
@@ -7107,30 +7143,47 @@ class Executor:
                 self.audit({"plan_id": plan_id, "ok": False, "error": "duplicate_plan_id"})
                 return {"ok": False, "error": "duplicate_plan_id", "steps": [],
                         "total_ms": 0, "diff": [], "version": VERSION}
-            # claim BEFORE execution: crash mid-plan cannot replay
-            self.executed[plan_id] = {"ts": self.clock(), "status": "started"}
-            if len(self.executed) > 1000:  # prune oldest finished
+            # Claim BEFORE execution: crash mid-plan cannot replay.
+            # Cycle 756: claim+prune on a deep copy, save, commit
+            # only on success (plan_lock serializes run_plan, so no
+            # lost-update race). Save failure = ledger_unavailable,
+            # zero steps, no in-memory claim, retryable after the
+            # operator fixes the disk -- never a stuck 'started'.
+            # The claim save doubles as the degraded-latch probe:
+            # its whole-snapshot write flushes any retained done
+            # record, and failure refuses the new plan (council
+            # A/C: degraded must block, not just flag).
+            claimed = copy.deepcopy(self.executed)
+            claimed[plan_id] = {"ts": self.clock(), "status": "started"}
+            if len(claimed) > 1000:  # prune oldest finished
                 # Cycle 669: entries missing "ts" (older/hand-edited
                 # state) raised KeyError out of run_plan here, after
                 # the claim -- HTTP 500, plan stuck "started". A
                 # malformed entry sorts oldest; its mere presence
                 # still blocks replay of that plan_id above.
                 def _ts(k):
-                    v = self.executed[k]
+                    v = claimed[k]
                     ts = v.get("ts") if isinstance(v, dict) else None
                     return ts if isinstance(ts, (int, float)) \
                         and not isinstance(ts, bool) and math.isfinite(ts) else 0
-                for k in sorted(self.executed, key=_ts)[:200]:
+                for k in sorted(claimed, key=_ts)[:200]:
                     if k == plan_id:
                         continue
-                    v = self.executed[k]
+                    v = claimed[k]
                     # Council 669: malformed (unknown-age) entries are
                     # replay evidence -- never pruned silently; only
                     # well-formed finished entries are pruned.
                     if isinstance(v, dict) and _ts(k) > 0 \
                             and v.get("status") != "started":
-                        del self.executed[k]
-            self._save(self.plans_file, self.executed)
+                        del claimed[k]
+            if not self._save_ledger(claimed):
+                self.audit({"plan_id": plan_id, "ok": False,
+                            "error": "ledger_unavailable",
+                            "stage": "claim", "steps_run": 0})
+                return {"ok": False, "error": "ledger_unavailable",
+                        "steps": [], "total_ms": 0, "diff": [],
+                        "version": VERSION, "ledger_degraded": True}
+            self.executed = claimed
         # Cycle 669: only clear a cancel that predates this plan. A
         # cancel that arrived during validation/claiming stops this
         # plan before any step (atomic check-and-clear vs cancel()).
@@ -7180,16 +7233,23 @@ class Executor:
             before = self.backend.texts(scope, limit) if observe == "diff" else []
         except Exception as e:
             err = _sanitize_error(e)
+            # Cycle 756: guarded settle -- save failure must not
+            # mask the original error (proven OSError escaped);
+            # burn stands in memory, latch carries the failure.
             if plan_id:
                 self.executed[plan_id] = {"ts": self.clock(), "status": "failed"}
-                self._save(self.plans_file, self.executed)
+                self._save_ledger(self.executed)
             self.audit({"plan_id": plan_id, "ok": False, "error": err,
                         "stage": "observe_before", "steps_run": 0,
                         "steps_total": len(steps),
+                        "ledger_degraded": self._ledger_degraded,
                         "ms": round((time.time() - t0) * 1000)})
-            return {"ok": False, "error": err, "stopped_at": None,
-                    "steps": [], "total_ms": round((time.time() - t0) * 1000),
-                    "diff": [], "version": VERSION}
+            out = {"ok": False, "error": err, "stopped_at": None,
+                   "steps": [], "total_ms": round((time.time() - t0) * 1000),
+                   "diff": [], "version": VERSION}
+            if self._ledger_degraded:
+                out["ledger_degraded"] = True
+            return out
         results, ok, err, stopped_at = [], True, None, None
         steps_attempted = 0  # cycle 755: run_step entries
         for i, s in enumerate(steps):
@@ -7418,9 +7478,16 @@ class Executor:
             out["stop_flag"] = True  # cycle 754: completed-but-halted
         claim_released = False
         if plan_id and ok:
+            # Cycle 756: done-save failure never flips ok (steps
+            # landed; false failure invites non-idempotent retry)
+            # and never escapes as 500 -- in-memory done stands
+            # (same-process resubmit still duplicate), latch +
+            # ledger_degraded carry it, terminal audit still runs.
+            # Restart before a later successful save loses the
+            # done record: parked residual, flag is the warning.
             self.executed[plan_id] = {"ts": self.clock(),
                                       "status": "done"}
-            self._save(self.plans_file, self.executed)
+            self._save_ledger(self.executed)
         elif plan_id:
             # cycle 755: STOP at loop boundary i=0 (zero run_step
             # entries) releases; anything attempted stays burned
@@ -7429,11 +7496,15 @@ class Executor:
                 capture_done=(observe == "diff"))
         if err == "stop_flag":
             out["claim_released"] = claim_released
+        if self._ledger_degraded:
+            out["ledger_degraded"] = True
         if not self.audit({"plan_id": plan_id, "ok": ok, "error": err, "stopped_at": stopped_at,
                     "steps_run": len(results), "steps_total": len(steps), "ms": total_ms,
                     "verbs": [s["verb"] for s in steps],
                     **({"claim_released": claim_released}
                        if err == "stop_flag" else {}),
+                    **({"ledger_degraded": True}
+                       if self._ledger_degraded else {}),
                     "text_len_buckets": [
                         _len_bucket(s["text"]) if s.get("text") is not None
                         else None for s in steps]}):
@@ -7643,7 +7714,9 @@ def make_server(base=None, port=PORT, backend=None, cdp=None):
                 return self._send(401, {"ok": False, "error": "unauthorized"})
             self._send(200, {"ok": True, "service": "bimo-executor",
                              "version": VERSION, "port": port, "bind": "127.0.0.1",
-                             "state_degraded": ex._ledger_corrupt or ex._audit_degraded,
+                             "state_degraded": ex._ledger_corrupt or ex._audit_degraded or ex._ledger_degraded,
+                             "ledger_degraded": ex._ledger_degraded,
+                             "cache_degraded": ex._cache_degraded,
                              "stop_flag": ex._stop_flag(),
                              "stop_flag_stat_error": ex._stop_stat_error,
                              "stop_refusals": ex._stop_refusals,
