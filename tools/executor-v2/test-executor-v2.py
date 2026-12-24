@@ -1551,6 +1551,40 @@ class TestNamedScopeMustBeForeground(unittest.TestCase):
         self.assertEqual(b.keys, []); self.assertEqual(b.sent, [])
 
 
+class TestScopeSegmentIdentity(unittest.TestCase):
+    # Cycle 736: scope was substring identity -- "Alice" matched
+    # "Malice - Chat", "b" matched "Bob - Chat" (proven). Whole
+    # title or whole spaced-separator segment only, council 2-1.
+    def test_predicate_matrix(self):
+        m = exv2._title_matches_scope
+        for title, scope in [("Malice - Chat", "Alice"),
+                             ("Bob - Chat", "b"),
+                             ("Alice Smith - Chat", "Alice"),
+                             ("Notepad tips - Chrome", "Notepad"),
+                             ("Mary-Jane - Chat", "Mary"),
+                             ("Mary-Jane - Chat", "Jane"),
+                             ("Alice: WhatsApp", "Alice")]:
+            self.assertFalse(m(title, scope), (title, scope))
+        for title, scope in [("WhatsApp - Alice", "Alice"),
+                             ("Settings", "Settings"),
+                             ("Mary-Jane - Chat", "Mary-Jane"),
+                             ("Alice (2) - WhatsApp", "Alice"),
+                             ("(3) WhatsApp - Alice", "WhatsApp"),
+                             ("WhatsApp - Alice", "WhatsApp - Alice"),
+                             ("WHATSAPP - ALICE", "alice"),
+                             ("Draft - Notepad - Chrome", "notepad")]:
+            self.assertTrue(m(title, scope), (title, scope))
+
+    def test_send_scope_substring_of_foreground_refused(self):
+        ex, b = make({"foreground": ["Malice - Chat", "Alice", "hi"]})
+        out = ex.run_plan({"plan_id": "seg1", "steps": [
+            {"verb": "send", "text": "hi", "confirmed": True,
+             "expect_text": "Alice", "scope": "Alice"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("scope_not_foreground", out["error"])
+        self.assertEqual(b.typed, []); self.assertEqual(b.sent, [])
+
+
 class TestCdpUrlIdentity(unittest.TestCase):
     # Cycle 671: expect_url was a substring test -- expecting
     # "example.test" clicked on example.test.evil.test, on

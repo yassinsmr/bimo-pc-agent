@@ -292,6 +292,37 @@ def _strip_marks(text):
     return "".join(out)
 
 
+# Cycle 736 + council 2-1 (C park dissent recorded): named-scope
+# identity was substring -- scope "Alice" unique-matched foreground
+# "Malice - Chat", "b" matched "Bob - Chat", "Alice" matched
+# "Alice Smith - Chat" (proven), so a send verified+delivered to a
+# uniquely wrong window. Scope now equals the whole title or a whole
+# spaced-separator segment. This is TITLE identity only, never
+# anti-spoofing/recipient identity: "Draft - Notepad - Chrome"
+# segment-matches scope "notepad" by design; app intent composes
+# with cycle-735 process identity. Bare hyphens never split
+# (Mary-Jane stays one segment); unread-count decoration at segment
+# edges is presentation, stripped; no minimum length (segment
+# equality already kills "b" -> "Bob").
+_SCOPE_SEP_RE = re.compile(r"\s+[-\u2013\u2014|\u00b7\u2022]\s+")
+_SCOPE_COUNT_RE = re.compile(r"^(?:\(\d+\)|\[\d+\])\s+|\s+(?:\(\d+\)|\[\d+\])$")
+
+
+def _scope_norm(text):
+    return " ".join(_strip_marks(text).casefold().split())
+
+
+def _title_matches_scope(title, scope):
+    sc = _SCOPE_COUNT_RE.sub("", _scope_norm(scope)).strip()
+    if not sc:
+        return False
+    whole = _scope_norm(title)
+    if whole == sc or _SCOPE_COUNT_RE.sub("", whole).strip() == sc:
+        return True
+    return any(_SCOPE_COUNT_RE.sub("", seg).strip() == sc
+               for seg in _SCOPE_SEP_RE.split(whole))
+
+
 # Cycle 690 + council 3/3: one text-hygiene predicate for every
 # text-entry verb. type_paste closed this class in 675/682 but
 # send/submit/cdp_type never inherited it -- proven: send pasted
@@ -4304,12 +4335,11 @@ class FakeBackend:
     def scope_is_unique_foreground(self, scope):
         # Cycle 670 council: substring is not identity -- scope must
         # match exactly one window title and it must be foreground.
-        needle = scope.lower()
         fg = self._foreground_title()
         titles = [fg] + [v[0] for k, v in self.windows.items()
                          if k != "foreground" and v]
-        matches = [t for t in titles if needle in t.lower()]
-        return len(matches) == 1 and needle in fg.lower()
+        matches = [t for t in titles if _title_matches_scope(t, scope)]
+        return len(matches) == 1 and _title_matches_scope(fg, scope)
     def screenshot(self, path): return None
     def ocr(self, scope="foreground"):
         if self.ocr_lines is None:
@@ -4351,10 +4381,9 @@ class WindowsBackend:
         # grew with every open window even when the match was first.
         # Identical result: same order, same first two matches, same
         # window_not_found when none match (full scan still paid then).
-        needle = scope.lower()
         match = []
         for w in wins:
-            if needle in (w.window_text() or "").lower():
+            if _title_matches_scope(w.window_text() or "", scope):
                 match.append(w)
                 if len(match) >= 2:
                     break
