@@ -4735,27 +4735,43 @@ class WindowsBackend:
         # 0.3s, so focus was both slower AND unproven. UIA scan + set_focus
         # only if the app has not foregrounded itself within 0.5s, retried
         # every 0.5s until the same 8s deadline (fail closed, unchanged).
-        hint = APP_RECIPES[recipe]["title_hint"].lower()
+        hint = APP_RECIPES[recipe]["title_hint"]
         deadline = time.time() + 8
         next_scan = time.time() + 0.5
+        strict_seen = 0
         while time.time() < deadline:
-            if hint in self._foreground_title().lower():
+            # Cycle 734 council 3/3: substring proof was false identity
+            # ("Notepad tips - Chrome" proved notepad). Same strict
+            # exact/suffix rule as close() (674); set_focus fallback
+            # only on a UNIQUE strict match -- first-match/ambiguous
+            # focus is an identity guess, fail closed at deadline.
+            if self._title_matches_app(self._foreground_title(), hint):
                 return
             if time.time() >= next_scan:
                 next_scan = time.time() + 0.5
                 try:
                     from pywinauto import Desktop
-                    for w in Desktop(backend="uia").windows():
+                    wins = Desktop(backend="uia").windows()
+                    titles = []
+                    for w in wins:
                         try:
-                            if hint in (w.window_text() or "").lower():
-                                w.set_focus()
-                                break
+                            titles.append(w.window_text() or "")
                         except Exception:
-                            pass
+                            titles.append("")
+                    idx, strict_seen = self._unique_focus_target(titles, hint)
+                    if idx is not None:
+                        wins[idx].set_focus()
                 except Exception:
                     pass
             time.sleep(0.02)
-        raise PlanError(f"app_focus_failed:{recipe}")
+        raise PlanError(f"app_focus_failed:{recipe}:strict_candidates={strict_seen}")
+
+    @classmethod
+    def _unique_focus_target(cls, titles, hint):
+        """(index|None, strict_count): focus only a unique strict match."""
+        hits = [i for i, t in enumerate(titles)
+                if cls._title_matches_app(t, hint)]
+        return (hits[0] if len(hits) == 1 else None), len(hits)
 
     @staticmethod
     def _title_matches_app(title, hint):

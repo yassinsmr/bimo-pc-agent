@@ -5488,5 +5488,35 @@ console.log(JSON.stringify(out));
         self.assertEqual(hits, expected)
 
 
+class TestLaunchStrictIdentity734(unittest.TestCase):
+    """Cycle 734: launch substring proof false-passed Chrome titles
+    mentioning the app; strict exact/suffix + unique focus target."""
+
+    def test_adversarial_titles_do_not_prove(self):
+        for title, hint in [("Notepad tips - Chrome", "Notepad"),
+                            ("Calculator history - Chrome", "Calculator"),
+                            ("My File Explorer notes - Notepad",
+                             "File Explorer")]:
+            self.assertFalse(
+                exv2.WindowsBackend._title_matches_app(title, hint), title)
+
+    def test_legit_titles_prove(self):
+        for title, hint in [("Calculator", "Calculator"),
+                            ("Untitled - Notepad", "Notepad"),
+                            ("Home - File Explorer", "File Explorer")]:
+            self.assertTrue(
+                exv2.WindowsBackend._title_matches_app(title, hint), title)
+
+    def test_unique_focus_target(self):
+        f = exv2.WindowsBackend._unique_focus_target
+        self.assertEqual(f(["Chrome", "Untitled - Notepad"], "Notepad"),
+                         (1, 1))
+        self.assertEqual(f(["Untitled - Notepad", "Draft - Notepad"],
+                           "Notepad"), (None, 2))
+        self.assertEqual(f(["Notepad tips - Chrome"], "Notepad"),
+                         (None, 0))
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
