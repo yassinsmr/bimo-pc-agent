@@ -5672,6 +5672,51 @@ class TestDeniedQuarantineCopies(unittest.TestCase):
         self.assertNotIn("token.txt", entries)
         self.assertFalse(any("corrupt-2026" in e for e in entries))
 
+    def test_read_file_fifo_refused_not_hung(self):
+        # Cycle 738: FIFO in base hung read_file past deadline.
+        ex, b = make()
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no mkfifo")
+        os.mkfifo(os.path.join(ex.base, "pipe.txt"))
+        out = ex.run_plan({"steps": [{"verb": "read_file",
+                                      "name": "pipe.txt"}]})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "path_not_regular_file")
+
+    def test_reserved_device_names_denied(self):
+        ex, b = make()
+        for name in ("con", "CON.txt", "nul", "aux.txt", "com1",
+                     "lpt1.txt", "nul:$DATA", "con.", "con ",
+                     "com¹", "conin$", "dir/con/x.txt", "prn"):
+            out = ex.run_plan({"steps": [{"verb": "read_file",
+                                          "name": name}]})
+            self.assertFalse(out["ok"], (name, out))
+            self.assertEqual(out["error"], "path_denied", (name, out))
+        # Ordinary lookalikes stay readable.
+        with open(os.path.join(ex.base, "console.txt"), "w") as f:
+            f.write("ok")
+        out = ex.run_plan({"steps": [{"verb": "read_file",
+                                      "name": "console.txt"}]})
+        self.assertTrue(out["ok"], out)
+
+    def test_read_dir_and_list_file_named_errors(self):
+        ex, b = make()
+        os.makedirs(os.path.join(ex.base, "sub"))
+        with open(os.path.join(ex.base, "note.txt"), "w") as f:
+            f.write("x")
+        out = ex.run_plan({"steps": [{"verb": "read_file",
+                                      "name": "sub"}]})
+        self.assertEqual(out["error"], "path_not_regular_file")
+        out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                      "name": "note.txt"}]})
+        self.assertEqual(out["error"], "path_not_directory")
+        out = ex.run_plan({"steps": [{"verb": "read_file",
+                                      "name": "missing.txt"}]})
+        self.assertEqual(out["error"], "path_not_found")
+        out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                      "name": "sub"}]})
+        self.assertTrue(out["ok"], out)
+
     def test_ordinary_corrupt_still_readable(self):
         ex, b = make()
         with open(os.path.join(ex.base, "note.txt.corrupt-x"),

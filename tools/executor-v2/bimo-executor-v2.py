@@ -26,7 +26,7 @@ not independent proof of his confirmation.
   plans themselves are serialized with a lock.
 Reversible: stop scheduled task / delete Documents\\BIMO\\executor.
 """
-import base64, hashlib, json, math, os, re, secrets, threading, time, unicodedata
+import base64, hashlib, json, math, os, re, secrets, stat, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.1.0"
@@ -5891,7 +5891,26 @@ class Executor:
             r"(?:tmp|corrupt)(?:[.\-].*)?$", n[len(d) + 1:])
             for d in Executor.DENIED_FILES)
 
+    # Cycle 738 + council 3/3 adopt-narrowed: Windows reserved device
+    # names open devices, not files -- read_file "con" blocks on
+    # keyboard input past any plan deadline (FIFO in base proven to
+    # hang the same way). Lexical, per-component, pre-touch: stem
+    # before "." or ":" (ADS), trailing dots/spaces stripped as
+    # Win32 strips them, superscript COM/LPT variants included.
+    RESERVED_STEMS = ({"con", "prn", "aux", "nul", "conin$", "conout$"}
+                      | {f"com{d}" for d in "0123456789¹²³"}
+                      | {f"lpt{d}" for d in "0123456789¹²³"})
+
+    @staticmethod
+    def _reserved_component(component):
+        stem = component.split(":", 1)[0].rstrip(". ")
+        stem = stem.split(".", 1)[0].rstrip(". ").lower()
+        return stem in Executor.RESERVED_STEMS
+
     def _scoped_path(self, name):
+        if any(self._reserved_component(c)
+               for c in re.split(r"[/\\]", name)):
+            raise PlanError("path_denied")
         if self._denied_name(os.path.basename(name)):
             raise PlanError("path_denied")
         p = os.path.realpath(os.path.join(self.base, name))
@@ -5899,7 +5918,8 @@ class Executor:
         # a symlink inside the base pointing at token.txt / the audit
         # log read them in full (proven: link name passed, secret
         # returned). The resolved target's name must be checked too.
-        if self._denied_name(os.path.basename(p)):
+        if self._denied_name(os.path.basename(p)) \
+                or self._reserved_component(os.path.basename(p)):
             raise PlanError("path_denied")
         base = os.path.realpath(self.base)
         if os.path.commonpath([p, base]) != base:
@@ -6455,17 +6475,62 @@ class Executor:
             return {"branch": "then" if present else "else", "sub_steps": len(done)}
         elif verb == "read_file":
             p = self._scoped_path(s["name"])
-            with open(p, encoding="utf-8") as f:
-                return {"content": f.read(MAX_TEXT)}
+            # Cycle 738 + council 3/3: plain open() on a FIFO/device
+            # blocks forever -- deadline is only checked between
+            # steps (proven hang). Pre-stat rejects non-regular
+            # (incl. symlink-to-FIFO) before touching; O_NONBLOCK +
+            # fstat on the handle closes the swap race; raw OSError
+            # maps to PlanError codes. Runtime check is
+            # authoritative; validation stays lexical.
+            try:
+                st = os.stat(p)
+            except FileNotFoundError:
+                raise PlanError("path_not_found")
+            except OSError:
+                raise PlanError("path_unreadable")
+            if not stat.S_ISREG(st.st_mode):
+                raise PlanError("path_not_regular_file")
+            try:
+                fd = os.open(p, os.O_RDONLY
+                             | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_BINARY", 0))
+            except FileNotFoundError:
+                raise PlanError("path_not_found")
+            except OSError:
+                raise PlanError("path_unreadable")
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise PlanError("path_not_regular_file")
+                with os.fdopen(fd, encoding="utf-8") as f:
+                    fd = None
+                    return {"content": f.read(MAX_TEXT)}
+            except UnicodeDecodeError:
+                raise PlanError("path_not_utf8")
+            finally:
+                if fd is not None:
+                    os.close(fd)
         elif verb == "list_dir":
             p = self._scoped_path(s["name"])
+            try:
+                st = os.stat(p)
+            except FileNotFoundError:
+                raise PlanError("path_not_found")
+            except OSError:
+                raise PlanError("path_unreadable")
+            if not stat.S_ISDIR(st.st_mode):
+                raise PlanError("path_not_directory")
             # Cycle 737: denied/quarantine names are not enumerated
             # (filter before the 200 cap so they neither leak nor
             # eat slots); quarantine presence stays visible to the
             # operator via audit + health state_degraded.
+            try:
+                entries = os.listdir(p)
+            except OSError:
+                raise PlanError("path_unreadable")
             return {"entries": sorted(
-                e for e in os.listdir(p)
-                if not Executor._denied_name(e))[:200]}
+                e for e in entries
+                if not Executor._denied_name(e)
+                and not Executor._reserved_component(e))[:200]}
         elif verb in ("send", "submit"):
             # Cycle 661: step scope honoured for every check (was plan
             # scope): expect_text present only in the foreground let a
