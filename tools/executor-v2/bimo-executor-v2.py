@@ -4052,6 +4052,60 @@ def _folded_contains(needle, line):
     return bool(n) and n in _folded(line)
 
 
+def _absent_morph_contains(needle, line):
+    """Cycle 730 + council 2-1 (C keep-substring dissent
+    recorded): raw substring false-aborted assert_absent
+    on benign screens -- format/information, error/terror,
+    cat/category, sign/design, port/important,
+    file/profile, art/start all proven substring-only.
+    Morphological leg instead: needle token window aligns
+    contiguously, each pair whole-token [prefix]+stem+
+    [suffix], prefixes un/non/re/auto/over/pre (de/in/im/
+    pro/dis excluded: design/information/important/
+    profile/disconnect stay pass, parked), inflectional
+    suffixes s/es/d/ed/ing only (derivational er/ion/
+    ment parked: deletion/printer pass, recorded loss).
+    Stem variants: e-drop before d/ed/ing (saving --
+    substring never caught it, tightening), doubled
+    consonant before ed/ing (formatting), y->i before
+    es/ed. Short/non-alpha needle tokens: identity only.
+    Council-693 kept: save/Unsaved, delete/deleted,
+    error/errors still fail absent."""
+    nt = _ordered_tokens(needle)
+    lt = _ordered_tokens(line)
+    if not nt or len(nt) > len(lt):
+        return False
+
+    def _pair(n, t):
+        if n == t:
+            return True
+        if len(n) < 3 or not n.isalpha() or not t.isalpha():
+            return False
+        stems = [(n, ("", "s", "es", "d", "ed", "ing"))]
+        if n.endswith("e"):
+            stems.append((n[:-1], ("d", "ed", "ing")))
+        if len(n) >= 3 and n[-1] not in "aeiouwxy" \
+                and n[-2] in "aeiou" and n[-3] not in "aeiou":
+            stems.append((n + n[-1], ("ed", "ing")))
+        if n.endswith("y") and len(n) >= 3 \
+                and n[-2] not in "aeiou":
+            stems.append((n[:-1] + "i", ("es", "ed")))
+        for prefix in ("", "un", "non", "re", "auto",
+                       "over", "pre"):
+            if prefix and not t.startswith(prefix):
+                continue
+            rest = t[len(prefix):]
+            for stem, suffixes in stems:
+                if rest.startswith(stem) and \
+                        rest[len(stem):] in suffixes:
+                    return True
+        return False
+
+    return any(all(_pair(nt[k], lt[i + k])
+                   for k in range(len(nt)))
+               for i in range(len(lt) - len(nt) + 1))
+
+
 def _hash(t):
     return hashlib.sha256(str(t).encode("utf-8")).hexdigest()[:16]
 
@@ -5974,13 +6028,16 @@ class Executor:
                 raise PlanError("assert_absent_truncated_scan")
             # Cycle 689: one needle semantics. Council 693:
             # assert_absent is the safety probe -- fail on identity
-            # OR folded substring presence, ignoring negation, so
-            # it is monotonically stronger than the old raw check
+            # OR morphological presence, ignoring negation
             # ("Do not save"/"Unsaved"/"SAVE" all fail absent
             # "save"); never both-pass with assert_text.
+            # Cycle 730: raw substring leg replaced by
+            # _absent_morph_contains (format/information
+            # false-abort proven; council 2-1, C dissent).
             if any(_text_identity(s["text"], t)
                    or _absent_identity(s["text"], t)
-                   or _folded_contains(s["text"], t) for t in lines):
+                   or _absent_morph_contains(s["text"], t)
+                   for t in lines):
                 raise PlanError("assert_absent_failed", category="probe")
         elif verb == "snapshot_text":
             return {"lines": b.texts(s.get("scope", scope), limit)}

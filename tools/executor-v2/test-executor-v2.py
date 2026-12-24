@@ -5171,6 +5171,38 @@ console.log(JSON.stringify(out));
                 exv2._absent_identity(needle, line),
                 (needle, line))
 
+    def test_cycle730_morph_absent_leg(self):
+        # Council 730 2-1 (C keep-substring dissent):
+        # benign substring embeddings pass absent;
+        # morphological variants still fail (693 kept);
+        # derivational deletion/printer recorded loss.
+        for needle, line in [
+                ("format", "information"), ("error", "terror"),
+                ("cat", "category"), ("sign", "design"),
+                ("port", "important"), ("file", "profile"),
+                ("art", "start"), ("sign", "designer"),
+                ("cat", "categories"), ("file", "profiles"),
+                ("delete", "deletion"),
+                ("connect", "disconnected"),
+                ("print", "printer")]:
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": "c730p", "steps": [
+                {"verb": "assert_absent", "text": needle}]})
+            self.assertTrue(out["ok"], (needle, line, out))
+        for needle, line in [
+                ("save", "Unsaved changes"),
+                ("save", "Do not save"), ("delete", "deleted"),
+                ("error", "errors"), ("format", "formatting"),
+                ("error", "error-free"), ("save", "saving"),
+                ("save", "autosave"),
+                ("save changes", "Unsaved changes"),
+                ("format", "unformatted"), ("sign", "signed"),
+                ("cat", "cats"), ("view", "preview"),
+                ("write", "overwrite")]:
+            ex, b = make({"foreground": [line]})
+            out = ex.run_plan({"plan_id": "c730f", "steps": [
+                {"verb": "assert_absent", "text": needle}]})
+            self.assertFalse(out["ok"], (needle, line, out))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
