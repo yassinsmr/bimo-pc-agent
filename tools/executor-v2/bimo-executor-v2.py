@@ -429,7 +429,15 @@ def _join_grouped(t, absent=False):
         def _join(m, sep=sep):
             if not absent and m.group(1).startswith("0"):
                 return m.group(0)
-            return m.group(1).replace(sep, "")
+            joined = m.group(1).replace(sep, "")
+            # Cycle 724: single ./, group also reads as a
+            # decimal (0.125 grouped 0125 hid 1/8; the old
+            # vacuous skip masked it). Dual-emit decimal.
+            if absent and sep in ".," \
+                    and m.group(1).count(sep) == 1:
+                head, tail = m.group(1).split(sep)
+                return joined + " v%sd%s " % (head, tail)
+            return joined
         t = re.sub(pat, _join, t)
     if not absent:
         # Comma chain handled above via _GROUP_ACTION exclusion:
@@ -3260,7 +3268,7 @@ def _absent_parse(tok):
         sign, center, step, scale, unit, trail = m.groups()
         return (sign, center, "", unit, trail,
                 (int(step), int(scale)))
-    m = re.match(r"^([+\-?\(]?)(\d+)d(\d+)([kmb]?)"
+    m = re.match(r"^([+\-?\(]?)v?(\d+)d(\d+)([kmb]?)"
                  r"([%"+ _CURRENCY + r"]|dh|franc|riyal|dinar)?"
                  r"([\)\-]?)$", tok)
     if m:
@@ -3526,12 +3534,20 @@ def _absent_identity(needle, line):
     if not nt:
         return False
     lt = _ordered_tokens(line, absent=True)
-    # Cycle 703: v-canonical alternatives share their span.
-    # Alignment may skip a v token (constituent adjacency
-    # preserved) or skip up to two numeric constituents
-    # before a v token (canonical substitutes the span, so
-    # needle "total 500" meets "total 0764" and needle
+    # Cycle 703: v-canonical alternatives share their span
+    # (needle "total 500" meets "total 0764", needle
     # "total 1 1/2" meets "total 1.5": symmetric closure).
+    # Cycle 724 + council 2-1 (C park dissent recorded:
+    # narrowing risks false-absent): free constituent
+    # skips made any v-bearing needle match any line
+    # ("five hundred" vs "xyz" True, proven) -- a
+    # false-abort lockout. A constituent block may now
+    # be substituted only when a v token in the block
+    # actually matches (and consumes) the other side's
+    # token or a v token in its block; v tokens alone
+    # stay skippable. Sub-value witnessing ("five
+    # hundred" vs "six hundred" via v100) is kept:
+    # subspan detection, safe direction, parked.
     def _is_v(tok):
         return bool(re.match(r"^[+\-]?v\d", tok))
 
@@ -3544,7 +3560,7 @@ def _absent_identity(needle, line):
         if i == len(nt):
             return True
         if j >= len(lt):
-            return False
+            return all(_is_v(x) for x in nt[i:])
         if _absent_token_match(nt[i], lt[j]) \
                 and _align(i + 1, j + 1):
             return True
@@ -3552,12 +3568,26 @@ def _absent_identity(needle, line):
             return True
         if _is_v(nt[i]) and _align(i + 1, j):
             return True
-        if any(_is_v(x) for x in lt[j + 1:j + 9]) \
-                and _align(i, j + 1):
-            return True
-        if any(_is_v(x) for x in nt[i + 1:i + 9]) \
-                and _align(i + 1, j):
-            return True
+        # Needle block: constituents nt[i:k] substituted
+        # by their v token nt[k] matching hay token lt[j]
+        # or a v token in the hay block lt[j:l].
+        for k in range(i + 1, min(i + 9, len(nt))):
+            if not _is_v(nt[k]):
+                continue
+            if _absent_token_match(nt[k], lt[j]) \
+                    and _align(k + 1, j + 1):
+                return True
+            for l in range(j + 1, min(j + 9, len(lt))):
+                if _is_v(lt[l]) and _absent_token_match(
+                        nt[k], lt[l]) \
+                        and _align(k + 1, l + 1):
+                    return True
+        # Hay block: constituents lt[j:l] substituted by
+        # their v token lt[l] matching needle nt[i].
+        for l in range(j + 1, min(j + 9, len(lt))):
+            if _is_v(lt[l]) and _absent_token_match(
+                    nt[i], lt[l]) and _align(i + 1, l + 1):
+                return True
         return False
     if any(_align(0, start) for start in range(len(lt))):
         return True

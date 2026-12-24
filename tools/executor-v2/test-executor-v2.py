@@ -4944,5 +4944,41 @@ console.log(JSON.stringify(out));
                 (needle, line))
 
 
+    def test_cycle724_vacuous_v_skip(self):
+        # Cycle 724 + council 2-1 (C park dissent
+        # recorded). Pre-fix proven True (false-abort
+        # lockout): any v-bearing needle matched any
+        # line via free constituent skips.
+        for needle, line in [
+                ("five hundred", "xyz"), ("five", "xyz"),
+                ("total five", "xyz"), ("0764", "xyz"),
+                ("D", "xyz"), ("500", "5000"),
+                ("500 500", "five hundred")]:
+            self.assertFalse(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+        # Intended symmetric closure kept (council
+        # conditions, both directions).
+        for needle, line in [
+                ("total 500", "total five hundred"),
+                ("total five hundred", "total 500"),
+                ("total 1 1/2", "total 1.5"),
+                ("total 1.5", "total 1 1/2"),
+                ("total 500", "total 0764"),
+                ("five", "5"), ("5", "five"),
+                ("two hundred fifty", "250"),
+                ("250", "two hundred fifty"),
+                ("one thousand five hundred", "1500"),
+                ("1500", "one thousand five hundred"),
+                ("five hundred", "five hundred"),
+                ("five hundred", "5 hundred"),
+                ("five hundred", "five-hundred"),
+                # Decimal dual-emit: grouped 0.125 hid 1/8.
+                ("0.125", "total 0.001kbit")]:
+            self.assertTrue(
+                exv2._absent_identity(needle, line),
+                (needle, line))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
