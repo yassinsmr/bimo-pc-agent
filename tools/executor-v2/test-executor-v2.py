@@ -5620,5 +5620,68 @@ class TestProcessIdentity735(unittest.TestCase):
         self.assertEqual(f([10, 11], set()), (None, 2))
 
 
+class TestDeniedQuarantineCopies(unittest.TestCase):
+    # Cycle 737: cycle-669 quarantine copy
+    # "executed-plans.json.corrupt-<ts>" read in full via read_file
+    # and list_dir revealed denied/quarantine names (proven).
+    # Council 3/3 adopt-narrowed.
+    def test_quarantine_and_derivations_refused(self):
+        ex, b = make()
+        for name in ("executed-plans.json.corrupt-20261224T120000",
+                     "executed-plans.json.corrupt",
+                     "EXECUTED-PLANS.JSON.CORRUPT-123",
+                     "executed-plans.json.corrupt-123.tmp",
+                     "executed-plans.json.tmp.corrupt-123",
+                     "executed-plans.json.corrupt-123.txt",
+                     "token.txt.corrupt-1", "macros.json.tmp.txt"):
+            with open(os.path.join(ex.base, name), "w") as f:
+                f.write("ledger")
+            out = ex.run_plan({"steps": [{"verb": "read_file",
+                                          "name": name}]})
+            self.assertFalse(out["ok"], name)
+            self.assertEqual(out["error"], "path_denied", name)
+
+    def test_symlink_and_hardlink_to_quarantine_refused(self):
+        ex, b = make()
+        q = os.path.join(ex.base,
+                         "executed-plans.json.corrupt-20261224T120000")
+        with open(q, "w") as f:
+            f.write("ledger")
+        os.symlink(q, os.path.join(ex.base, "note-link.txt"))
+        os.link(q, os.path.join(ex.base, "note.txt"))
+        for name in ("note-link.txt", "note.txt"):
+            out = ex.run_plan({"steps": [{"verb": "read_file",
+                                          "name": name}]})
+            self.assertFalse(out["ok"], name)
+            self.assertEqual(out["error"], "path_denied", name)
+
+    def test_list_dir_hides_denied_keeps_ordinary(self):
+        ex, b = make()
+        for name in ("token.txt",
+                     "executed-plans.json.corrupt-20261224T120000",
+                     "note.txt", "note.txt.corrupt-x", "report.tmp"):
+            with open(os.path.join(ex.base, name), "w") as f:
+                f.write("x")
+        out = ex.run_plan({"steps": [{"verb": "list_dir",
+                                      "name": "."}]})
+        self.assertTrue(out["ok"], out)
+        entries = out["steps"][0]["entries"]
+        self.assertIn("note.txt", entries)
+        self.assertIn("note.txt.corrupt-x", entries)
+        self.assertIn("report.tmp", entries)
+        self.assertNotIn("token.txt", entries)
+        self.assertFalse(any("corrupt-2026" in e for e in entries))
+
+    def test_ordinary_corrupt_still_readable(self):
+        ex, b = make()
+        with open(os.path.join(ex.base, "note.txt.corrupt-x"),
+                  "w") as f:
+            f.write("salam")
+        out = ex.run_plan({"steps": [{"verb": "read_file",
+                                      "name": "note.txt.corrupt-x"}]})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["steps"][0]["content"], "salam")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

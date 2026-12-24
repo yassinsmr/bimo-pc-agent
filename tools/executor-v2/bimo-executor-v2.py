@@ -5878,9 +5878,18 @@ class Executor:
         # crash leaves a full copy of executed-plans/selector-cache/
         # macros under the sidecar name, which read in full (proven).
         # The sidecar of a denied file is denied too.
-        while n.endswith(".tmp"):
-            n = n[:-4].rstrip(". ")
-        return n in Executor.DENIED_FILES
+        # Cycle 737 + council 3/3 adopt-narrowed: the cycle-669
+        # quarantine copy "executed-plans.json.corrupt-<ts>" was NOT
+        # a .tmp sidecar, so read_file returned the full ledger and
+        # list_dir revealed denied/quarantine names (both proven).
+        # A denied base followed by a .tmp/.corrupt derivation (any
+        # chaining/order/further suffix) inherits the denial;
+        # ordinary "note.txt.corrupt-x" stays readable.
+        if n in Executor.DENIED_FILES:
+            return True
+        return any(n.startswith(d + ".") and re.match(
+            r"(?:tmp|corrupt)(?:[.\-].*)?$", n[len(d) + 1:])
+            for d in Executor.DENIED_FILES)
 
     def _scoped_path(self, name):
         if self._denied_name(os.path.basename(name)):
@@ -5901,12 +5910,23 @@ class Executor:
         # the cycle-663 resolved-name check passes). Compare file
         # identity against every denied file in the base instead.
         if os.path.exists(p):
-            for denied in Executor.DENIED_FILES:
+            # Cycle 737: identity scan covers denied-pattern entries
+            # present in the base (quarantine/.tmp copies), not only
+            # the originals -- a hardlink to the quarantine copy
+            # aliased it after the original was moved away. Only
+            # denied-pattern names are stat'ed (bounded scan);
+            # a scan failure fails closed.
+            try:
+                candidates = [e for e in os.listdir(base)
+                              if Executor._denied_name(e)]
+            except OSError:
+                raise PlanError("path_denied")
+            for denied in candidates:
                 try:
                     if os.path.samefile(p, os.path.join(base, denied)):
                         raise PlanError("path_denied")
                 except OSError:
-                    continue  # denied file absent: nothing to alias
+                    continue  # candidate vanished: nothing to alias
         return p
 
     # ---- selector cache (bound to scope + expiry)
@@ -6439,7 +6459,13 @@ class Executor:
                 return {"content": f.read(MAX_TEXT)}
         elif verb == "list_dir":
             p = self._scoped_path(s["name"])
-            return {"entries": sorted(os.listdir(p))[:200]}
+            # Cycle 737: denied/quarantine names are not enumerated
+            # (filter before the 200 cap so they neither leak nor
+            # eat slots); quarantine presence stays visible to the
+            # operator via audit + health state_degraded.
+            return {"entries": sorted(
+                e for e in os.listdir(p)
+                if not Executor._denied_name(e))[:200]}
         elif verb in ("send", "submit"):
             # Cycle 661: step scope honoured for every check (was plan
             # scope): expect_text present only in the foreground let a
