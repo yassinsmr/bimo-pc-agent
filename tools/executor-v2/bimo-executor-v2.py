@@ -7632,18 +7632,50 @@ class Executor:
                     except Exception:
                         continue  # planted link/irregular: not ours
                     shots.append((st.st_mtime_ns, name, st.st_size))
+                # Cycle 762 + council 3/3 A-narrowed (748 parked
+                # residual): planted regular failure-*.png with
+                # future mtime sorted newest forever -- proven:
+                # 5 planted at +365d made keep-5 keep-1-real,
+                # each new shot pruned the previous real one.
+                # mtime is forgeable, so a future claim earns
+                # LOWEST retention: >wall now+300s (759 cache
+                # precedent, sampled once) are first victims,
+                # most-future first, but ONLY while count/byte
+                # caps are exceeded (no unconditional sweep --
+                # clock-jump-back legit shots die only under
+                # cap pressure). Just-reported excluded from
+                # candidates upfront (still counts). A failed
+                # future removal leaves cap accounting (an
+                # undeletable plant never evicts real evidence;
+                # retried next prune). Normal phase oldest-first
+                # break-on-error unchanged. Within-skew plants
+                # still evict, self-healing in 5 minutes.
                 shots.sort()
                 total = sum(z for _, _, z in shots)
+                future_after = time.time_ns() + 300_000_000_000
+                pruned_future = 0
                 while len(shots) > 5 or \
                         (total > MAX_SCREENSHOT_BYTES and len(shots) > 1):
-                    _, old, z = shots.pop(0)
-                    if os.path.join(self.base, old) == path:
-                        break  # never prune the shot just reported
-                    try:
-                        os.remove(os.path.join(self.base, old))
-                        total -= z
-                    except Exception:
+                    cand = [sh for sh in shots
+                            if os.path.join(self.base, sh[1]) != path]
+                    if not cand:
                         break
+                    fut = [sh for sh in cand if sh[0] > future_after]
+                    victim = max(fut) if fut else cand[0]
+                    shots.remove(victim)
+                    try:
+                        os.remove(os.path.join(self.base, victim[1]))
+                        total -= victim[2]
+                        if fut:
+                            pruned_future += 1
+                    except Exception:
+                        if fut:
+                            total -= victim[2]  # out of accounting
+                            continue
+                        break
+                if pruned_future:
+                    out["failure_screenshots_pruned_future"] = \
+                        pruned_future
             except Exception:
                 if self._stop_seen_in_run:
                     out["disclosure_withheld_stop"] = True

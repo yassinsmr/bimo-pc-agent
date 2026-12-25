@@ -7315,5 +7315,90 @@ class TestStopClaimRelease755(unittest.TestCase):
         self.assertLess(time.time() - t0, 3.0)
 
 
+
+class TestFutureMtimePrune762(unittest.TestCase):
+    def _fail(self, ex, pid):
+        return ex.run_plan({"plan_id": pid,
+                            "screenshot_on_failure": True,
+                            "steps": [{"verb": "assert_text",
+                                       "text": "ZZZ"}]})
+
+    def _plant(self, ex, name, when, size=10):
+        p = os.path.join(ex.base, name)
+        with open(p, "wb") as f:
+            f.write(b"x" * size)
+        os.utime(p, (when, when))
+        return p
+
+    def test_future_planted_evicted_before_real(self):
+        # Cycle 762 proven: 5 planted +365d made keep-5
+        # keep-1-real forever. Now future shots are first
+        # victims under cap pressure; real shots accumulate.
+        ex, b = make()
+        b.screenshot = lambda fp: fp.write(b"PNG") or True
+        now = time.time()
+        for i in range(5):
+            self._plant(ex, f"failure-planted{i}.png", now + 86400 * 365)
+        shots = []
+        for i in range(3):
+            out = self._fail(ex, f"fut762-{i}")
+            shots.append(out["failure_screenshot"])
+            self.assertTrue(all(os.path.exists(s) for s in shots), shots)
+        # Caps-only: one planted dies per prune, none real.
+        self.assertEqual(len([n for n in os.listdir(ex.base)
+                              if "planted" in n]), 2)
+        for i in range(3, 6):
+            out = self._fail(ex, f"fut762-{i}")
+            shots.append(out["failure_screenshot"])
+        self.assertEqual([n for n in os.listdir(ex.base)
+                          if "planted" in n], [])
+        self.assertEqual(len([s for s in shots
+                              if os.path.exists(s)]), 5)  # keep-5
+        # Caps not exceeded: future file survives (no sweep).
+        ex2, b2 = make()
+        b2.screenshot = lambda fp: fp.write(b"PNG") or True
+        keep = self._plant(ex2, "failure-future1.png", now + 86400)
+        out = self._fail(ex2, "fut762-keep")
+        self.assertTrue(os.path.exists(keep))
+        self.assertNotIn("failure_screenshots_pruned_future", out)
+        # Within skew (+240s): normal order, counts as a shot.
+        ex3, b3 = make()
+        b3.screenshot = lambda fp: fp.write(b"PNG") or True
+        for i in range(5):
+            self._plant(ex3, f"failure-skew{i}.png", now + 240)
+        out = self._fail(ex3, "fut762-skew")
+        self.assertTrue(os.path.exists(out["failure_screenshot"]))
+        self.assertNotIn("failure_screenshots_pruned_future", out)
+        # Byte cap: huge future file popped before real shots.
+        ex4, b4 = make()
+        b4.screenshot = lambda fp: fp.write(b"PNG") or True
+        real = self._plant(ex4, "failure-real-old.png", now - 1000)
+        self._plant(ex4, "failure-huge-future.png", now + 86400,
+                    size=exv2.MAX_SCREENSHOT_BYTES + 1)
+        out = self._fail(ex4, "fut762-byte")
+        self.assertTrue(os.path.exists(real))
+        self.assertEqual(out["failure_screenshots_pruned_future"], 1)
+
+    def test_future_remove_error_never_evicts_real(self):
+        ex, b = make()
+        b.screenshot = lambda fp: fp.write(b"PNG") or True
+        now = time.time()
+        real = self._plant(ex, "failure-real-old.png", now - 1000)
+        for i in range(5):
+            self._plant(ex, f"failure-planted{i}.png", now + 86400)
+        orig_remove = os.remove
+        def flaky(p, *a, **k):
+            if "planted" in os.path.basename(p):
+                raise PermissionError("locked")
+            return orig_remove(p, *a, **k)
+        exv2.os.remove = flaky
+        try:
+            out = self._fail(ex, "fut762-locked")
+        finally:
+            exv2.os.remove = orig_remove
+        self.assertTrue(os.path.exists(real))  # not sacrificed
+        self.assertTrue(os.path.exists(out["failure_screenshot"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
