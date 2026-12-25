@@ -48,6 +48,11 @@ READ_DEADLINE_S = 3.0  # cycle 749/751: total header+body read deadline from acc
 MAX_CONNECTIONS = 16  # cycle 751: concurrent handler cap, pre-auth (legit peak ~3: plan+cancel+health)
 MAX_HEADER_BYTES = 16384  # cycle 750: total request-line+headers cap, pre-auth
 MAX_PLAN_ID = 128  # cycle 758 (council 757): real ids are short slugs/uuids; uncapped ids poisoned the restart ledger + audit rotation
+MAX_CACHE_KEY = 128  # cycle 759: same poison class in selector cache (proven below)
+MAX_CACHE_ENTRIES = 256  # cycle 759: TTL 1h, every put needs a live bind; 256/hr is generous
+MAX_CACHE_BYTES = 524288  # cycle 759 council: serialized ceiling, half the 1MiB load cap
+MAX_CACHE_SCOPE = 256  # cycle 759 council: stored-field caps (label 160 aligns cache_get)
+MAX_CACHE_TYPE = 64
 
 ALLOWED_VERBS = {
     "wait_ms", "click_xy", "move", "click_cached", "cache_selector", "click_text",
@@ -5945,9 +5950,15 @@ class Executor:
         # caller replaying with a new plan_id would click twice). Any
         # cache_key present must be a non-empty string, before any step.
         if "cache_key" in s and (not isinstance(s["cache_key"], str)
-                                 or not _visible(s["cache_key"])):
+                                 or not _visible(s["cache_key"])
+                                 or len(s["cache_key"]) > MAX_CACHE_KEY):
             # Cycle 689 council: blank cache key = collision-prone
             # identity; same visible-blank rule as text/scope.
+            # Cycle 759 (proven): uncapped key -- one 250k-char key
+            # stored ok, six made selector-cache.json 1.5MB, restart
+            # load cap silently emptied the whole cache incl. legit
+            # entries. Cap everywhere cache_key appears, never
+            # truncate (collisions), refuse before any step.
             raise PlanError(f"step_{i}_bad_cache_key")
         if verb in ("wait_for_text", "assert_text", "assert_absent", "click_text", "if_text"):
             if not isinstance(s.get("text"), str) or not s["text"] or len(s["text"]) > 500:
@@ -6340,12 +6351,80 @@ class Executor:
         return p
 
     # ---- selector cache (bound to scope + expiry)
+    def _cache_entry_rank(self, key, e, now):
+        # Cycle 759 council sweep order: 0 invalid/unreachable
+        # (legacy >128 key, malformed, overlong stored field,
+        # bad/future ts), 1 expired, 2 valid (oldest first).
+        def _num(v):
+            return isinstance(v, (int, float)) and not isinstance(v, bool) \
+                and math.isfinite(v)
+        if not isinstance(key, str) or len(key) > MAX_CACHE_KEY \
+                or not isinstance(e, dict) \
+                or not _num(e.get("x")) or not _num(e.get("y")) \
+                or not _num(e.get("ts")) \
+                or not (0 <= e["x"] <= 10000) or not (0 <= e["y"] <= 10000) \
+                or e["ts"] > now + 300 \
+                or not isinstance(e.get("scope"), str) or not e["scope"] \
+                or len(e["scope"]) > MAX_CACHE_SCOPE \
+                or not isinstance(e.get("label"), str) \
+                or not e["label"].strip() or len(e["label"]) > 160 \
+                or not isinstance(e.get("type", ""), str) \
+                or len(e.get("type", "")) > MAX_CACHE_TYPE:
+            return (0, 0.0)
+        if now - e["ts"] > self.cache_ttl_s:
+            return (1, e["ts"])
+        return (2, e["ts"])
+
+    def _cache_sweep(self, protect=None):
+        # Cycle 759 + council 3/3 adopt-narrowed (741 parked cap):
+        # no entry cap existed -- 3000 puts took 26.25s of whole-file
+        # rewrites and ~7600 entries would cross the 1MiB load cap
+        # and wipe the cache on restart (proven). First write sweeps
+        # legacy state too: invalid, then expired, then oldest
+        # (insertion order breaks ts ties), until count and
+        # serialized-byte ceilings hold. The just-written entry is
+        # protected; updating it in a valid at-cap cache evicts
+        # nothing. Eviction abuse only forces re-caching --
+        # click_cached re-binds live identity before any click.
+        now = self.clock()
+        order = sorted(
+            (k for k in self.cache if k != protect),
+            key=lambda k: self._cache_entry_rank(k, self.cache[k], now))
+        # sorted() is stable: insertion order breaks equal ranks/ts.
+        # Invalid/unreachable entries are dropped unconditionally
+        # (council A/B: a legacy file just under the load cap must
+        # not survive to wipe legit entries after new puts).
+        while order and self._cache_entry_rank(
+                order[0], self.cache[order[0]], now)[0] == 0:
+            del self.cache[order.pop(0)]
+        while order and len(self.cache) > MAX_CACHE_ENTRIES:
+            del self.cache[order.pop(0)]
+        while order and len(json.dumps(
+                self.cache, ensure_ascii=False, indent=1).encode()) \
+                > MAX_CACHE_BYTES:
+            del self.cache[order.pop(0)]
+
     def cache_put(self, key, x, y, scope="foreground", label="", etype=""):
         # Cycle 678 + council: the verified live label/type are
         # stored as a consistency check only -- never authority;
         # click_cached re-binds against the live element.
+        # Cycle 759 council: bound every stored field, refuse rather
+        # than truncate; label>160 was already dead on arrival
+        # (cache_get corrupt) yet reported "cached".
+        if not isinstance(key, str) or not _visible(key) \
+                or len(key) > MAX_CACHE_KEY:
+            raise PlanError("bad_cache_key")
+        if not isinstance(label, str) or not label.strip() \
+                or len(label) > 160:
+            raise PlanError("cache_label_too_long")
+        if not isinstance(scope, str) or not scope \
+                or len(scope) > MAX_CACHE_SCOPE:
+            raise PlanError("cache_scope_too_long")
+        if not isinstance(etype, str) or len(etype) > MAX_CACHE_TYPE:
+            raise PlanError("cache_type_too_long")
         self.cache[key] = {"x": x, "y": y, "scope": scope, "ts": self.clock(),
                            "label": label, "type": etype}
+        self._cache_sweep(protect=key)
         self._save_cache()
 
     def cache_get(self, key, scope=None):
@@ -6372,9 +6451,11 @@ class Executor:
                 or not (0 <= e["x"] <= 10000) or not (0 <= e["y"] <= 10000) \
                 or e["ts"] > self.clock() + 300 \
                 or not isinstance(e.get("scope"), str) or not e["scope"] \
+                or len(e["scope"]) > MAX_CACHE_SCOPE \
                 or not isinstance(e.get("label"), str) or not e["label"].strip() \
                 or len(e["label"]) > 160 \
-                or not isinstance(e.get("type", ""), str):
+                or not isinstance(e.get("type", ""), str) \
+                or len(e.get("type", "")) > MAX_CACHE_TYPE:
             del self.cache[key]
             self._save_cache()
             raise PlanError("cache_corrupt")

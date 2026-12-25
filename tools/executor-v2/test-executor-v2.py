@@ -7075,6 +7075,91 @@ class TestStopClaimRelease755(unittest.TestCase):
         self.assertFalse(ex2._ledger_corrupt)
         self.assertEqual(len(ex2.executed), 1000)
 
+    # Cycle 759: selector-cache bounds (council 3/3 adopt-narrowed).
+    def test_cache_key_128_ok_129_and_huge_refused_zero_steps(self):
+        ex, b = make()
+        out = ex.run_plan({"plan_id": "ck1", "steps": [
+            {"verb": "cache_selector", "cache_key": "k" * 128,
+             "x": 100, "y": 200, "expect_text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        for i, bad in enumerate(("k" * 129, "k" * 250000)):
+            out = ex.run_plan({"plan_id": f"ck2{i}", "steps": [
+                {"verb": "click_xy", "expect_text": "Calculator",
+                 "x": 100, "y": 200},
+                {"verb": "cache_selector", "cache_key": bad,
+                 "x": 100, "y": 200, "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"])
+            self.assertIn("bad_cache_key", out["error"])
+            out = ex.run_plan({"plan_id": f"ck3{i}", "steps": [
+                {"verb": "click_cached", "cache_key": bad,
+                 "expect_text": "Calculator"}]})
+            self.assertIn("bad_cache_key", out["error"])
+        self.assertEqual(b.clicks, [])  # validation before any step
+        self.assertEqual(list(ex.cache), ["k" * 128])
+
+    def test_cache_entry_cap_evicts_expired_then_oldest(self):
+        ex, b = make()
+        now = ex.clock()
+        for i in range(exv2.MAX_CACHE_ENTRIES):
+            ex.cache[f"k{i}"] = {"x": 1, "y": 2, "scope": "foreground",
+                                 "ts": now - 100 + i, "label": "Calculator",
+                                 "type": "Button"}
+        ex.cache["k5"]["ts"] = now - ex.cache_ttl_s - 10  # expired, not oldest
+        ex.cache_put("new", 100, 200, "foreground", "Calculator", "Button")
+        self.assertEqual(len(ex.cache), exv2.MAX_CACHE_ENTRIES)
+        self.assertNotIn("k5", ex.cache)   # expired first
+        self.assertIn("k0", ex.cache)      # oldest valid survives
+        self.assertIn("new", ex.cache)
+        ex.cache_put("newer", 100, 200, "foreground", "Calculator", "Button")
+        self.assertNotIn("k0", ex.cache)   # then oldest
+        # updating an existing key at cap evicts nothing
+        before = set(ex.cache)
+        ex.cache_put("newer", 101, 201, "foreground", "Calculator", "Button")
+        self.assertEqual(set(ex.cache), before)
+
+    def test_cache_legacy_sweep_and_restart_survival(self):
+        ex, b = make()
+        now = ex.clock()
+        legit = {"x": 100, "y": 200, "scope": "foreground", "ts": now,
+                 "label": "Calculator", "type": "Button"}
+        ex.cache["btn"] = dict(legit)
+        for i in range(4):  # legacy huge keys, file just under load cap
+            ex.cache["h" * 200000 + str(i)] = dict(legit)
+        ex.cache["future"] = dict(legit, ts=now + 99999)
+        ex.cache["junk"] = "not-a-dict"
+        ex.cache["longlabel"] = dict(legit, label="L" * 5000)
+        ex._save_cache()
+        self.assertLess(os.path.getsize(ex.cache_file), exv2.MAX_STATE_BYTES)
+        ex.cache_put("fresh", 100, 200, "foreground", "Calculator", "Button")
+        self.assertEqual(set(ex.cache), {"btn", "fresh"})
+        self.assertLessEqual(os.path.getsize(ex.cache_file),
+                             exv2.MAX_CACHE_BYTES)
+        ex2 = exv2.Executor(exv2.FakeBackend(), os.path.dirname(ex.cache_file))
+        self.assertEqual(set(ex2.cache), {"btn", "fresh"})
+
+    def test_cache_put_bounds_stored_fields(self):
+        ex, b = make()
+        for kw, err in (({"label": "L" * 161}, "cache_label_too_long"),
+                        ({"scope": "s" * 257}, "cache_scope_too_long"),
+                        ({"etype": "t" * 65}, "cache_type_too_long")):
+            args = {"scope": "foreground", "label": "Calculator",
+                    "etype": "Button"}
+            args.update(kw)
+            with self.assertRaises(exv2.PlanError) as cm:
+                ex.cache_put("k", 1, 2, **args)
+            self.assertEqual(str(cm.exception), err)
+        self.assertEqual(ex.cache, {})
+
+    def test_cache_full_max_entries_restart_under_cap(self):
+        ex, b = make()
+        for i in range(exv2.MAX_CACHE_ENTRIES + 50):
+            ex.cache_put(("k%04d" % i) + "\U0001F600" * 123, 100, 200,
+                         "s" * 256, "L" * 160, "t" * 64)
+        self.assertEqual(len(ex.cache), exv2.MAX_CACHE_ENTRIES)
+        self.assertLessEqual(os.path.getsize(ex.cache_file),
+                             exv2.MAX_CACHE_BYTES)
+        ex2 = exv2.Executor(exv2.FakeBackend(), os.path.dirname(ex.cache_file))
+        self.assertEqual(len(ex2.cache), exv2.MAX_CACHE_ENTRIES)
 
 
 if __name__ == "__main__":
