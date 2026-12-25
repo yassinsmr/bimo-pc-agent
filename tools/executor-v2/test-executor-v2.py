@@ -6675,7 +6675,8 @@ class TestStopFlag753(unittest.TestCase):
         out = ex.run_plan({"plan_id": "s753send", "steps": [
             {"verb": "send", "text": "salam", "confirmed": True,
              "expect_text": "Calculator"}]})
-        self.assertEqual(out["error"], "stop_flag")
+        # cycle 763: after-paste partial naming (pasted, Enter held)
+        self.assertEqual(out["error"], "send_stop_after_paste")
         self.assertEqual(b.sent, [])  # Enter never fired
         self.assertNotIn(0x0D, b.keys)
     def test_stop_name_denied_to_plan_file_verbs(self):
@@ -7398,6 +7399,112 @@ class TestFutureMtimePrune762(unittest.TestCase):
             exv2.os.remove = orig_remove
         self.assertTrue(os.path.exists(real))  # not sacrificed
         self.assertTrue(os.path.exists(out["failure_screenshot"]))
+
+    # Cycle 763 + council 3/3 A: STOP/cancel/deadline landing during
+    # the identity scan delivered anyway (proven click/paste/key/
+    # move/open/close/cache ok=True; send alone protected since 753).
+    # _check_deadline_cancel is now literally last before delivery;
+    # disclosure verbs withhold post-capture on STOP/cancel (Q2
+    # narrowed, deadline excluded); plan_id burn kept (Q3 2-1);
+    # after-paste partial errors distinct (Q4 3/3).
+    def _flip_during_scan(self, ex, b, signal):
+        orig_el, orig_tx, orig_age = b.elements, b.texts, b.last_input_age_s
+        def flip():
+            if signal == "stop":
+                open(os.path.join(ex.base, "STOP"), "w").write("x")
+            elif signal == "cancel":
+                ex.cancel_event.set()
+        b.elements = lambda *a, **k: (flip(), orig_el(*a, **k))[1]
+        b.texts = lambda *a, **k: (flip(), orig_tx(*a, **k))[1]
+        b.last_input_age_s = lambda: (flip(), orig_age())[1]
+
+    def test_predelivery_stop_cancel_deadline_refuse(self):
+        steps = [
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200},
+            {"verb": "move", "expect_text": "Calculator", "x": 100, "y": 200},
+            {"verb": "click_text", "text": "Calculator"},
+            {"verb": "type_paste", "text": "salam", "expect_text": "Calculator"},
+            {"verb": "key", "vk": 0x41, "expect_text": "Calculator"},
+            {"verb": "cache_selector", "cache_key": "k763", "x": 100, "y": 200,
+             "expect_text": "Calculator"},
+            {"verb": "open_app", "app": "notepad"},
+            {"verb": "close_app", "app": "notepad",
+             "expect_title": "Untitled - Notepad"},
+        ]
+        # coverage derives from the verb set, not a hand list (687)
+        covered = {s["verb"] for s in steps} | {"click_cached", "send",
+                                                "submit", "cdp_click",
+                                                "cdp_type"}
+        self.assertEqual(covered, (exv2.NON_IDEMPOTENT
+                                   | {"cache_selector"}) - {"delete"})
+        for signal, err in (("stop", "stop_flag"), ("cancel", "cancelled")):
+            for step in steps:
+                ex, b = make()
+                self._flip_during_scan(ex, b, signal)
+                out = ex.run_plan({"plan_id": f"p763-{signal}-{step['verb']}",
+                                   "steps": [dict(step, on_fail="skip")]})
+                self.assertFalse(out["ok"], (signal, step))
+                self.assertEqual(out["error"], err, (signal, step))
+                self.assertEqual(b.clicks + b.typed + b.keys + b.moves
+                                 + b.launched + b.closed, [], (signal, step))
+                self.assertNotIn("k763", ex.cache)
+        # deadline expiry during the scan refuses the undelivered click
+        base = tempfile.mkdtemp(); b = exv2.FakeBackend(); now = [1000.0]
+        ex = exv2.Executor(b, base, clock=lambda: now[0])
+        orig = b.elements
+        b.elements = lambda *a, **k: (now.__setitem__(0, now[0] + 10),
+                                      orig(*a, **k))[1]
+        out = ex.run_plan({"plan_id": "p763-dl", "deadline_s": 1, "steps": [
+            {"verb": "click_xy", "expect_text": "Calculator", "x": 100, "y": 200}]})
+        self.assertEqual(out["error"], "plan_deadline_exceeded")
+        self.assertEqual(b.clicks, [])
+
+    def test_send_after_paste_partial_errors(self):
+        for signal, err in (("stop", "send_stop_after_paste"),
+                            ("cancel", "send_cancelled_after_paste")):
+            ex, b = make()
+            orig_contains = b.contains_text
+            def flip_contains(*a, _s=signal, **k):
+                # STOP/cancel lands after paste, during payload verify
+                if _s == "stop":
+                    open(os.path.join(ex.base, "STOP"), "w").write("x")
+                else:
+                    ex.cancel_event.set()
+                return orig_contains(*a, **k)
+            b.contains_text = flip_contains
+            out = ex.run_plan({"plan_id": f"p763-ap-{signal}", "steps": [
+                {"verb": "send", "text": "salam", "confirmed": True,
+                 "expect_text": "Calculator"}]})
+            self.assertFalse(out["ok"], signal)
+            self.assertEqual(out["error"], err, signal)
+            self.assertEqual(b.typed, ["salam"])  # pasted...
+            self.assertEqual(b.keys, [])          # ...Enter withheld
+            self.assertEqual(b.sent, [])
+
+    def test_disclosure_withheld_and_redacted_on_stop(self):
+        ex, b = make()
+        self._flip_during_scan(ex, b, "stop")
+        out = ex.run_plan({"steps": [{"verb": "snapshot_text"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "stop_flag")
+        self.assertNotIn("lines", out["steps"][0])
+        # earlier captured payload stripped when STOP lands later
+        ex, b = make()
+        orig_age = b.last_input_age_s
+        calls = [0]
+        def age_flip():
+            calls[0] += 1
+            if calls[0] > 1:
+                open(os.path.join(ex.base, "STOP"), "w").write("x")
+            return orig_age()
+        b.last_input_age_s = age_flip
+        out = ex.run_plan({"plan_id": "p763-redact", "steps": [
+            {"verb": "snapshot_text"},
+            {"verb": "open_app", "app": "notepad"}]})
+        self.assertFalse(out["ok"])
+        self.assertNotIn("lines", out["steps"][0])
+        self.assertTrue(out.get("disclosure_withheld_stop"))
+        self.assertEqual(b.launched, [])
 
 
 if __name__ == "__main__":

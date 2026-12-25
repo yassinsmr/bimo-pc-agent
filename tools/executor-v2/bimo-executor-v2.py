@@ -6354,16 +6354,36 @@ class Executor:
         self._save_ledger(self.executed)  # in-memory burn stands
         return False
 
-    def _check_deadline_cancel(self):
+    def _check_deadline_cancel(self, after_paste=None):
         # Cycle 739 + council 3/3 adopt-narrowed: cooperative check
         # inside read_file/list_dir; one blocking syscall can still
         # overrun (documented residual, no hard guarantee claimed).
+        # Cycle 763 + council 3/3: also the LAST check before every
+        # delivery (see _run_step_inner) -- STOP/cancel/deadline
+        # landing during the identity scan delivered anyway (proven
+        # click/paste/key/move/open/close/cache; send alone was
+        # protected since 753). after_paste names the partial state
+        # (pasted, Enter withheld) like activity/modifier (685/684):
+        # a plain cancelled invites blind retry into double paste.
+        if self._stop_flag():
+            raise PlanError(f"{after_paste}_stop_after_paste"
+                            if after_paste else "stop_flag")
+        if self.cancel_event.is_set():
+            raise PlanError(f"{after_paste}_cancelled_after_paste"
+                            if after_paste else "cancelled")
+        if self._plan_deadline is not None \
+                and self.clock() > self._plan_deadline:
+            raise PlanError(f"{after_paste}_deadline_after_paste"
+                            if after_paste else "plan_deadline_exceeded")
+
+    def _raise_if_stop_or_cancel(self):
+        # Cycle 763 council Q2 narrowed 2-1: post-capture disclosure
+        # withholding on STOP/cancel (754 parity for observe);
+        # deadline excluded -- refusing a completed idempotent read
+        # destroys partial results and invites whole-plan retry.
         self._raise_if_stop()
         if self.cancel_event.is_set():
             raise PlanError("cancelled")
-        if self._plan_deadline is not None \
-                and self.clock() > self._plan_deadline:
-            raise PlanError("plan_deadline_exceeded")
 
     def _scoped_path(self, name):
         if any(self._reserved_component(c)
@@ -6783,6 +6803,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.click(s["x"], s["y"])
             return {"clicked": label[:80]}
         elif verb == "move":
@@ -6797,6 +6818,7 @@ class Executor:
             self._activity_guard(plan, verb)
             self._require_foreground_scope(eff_scope)
             self._require_mouse_up(verb)
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.move(el["x"], el["y"])
             return {"hovered": el["text"][:80]}
         elif verb == "cache_selector":
@@ -6808,6 +6830,7 @@ class Executor:
             self._require_foreground_scope(eff_scope)
             el = self._bind_point(eff_scope, limit, s["x"], s["y"],
                                   s["expect_text"], "cache_selector")
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             self.cache_put(s["cache_key"], el["x"], el["y"], eff_scope,
                            el["text"], el.get("type", ""))
             return {"cached": el["text"][:80]}
@@ -6839,6 +6862,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.click(el["x"], el["y"])
             return {"clicked": el["text"][:80]}
         elif verb == "click_text":
@@ -6895,6 +6919,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.click(eligible[0]["x"], eligible[0]["y"])
             return {"clicked": eligible[0]["text"][:80]}
         elif verb == "type_paste":
@@ -6910,6 +6935,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)
             self._activity_guard(plan, verb)  # 685: before clipboard
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.type_paste(s["text"])
         elif verb == "key":
             self._require_foreground_scope(s.get("scope", scope))
@@ -6922,6 +6948,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)  # council 683/684
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.key(s["vk"])
         elif verb == "wait_for_text":
             deadline = self.clock() + min(float(s.get("timeout_s", 30)), WAIT_MAX_S)
@@ -7005,40 +7032,56 @@ class Executor:
                     raise PlanError("assert_absent_failed",
                                     category="probe")
         elif verb == "snapshot_text":
-            return {"lines": b.texts(s.get("scope", scope), limit)}
+            lines = b.texts(s.get("scope", scope), limit)
+            self._raise_if_stop_or_cancel()  # 763: withhold post-STOP
+            return {"lines": lines}
         elif verb == "snapshot_elements":
-            return {"elements": b.elements(s.get("scope", scope), limit)}
+            elements = b.elements(s.get("scope", scope), limit)
+            self._raise_if_stop_or_cancel()
+            return {"elements": elements}
         elif verb == "open_app":
             self._require_mouse_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.launch(s["app"])
         elif verb == "close_app":
             self._require_mouse_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             b.close(s["app"], s["expect_title"])
         elif verb == "read_window":
-            return {"lines": b.read_app(s["app"], limit)}
+            lines = b.read_app(s["app"], limit)
+            self._raise_if_stop_or_cancel()
+            return {"lines": lines}
         elif verb == "cdp_health":
             return self.cdp.health()
         elif verb == "cdp_page_text":
-            return {"lines": [self.cdp.page_text(s["expect_url"])]}
+            lines = [self.cdp.page_text(s["expect_url"])]
+            self._raise_if_stop_or_cancel()
+            return {"lines": lines}
         elif verb == "cdp_click":
             # Cycle 671: verify+act bind to one resolved target inside
             # click_selector; separate expect_url/click evals could hit
             # different tabs.
             self._require_mouse_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            # 763 residual: CDP resolve+act inside one eval; this
+            # check closes the pre-call window only (parked callback).
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             return {"result": self.cdp.click_selector(
                 s["selector"], s["expect_url"],
                 confirmed=s.get("confirmed") is True)}
         elif verb == "cdp_type":
             self._require_mouse_up(verb)
             self._activity_guard(plan, verb)  # cycle 685 pre-delivery
+            self._check_deadline_cancel()  # cycle 763: last, pre-delivery
             return {"result": self.cdp.type_selector(
                 s["selector"], s["text"], s["expect_url"],
                 confirmed=s.get("confirmed") is True)}
         elif verb == "ocr_text":
-            return {"lines": b.ocr(s.get("scope", scope))}
+            lines = b.ocr(s.get("scope", scope))
+            self._raise_if_stop_or_cancel()
+            return {"lines": lines}
         elif verb == "if_text":
             eff_scope = s.get("scope", scope)
             present = self._identity_present(s["text"], eff_scope, limit)
@@ -7212,7 +7255,7 @@ class Executor:
             self._require_mouse_up(verb)
             self._require_modifier_up(verb)  # before clipboard/paste
             self._activity_guard(plan, verb)  # 685: before clipboard
-            self._raise_if_stop()  # cycle 753: before paste
+            self._check_deadline_cancel()  # 753/763: before paste
             b.type_paste(s["text"], restore=False)
             self._expect(s["expect_text"], eff_scope, limit)  # before Enter
             if pre_lines and not (pre_lines & self._identity_lines(
@@ -7226,7 +7269,8 @@ class Executor:
             self._require_mouse_up(verb)  # drag may start during verify
             self._require_modifier_up(verb, after_paste=True)
             self._activity_guard(plan, verb, after_paste=True)  # 685
-            self._raise_if_stop()  # cycle 753: STOP after paste, before Enter
+            # 763: last check before Enter, partial-state naming
+            self._check_deadline_cancel(after_paste=verb)
             b.key(0x0D)
             if hasattr(b, "sent"):
                 b.sent.append(s["text"])
@@ -7467,7 +7511,8 @@ class Executor:
                     # never step-retried (retrying stop_flag inside
                     # an idempotent verb would re-run past the latch).
                     if str(e) in ("stop_flag", "cancelled",
-                                  "plan_deadline_exceeded"):
+                                  "plan_deadline_exceeded") \
+                            or str(e).endswith("_after_paste"):
                         break
                     # Cycle 656: backoff only before a retry that will
                     # actually run -- the final failed attempt slept 50ms
@@ -7567,6 +7612,19 @@ class Executor:
                         observe_withheld = True
             else:
                 observe_withheld = True
+        # Cycle 763 council condition: content captured by an
+        # earlier disclosure step sits in results[]; STOP landing
+        # in a later step must not ship it (754 observe parity).
+        # Verb/ok truth stays; payload keys are stripped.
+        if self._stop_seen_in_run or self._stop_flag():
+            stripped = False
+            for rec in results:
+                for k in ("lines", "elements", "content", "entries"):
+                    if k in rec:
+                        del rec[k]
+                        stripped = True
+            if stripped:
+                withheld_stop = True
         diff = [t for t in after if t not in before][-40:] if observe == "diff" else after[-40:]
         total_ms = round((time.time() - t0) * 1000)
         out = {"ok": ok, "error": err, "stopped_at": stopped_at, "steps": results,
