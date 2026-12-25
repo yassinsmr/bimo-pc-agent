@@ -53,6 +53,22 @@ MAX_CACHE_ENTRIES = 256  # cycle 759: TTL 1h, every put needs a live bind; 256/h
 MAX_CACHE_BYTES = 524288  # cycle 759 council: serialized ceiling, half the 1MiB load cap
 MAX_CACHE_SCOPE = 256  # cycle 759 council: stored-field caps (label 160 aligns cache_get)
 MAX_CACHE_TYPE = 64
+# Cycle 760 (council 3/3 adopt-narrowed; 759 parked global scope
+# cap consumed): identity fields scope/expect_text/expect_url/name
+# were uncapped -- expect_text 250k cost 12.8s of per-line
+# re-tokenization under plan_lock, scope 250k 2.5s/50 titles,
+# name 200k 1.36s in validate alone, expect_url 200k embedded in
+# guard JS. Caps refuse, never truncate (truncation changes match
+# semantics); scanned lines/labels truncate at 160, so nothing
+# matchable is lost. Cache scope stays 256 (759 byte math);
+# cache_selector effective scope >256 refuses in validate instead
+# of failing late at cache_put after bind.
+MAX_SCOPE = 500
+MAX_EXPECT_TEXT = 500
+MAX_EXPECT_URL = 2048
+MAX_NAME = 1024
+MAX_NAME_COMPONENT = 255  # NTFS component limit
+MAX_FIELD_BACKSTOP = 2048  # council 760: any other step string
 
 ALLOWED_VERBS = {
     "wait_ms", "click_xy", "move", "click_cached", "cache_selector", "click_text",
@@ -5317,9 +5333,14 @@ class CdpRoute:
             return None
         port = None
         if colon:
-            if not port_s.isdigit() or not (1 <= int(port_s) <= 65535):
+            # Cycle 760: 5000-digit port raised ValueError from int()
+            # (conversion limit) escaping as generic validation_error.
+            # Digit-length first; leading zeros stay valid.
+            digits = port_s.lstrip("0") or "0"
+            if not port_s.isdigit() or len(digits) > 5 \
+                    or not (1 <= int(digits) <= 65535):
                 return None
-            port = int(port_s)
+            port = int(digits)
         path = ("/" + path).rstrip("/") if path else ""
         return {"scheme": scheme, "host": host, "port": port,
                 "path": path, "wildcard": wildcard}
@@ -5875,6 +5896,9 @@ class Executor:
         if not isinstance(limit, int) or isinstance(limit, bool) \
                 or not (1 <= limit <= 300):
             raise PlanError("limit_invalid")
+        if isinstance(plan.get("scope"), str) \
+                and len(plan["scope"]) > MAX_SCOPE:
+            raise PlanError("scope_too_long")  # cycle 760, before scans
         if "scope" in plan and (not isinstance(plan["scope"], str)
                                 or not _visible(plan["scope"])):
             # Cycle 689: scope=" " substring-matches any spaced title
@@ -5885,10 +5909,10 @@ class Executor:
                 or not (1 <= deadline <= MAX_DEADLINE_S):
             raise PlanError("deadline_invalid")
         for i, s in enumerate(steps):
-            self._validate_step(s, i)
+            self._validate_step(s, i, plan_scope=plan.get("scope"))
         return steps
 
-    def _validate_step(self, s, i, depth=0):
+    def _validate_step(self, s, i, depth=0, plan_scope=None):
         if not isinstance(s, dict):
             raise PlanError(f"step_{i}_not_object")
         bad = FORBIDDEN_KEYS & set(s)
@@ -5897,9 +5921,33 @@ class Executor:
         verb = s.get("verb")
         if verb not in ALLOWED_VERBS:
             raise PlanError(f"step_{i}_verb_not_allowed")
+        if isinstance(s.get("scope"), str) and len(s["scope"]) > MAX_SCOPE:
+            raise PlanError(f"step_{i}_scope_too_long")  # cycle 760
         if "scope" in s and (not isinstance(s["scope"], str)
                              or not _visible(s["scope"])):
             raise PlanError(f"step_{i}_scope_invalid")
+        if isinstance(s.get("expect_text"), str) \
+                and len(s["expect_text"]) > MAX_EXPECT_TEXT:
+            # Cycle 760: before any identity tokenization of it.
+            raise PlanError(f"step_{i}_expect_text_too_long")
+        if verb == "cache_selector":
+            # Cycle 760 council: effective scope mirrors runtime
+            # (step scope else plan scope else "foreground"); >256
+            # can never be stored (759), refuse before bind, not
+            # late at cache_put. Non-cache verbs keep MAX_SCOPE.
+            eff_scope = s.get("scope", plan_scope
+                              if plan_scope is not None else "foreground")
+            if isinstance(eff_scope, str) \
+                    and len(eff_scope) > MAX_CACHE_SCOPE:
+                raise PlanError(f"step_{i}_cache_scope_too_long")
+        # Cycle 760 council backstop: known string fields are capped
+        # tighter elsewhere (text legit to MAX_TEXT); a future or
+        # foreign string field cannot re-open the uncapped class.
+        if any(isinstance(v, str) and len(v) > MAX_FIELD_BACKSTOP
+               for k, v in s.items() if k not in (
+                   "text", "expect_url", "name", "cache_key", "selector",
+                   "expect_title", "scope", "expect_text", "app", "verb")):
+            raise PlanError(f"step_{i}_field_too_long")
         # Cycle 672: same truthiness class at step level --
         # first="false" bypassed click_text's ambiguity guard and
         # clicked the first of two "Save" elements (proven);
@@ -6138,6 +6186,9 @@ class Executor:
             if not isinstance(s.get("expect_url"), str) or not s["expect_url"]:
                 raise PlanError(f"step_{i}_cdp_needs_expect_url")
         if verb in ("cdp_click", "cdp_type", "cdp_page_text"):
+            if isinstance(s.get("expect_url"), str) \
+                    and len(s["expect_url"]) > MAX_EXPECT_URL:
+                raise PlanError(f"step_{i}_expect_url_too_long")  # 760
             # Cycle 671 council: an invalid needle (bare label, query)
             # only failed at runtime, after earlier steps may already
             # have caused side effects. Validate the origin pin here.
@@ -6147,6 +6198,12 @@ class Executor:
         if verb in ("read_file", "list_dir"):
             if not isinstance(s.get("name"), str) or not _visible(s["name"]):
                 raise PlanError(f"step_{i}_missing_name")
+            if len(s["name"]) > MAX_NAME or any(
+                    len(c) > MAX_NAME_COMPONENT
+                    for c in re.split(r"[/\\]", s["name"])):
+                # Cycle 760: before _scoped_path realpath-per-component
+                # (200k name = 1.36s in validate under plan_lock).
+                raise PlanError(f"step_{i}_name_too_long")
             self._scoped_path(s["name"])  # raises if escaping base
         if verb == "if_text":
             if depth >= 1:

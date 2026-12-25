@@ -7161,6 +7161,82 @@ class TestStopClaimRelease755(unittest.TestCase):
         ex2 = exv2.Executor(exv2.FakeBackend(), os.path.dirname(ex.cache_file))
         self.assertEqual(len(ex2.cache), exv2.MAX_CACHE_ENTRIES)
 
+    # Cycle 760: identity-field length caps (council 3/3 narrowed).
+    def test_scope_caps_and_cache_effective_scope(self):
+        ex, b = make()
+        ex.validate({"scope": "s" * 500, "steps": [
+            {"verb": "snapshot_text"}]})
+        out = ex.run_plan({"scope": "s" * 501, "steps": [
+            {"verb": "snapshot_text"}]})
+        self.assertEqual(out["error"], "scope_too_long")
+        out = ex.run_plan({"steps": [
+            {"verb": "snapshot_text", "scope": "s" * 250000}]})
+        self.assertIn("scope_too_long", out["error"])
+        # cache_selector: effective scope >256 refuses in validate;
+        # step scope overrides a long plan scope; non-cache keeps 500
+        cache_step = {"verb": "cache_selector", "cache_key": "k",
+                      "x": 100, "y": 200, "expect_text": "Calculator"}
+        with self.assertRaises(exv2.PlanError) as cm:
+            ex.validate({"scope": "s" * 400, "steps": [cache_step]})
+        self.assertIn("cache_scope_too_long", str(cm.exception))
+        ex.validate({"scope": "s" * 400, "steps": [
+            dict(cache_step, scope="foreground")]})
+        ex.validate({"scope": "s" * 400, "steps": [
+            {"verb": "snapshot_text"}]})
+        ex.validate({"steps": [dict(cache_step, scope="s" * 256)]})
+        self.assertEqual(b.clicks, [])
+
+    def test_expect_text_cap_zero_steps(self):
+        ex, b = make()
+        ex.validate({"plan_id": "et0", "steps": [
+            {"verb": "click_xy", "x": 100, "y": 200,
+             "expect_text": "a" * 500}]})
+        for bad in ("a" * 501, "word " * 50000):
+            out = ex.run_plan({"plan_id": "et" + str(len(bad)), "steps": [
+                {"verb": "click_xy", "expect_text": "Calculator",
+                 "x": 100, "y": 200},
+                {"verb": "click_xy", "expect_text": bad,
+                 "x": 100, "y": 200}]})
+            self.assertIn("expect_text_too_long", out["error"])
+        self.assertEqual(b.clicks, [])
+
+    def test_expect_url_cap_and_port_digits(self):
+        ex, b = make()
+        base = "example.com/"
+        ex.validate({"steps": [{"verb": "cdp_page_text",
+                                "expect_url": base + "a" * (2048 - len(base))}]})
+        out = ex.run_plan({"steps": [{"verb": "cdp_page_text",
+                                      "expect_url": base + "a" * 2048}]})
+        self.assertIn("expect_url_too_long", out["error"])
+        out = ex.run_plan({"steps": [{"verb": "cdp_page_text",
+                                      "expect_url": "example.com:" + "9" * 100}]})
+        self.assertIn("cdp_bad_expect_url", out["error"])  # named, not generic
+        out = ex.run_plan({"steps": [{"verb": "cdp_page_text",
+                                      "expect_url": "example.com:" + "9" * 5000}]})
+        self.assertIn("expect_url_too_long", out["error"])
+        self.assertEqual(
+            exv2.CdpRoute._parse_needle("example.com:00000080")["port"], 80)
+        self.assertIsNone(exv2.CdpRoute._parse_needle("example.com:99999"))
+
+    def test_name_cap_before_realpath(self):
+        ex, b = make()
+        ok_name = "/".join(["a" * 255] * 4)[:1024]
+        ex.validate({"steps": [{"verb": "read_file", "name": ok_name}]})
+        for bad in ("a" * 256, "a/" * 100000 + "x.txt",
+                    "/".join(["a" * 255] * 5)):
+            out = ex.run_plan({"steps": [{"verb": "read_file",
+                                          "name": bad}]})
+            self.assertIn("name_too_long", out["error"], bad[:20])
+
+    def test_field_backstop_and_legit_long_text(self):
+        ex, b = make()
+        out = ex.run_plan({"steps": [{"verb": "snapshot_text",
+                                      "mystery": "z" * 2049}]})
+        self.assertIn("field_too_long", out["error"])
+        ex.validate({"plan_id": "tp0", "steps": [{"verb": "type_paste",
+                                "text": "x" * exv2.MAX_TEXT,
+                                "expect_text": "Calculator"}]})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
