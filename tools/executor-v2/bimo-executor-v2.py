@@ -6709,7 +6709,21 @@ class Executor:
         # Intent is not outcome: plan_id claim + final record carry
         # completion; a refusal mid-plan leaves partial state named
         # in steps/stopped_at, never blind-retryable.
-        self._raise_if_stop()  # cycle 753: every step/substep boundary
+        # Cycle 761 + council 3/3: deadline/cancel were checked only
+        # between TOP-level steps, so nesting changed semantics --
+        # deadline_s=1 with one if_text of 20 assert_absent substeps
+        # (limit 300) returned ok after 11.06s, cancel at 1s was
+        # ignored for 11.37s, 50 nested ifs ran 189.5s vs the 180s
+        # default (all proven). Cooperative admission gate at every
+        # step/substep boundary, before the audit-intent write (a
+        # step that never starts writes no intent): no new work
+        # starts after stop/cancel/deadline is observed. Honest
+        # bound: an in-flight verb completes -- overshoot is one
+        # whole verb (unbounded for a blocking backend fetch), not
+        # a hard wall-clock guarantee; a final step finishing past
+        # the deadline still reports ok (flipping completed work to
+        # failure invites blind retry).
+        self._check_deadline_cancel()
         if s["verb"] in AUDIT_GATED_VERBS and not self.audit(
                 {"event": "step_intent", "verb": s["verb"]}):
             raise PlanError("audit_unavailable")
@@ -6962,6 +6976,13 @@ class Executor:
                          category="probe")
         elif verb == "assert_absent":
             lines, truncated = b.texts_ex(s.get("scope", scope), limit)
+            # Cycle 761 council 2-1 (FP dissent parked): chunked
+            # deadline/cancel inside the proven hog scan only
+            # (0.59s/300 lines triple predicate); _identity_present
+            # stays unchunked -- it also runs pre-Enter after paste
+            # in send, where a generic refusal would hide the
+            # pasted-not-sent state. Fetch itself is uninterruptible.
+            self._check_deadline_cancel()
             # Council 693: a 160-char line may be cut mid-needle --
             # absence past the cut is unproven, refuse like count
             # truncation rather than pass blind.
@@ -6975,11 +6996,14 @@ class Executor:
             # Cycle 730: raw substring leg replaced by
             # _absent_morph_contains (format/information
             # false-abort proven; council 2-1, C dissent).
-            if any(_text_identity(s["text"], t)
-                   or _absent_identity(s["text"], t)
-                   or _absent_morph_contains(s["text"], t)
-                   for t in lines):
-                raise PlanError("assert_absent_failed", category="probe")
+            for _i, t in enumerate(lines):
+                if _i and _i % 32 == 0:
+                    self._check_deadline_cancel()
+                if _text_identity(s["text"], t) \
+                        or _absent_identity(s["text"], t) \
+                        or _absent_morph_contains(s["text"], t):
+                    raise PlanError("assert_absent_failed",
+                                    category="probe")
         elif verb == "snapshot_text":
             return {"lines": b.texts(s.get("scope", scope), limit)}
         elif verb == "snapshot_elements":
@@ -7230,6 +7254,12 @@ class Executor:
         try:
             return self._run_plan_locked(plan)
         finally:
+            # Cycle 761 council: _plan_deadline was never cleared;
+            # now that run_step enforces it at every boundary, a
+            # stale past deadline must not false-refuse later work.
+            # Busy path above correctly leaves the running plan's
+            # deadline untouched.
+            self._plan_deadline = None
             self.plan_lock.release()
 
     def _run_plan_locked(self, plan):

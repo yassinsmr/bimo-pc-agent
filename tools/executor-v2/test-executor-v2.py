@@ -7237,6 +7237,83 @@ class TestStopClaimRelease755(unittest.TestCase):
                                 "text": "x" * exv2.MAX_TEXT,
                                 "expect_text": "Calculator"}]})
 
+    def test_branch_deadline_cancel_gate(self):
+        # Cycle 761: deadline/cancel checked only between top-level
+        # steps -- deadline_s=1 + if_text/20 assert_absent substeps
+        # returned ok after 11.06s, cancel at 1s ignored 11.37s
+        # (proven). Gate now at every run_step boundary + chunked
+        # assert_absent scan; counts, not wall-clock races.
+        lines = ["Calculator"] + [f"row {i}" for i in range(63)]
+        now = [1000.0]
+        b = exv2.FakeBackend({"foreground": lines})
+        ex = exv2.Executor(b, tempfile.mkdtemp(), clock=lambda: now[0])
+        calls = {"n": 0}
+        orig = b.texts_ex
+        def advancing(scope="foreground", limit=80):
+            calls["n"] += 1
+            now[0] += 0.6
+            return orig(scope, limit)
+        b.texts_ex = advancing
+        sub = [{"verb": "assert_absent", "text": "zzzzqqqq"}] * 20
+        out = ex.run_plan({"limit": 300, "deadline_s": 1, "steps": [
+            {"verb": "if_text", "text": "Calculator", "then": sub,
+             "else": [], "retry": 3, "on_fail": "skip"},
+            {"verb": "snapshot_text"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "plan_deadline_exceeded")
+        self.assertEqual(out["stopped_at"], 0)  # skip/retry no resurrect
+        self.assertLessEqual(calls["n"], 2)  # not 20 substeps
+        self.assertIsNone(ex._plan_deadline)  # stale deadline cleared
+        # Sequential normal plan runs (no stale-deadline refusal).
+        b.texts_ex = orig
+        out = ex.run_plan({"steps": [{"verb": "assert_text",
+                                      "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)
+        # Cancel mid-branch stops remaining substeps.
+        ex2, b2 = make({"foreground": lines})
+        calls2 = {"n": 0}
+        orig2 = b2.texts_ex
+        def cancelling(scope="foreground", limit=80):
+            calls2["n"] += 1
+            r = orig2(scope, limit)
+            ex2.cancel_event.set()
+            return r
+        b2.texts_ex = cancelling
+        out = ex2.run_plan({"limit": 300, "deadline_s": 60, "steps": [
+            {"verb": "if_text", "text": "Calculator", "then": sub,
+             "else": [], "on_fail": "skip"}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "cancelled")
+        self.assertEqual(calls2["n"], 1)
+        b2.texts_ex = orig2
+        out = ex2.run_plan({"steps": [{"verb": "assert_text",
+                                       "text": "Calculator"}]})
+        self.assertTrue(out["ok"], out)  # cancel consumed, lock free
+        # Normal then/else branches unaffected inside deadline.
+        ex3, _ = make({"foreground": lines})
+        for needle, branch in (("Calculator", "then"), ("ZZZZ", "else")):
+            out = ex3.run_plan({"limit": 300, "steps": [
+                {"verb": "if_text", "text": needle,
+                 "then": sub, "else": sub}]})
+            self.assertTrue(out["ok"], out)
+            self.assertEqual(out["steps"][0]["branch"], branch)
+            self.assertEqual(out["steps"][0]["sub_steps"], 20)
+
+    def test_branch_deadline_overshoot_regression(self):
+        # Brief repro: 300 lines ~147 chars, deadline_s=1, 20 nested
+        # asserts was ok=True at 11.06s; now refused near deadline
+        # (bound: deadline + one fetch + one 32-line chunk).
+        lines = [f"line {i} " + "x" * 140 for i in range(300)]
+        ex, _ = make({"foreground": lines})
+        t0 = time.time()
+        out = ex.run_plan({"limit": 300, "deadline_s": 1, "steps": [
+            {"verb": "if_text", "text": "line 1", "else": [],
+             "then": [{"verb": "assert_absent",
+                       "text": "zzzzqqqq"}] * 20}]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "plan_deadline_exceeded")
+        self.assertLess(time.time() - t0, 3.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
