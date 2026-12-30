@@ -200,13 +200,15 @@ def selftest() -> int:
     # mutant 13: burn entry without acceptance proof
     mut = json.loads(json.dumps(reg)); del mut["orphan_burn"][0]["proof"]
     assert validate(mut), "proofless-burn mutant not rejected"
-    # mutant 14: net new orphan over budget
+    # mutant 14: net new orphans over budget (count-independent:
+    # supervisor-contract folded 2026-12-30 left 2 semi-orphans)
     mut = json.loads(json.dumps(reg))
-    mut["parts"].append({"name": "new-orphan", "status": "semi-orphan",
-                         "produces": ["x"], "consumes": ["y"], "exposes": ["z"]})
-    mut["orphan_burn"].append({"subject": "new-orphan", "kind": "semi-orphan-part",
-        "class": "intake", "owner": "x", "next_step": "y", "proof": "z",
-        "review_date": "2999-01-01"})
+    for i in range(4):
+        mut["parts"].append({"name": f"new-orphan-{i}", "status": "semi-orphan",
+                             "produces": ["x"], "consumes": ["y"], "exposes": ["z"]})
+        mut["orphan_burn"].append({"subject": f"new-orphan-{i}", "kind": "semi-orphan-part",
+            "class": "intake", "owner": "x", "next_step": "y", "proof": "z",
+            "review_date": "2999-01-01"})
     assert validate(mut), "over-budget-orphan mutant not rejected"
     print("required-links selftest: OK (14 mutants rejected)")
     return 0

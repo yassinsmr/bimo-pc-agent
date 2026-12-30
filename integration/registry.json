@@ -108,7 +108,7 @@
   {
    "caller": "production: apps/bimo-agent/src/main.rs::refusal_surface (cycle 439 boot fence check, council 288 cycle 456: only expected shadow-only refusal proceeds, unexpected Ok/unknown/foreign halt fail-closed, boot-probe counters own labelled namespace, journal rotation bounded, boot-health digest consumer requires fresh check; link-intake contract refusals classified in loop, foreign reasons excluded; actor identity/auth arrival)",
    "class": "contract",
-   "from": "supervisor-contract",
+   "from": "supervisor",
    "id": "supervisor-contract->supervisor",
    "status": "proven",
    "test": {
@@ -116,7 +116,7 @@
     "name": "refusal_table_covers_every_emitted_name"
    },
    "to": "supervisor",
-   "what": "closed 103-name refusal table (decide 5/safe-stop 32/named-corruption 66) consumed in production by the agent boot fence check and loop intake classification via supervisor::refusal_surface; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival"
+   "what": "closed 103-name refusal table (decide 5/safe-stop 32/named-corruption 66) consumed in production by the agent boot fence check and loop intake classification via supervisor::refusal_surface; unknown name = named corruption; coverage test fails on vocabulary drift; actor identity/auth still arrival; folded into supervisor 2026-12-30 (council ci-route2), link id kept historical, evidence debt carried in supervisor part"
   },
   {
    "caller": "production: apps/bimo-agent/src/main.rs::SurfaceGate (chain outcome surface presented in agent loop, cycle 437; FileChanged producer demo-only, Windows hooks arrival)",
@@ -158,6 +158,38 @@
    "what": "shadow scheduler/gate receipts consumed by supervisor journal for demand/attention-debt measurement before any adoption; malformed records/settled refuse whole file by name and nothing ticks; restart dedup via persisted settled watermarks Council 294 semantic freeze: bus-dependent ticking, no delivery guarantee, attention_debt shadow-only, proven=wiring only; disposable initiative-shadow-* namespace wiped on adoption so shadow never consumes a real occurrence; journal-first crash ordering, duplicates detectable by (task,scheduled_for). Cycle 444 (council 295+297): shadow journal bounded (256KiB active + one rotated generation), append failure named and blocks settled persist, crash duplicates/corrupt lines counted in a plain-Arabic daily summary for the night audio; still shadow only."
   }
  ],
+ "orphan_burn": [
+  {
+   "class": "intake",
+   "kind": "semi-orphan-part",
+   "next_step": "Sunday session 2027-01-03 named step (owner BIMO): authenticated transport producer feeding the shadow agent loop on the ASUS, execution disabled; heartbeat demo-only until then. No second paper renewal: missed step = automatic merge into hand intake; session postponement does not move the date.",
+   "opened": "2026-12-16",
+   "owner": "BIMO",
+   "proof": "evidence artifact: signed heartbeat log + neighbour-reject and link-cut test receipts + named caller; success/failure verdict 2027-01-04, decision owner BIMO; failure merges it into hand intake",
+   "review_date": "2027-01-04",
+   "subject": "secure-link"
+  },
+  {
+   "class": "adoption-gate",
+   "kind": "semi-orphan-part",
+   "next_step": "Sunday session 2027-01-03 named step (owner BIMO): freeze installer and produce ASUS install/rollback/removal receipts, execution still disabled; gates enabling execution, not arrival. No second paper renewal: missed step = automatic delete/merge into installer-exit gates; session postponement does not move the date.",
+   "opened": "2026-12-16",
+   "owner": "BIMO",
+   "proof": "evidence artifact: install/rollback/removal receipts executed + adoption gate green + removal leaves nothing behind; success/failure verdict 2027-01-04, decision owner BIMO; failure deletes/merges it into the installer-exit gates",
+   "review_date": "2027-01-04",
+   "subject": "arrival-package"
+  },
+  {
+   "class": "surface",
+   "kind": "none-link",
+   "next_step": "Sunday session 2027-01-03 named step (owner BIMO): glass rendering gate 128 proof session on the real ASUS only when Yassin authorizes reopening the island; black island is current fallback. No second paper renewal: missed/unauthorized step = automatic close/delete of the link, black-island fallback stands; session postponement does not move the date.",
+   "opened": "2026-12-16",
+   "owner": "BIMO",
+   "proof": "evidence artifact: glass gate 128 result on ASUS + summary visibly consumed by glass surface + Yassin blind pass; success/failure verdict 2027-01-04, decision owner BIMO; else black-island fallback closes/deletes the link",
+   "review_date": "2027-01-04",
+   "subject": "summary-gate->glass-island"
+  }
+ ],
  "parts": [
   {
    "allowed_to_know": "file identity and its own verdict only",
@@ -178,17 +210,21 @@
    "allowed_to_know": "liveness and recorded verdicts; fences never switched off by knowledge",
    "consumes": [
     "guardian verdicts (chain log)",
-    "part heartbeats"
+    "part heartbeats",
+    "supervisor contract package (folded 2026-12-30, council ci-route2)"
    ],
    "exposes": [
     "HandControl supervisor heartbeat",
-    "append_log_line"
+    "append_log_line",
+    "refusal table + classify_refusal (crates/bimo-hand/src/refusal.rs)"
    ],
    "name": "supervisor",
    "produces": [
     "supervisor heartbeat",
     "chain log records in hand.log.jsonl",
-    "stop/revive decisions"
+    "stop/revive decisions",
+    "closed refusal map consumed by supervisor in production (cycle 439 boot fence check); identity arrival",
+    "OPEN DEBT carried verbatim from folded supervisor-contract (review expired 2026-12-28): bind actor identity/auth at the boot fence in shadow on the ASUS, execution still disabled; proof owed: ASUS boot receipt showing bound actor + refusal-journey test receipt; failure condition as written: failure at review folds it into supervisor carrying the same date/evidence. Supervisor is NOT promoted to proven before this evidence arrives; scar stays visible beside any new date."
    ],
    "status": "built"
   },
@@ -278,20 +314,6 @@
    "status": "semi-orphan"
   },
   {
-   "allowed_to_know": "refusal names only",
-   "consumes": [
-    "supervisor contract package"
-   ],
-   "exposes": [
-    "refusal table + classify_refusal (crates/bimo-hand/src/refusal.rs)"
-   ],
-   "name": "supervisor-contract",
-   "produces": [
-    "closed refusal map consumed by supervisor in production (cycle 439 boot fence check); identity arrival"
-   ],
-   "status": "semi-orphan"
-  },
-  {
    "consumes": [],
    "exposes": [],
    "name": "speed",
@@ -375,11 +397,5 @@
    ],
    "status": "built"
   }
-  ],
- "orphan_burn": [
-  {"subject": "secure-link", "kind": "semi-orphan-part", "class": "intake", "owner": "project cycles", "next_step": "council-715 renewal: authenticated transport producer feeding the shadow agent loop on the ASUS (entered 2026-12-21, execution disabled); heartbeat demo-only until then", "opened": "2026-12-16", "review_date": "2026-12-31", "proof": "signed heartbeat log + neighbour-reject and link-cut test receipts + named caller; failure at review merges it into hand intake"},
-  {"subject": "arrival-package", "kind": "semi-orphan-part", "class": "adoption-gate", "owner": "project cycles", "next_step": "council-715 renewal: arrival already happened (ASUS 2026-12-21, portable shadow, no installer); freeze installer and produce cloud dry-run plus ASUS install/rollback/removal receipts, execution still disabled; gates enabling execution, not arrival", "opened": "2026-12-16", "review_date": "2026-12-31", "proof": "both receipts executed + adoption gate green + removal leaves nothing behind; failure at review deletes/merges it into the installer-exit gates"},
-  {"subject": "supervisor-contract", "kind": "semi-orphan-part", "class": "contract", "owner": "project cycles", "next_step": "council-715 renewal: bind actor identity/auth at the boot fence in shadow on the ASUS, execution still disabled; refusal table already production-consumed", "opened": "2026-12-16", "review_date": "2026-12-28", "proof": "ASUS boot receipt showing bound actor + refusal-journey test receipt; failure at review folds it into supervisor carrying the same date/evidence"},
-  {"subject": "summary-gate->glass-island", "kind": "none-link", "class": "surface", "owner": "project cycles", "next_step": "council-715 renewal: glass rendering gate 128 proof session on the real ASUS only when Yassin authorizes reopening the island; summary-gate->island state link already proven, black island is the current fallback", "opened": "2026-12-16", "review_date": "2026-12-31", "proof": "glass gate 128 passes on ASUS + summary visibly consumed by glass surface + Yassin blind pass; else black-island fallback closes/deletes the link at review"}
  ]
 }

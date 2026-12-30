@@ -11,7 +11,6 @@
   },
   {
    "depends_declared": [
-    "supervisor-contract",
     "initiative"
    ],
    "evidence": {
@@ -61,11 +60,6 @@
    "part": "arrival-package",
    "reason": "the package itself, not an adopted part",
    "trigger": "adopt at arrival freeze when every adopted part re-verified on device"
-  },
-  {
-   "part": "supervisor-contract",
-   "reason": "semi-orphan: paper, zero production calls",
-   "trigger": "adopt when production call sites consume refusal names (shadow unfreeze decision)"
   },
   {
    "part": "island",
