@@ -7,13 +7,18 @@ projection can be rebuilt from the ledger alone after a restart, so
 the island never shows a state the audit chain cannot prove.
 
 Heat gate: a run refuses to start without a heat reading at or below
-the limit. The caller supplies the reading; a trusted heat source on
-the PC is still outstanding and waits for Yassin's entry word, so
-this gate proves refusal behaviour only, not real temperatures.
+the limit. A caller may pass a bare value (heat_c) or a heat source
+callable (heat_source) returning (value_c, taken_at_monotonic); a
+source reading must also prove freshness through heat_source, so a
+stale or future-dated number refuses before any intent. A trusted
+sensor on the PC is still outstanding and waits for Yassin's entry
+word, so this gate proves refusal behaviour only, not real
+temperatures.
 """
 import math
 
 from durable_ledger import DurableLedger, LedgerCorrupt
+from heat_source import HeatSourceRefused, fresh_heat_c
 from island_feed import IslandFeed
 from stop_supervisor import run_supervised
 
@@ -96,7 +101,7 @@ def replay(ledger_path, feed=None):
 
 def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
                  heat_limit_c=85.0, feed=None, grace_s=2.0, card_run=None,
-                 card_action=None):
+                 card_action=None, heat_source=None, heat_max_age_s=10.0):
     """Run argv through ledger + supervisor + island, or refuse.
 
     Returns (SupervisedResult, feed). Raises HeatGateRefused before
@@ -109,6 +114,14 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
     # before any intent is written (zero effect).
     if card_run is not None:
         card_run.check_scope(card_action)
+    if heat_source is not None and heat_c is not None:
+        raise HeatGateRefused(
+            "both heat value and heat source given; refusing to start")
+    if heat_source is not None:
+        try:
+            heat_c = fresh_heat_c(heat_source, max_age_s=heat_max_age_s)
+        except HeatSourceRefused as exc:
+            raise HeatGateRefused(str(exc)) from exc
     if heat_c is None:
         raise HeatGateRefused("no heat reading; refusing to start")
     # NaN compares False against every limit, so an invalid reading
