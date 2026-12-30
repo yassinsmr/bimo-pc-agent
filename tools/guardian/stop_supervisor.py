@@ -1,0 +1,293 @@
+"""Stop supervisor (local slice, no PC entry).
+
+The in-thread guardian monitor cannot preempt one long blocking call.
+This supervisor runs the task as a child process instead, so a stop is
+real: on timeout it records the stop in the durable ledger BEFORE
+signalling, terminates the whole process group, escalates to kill after
+a grace period, and only then records the end. A killed task therefore
+cannot produce a second effect after the stop, and the ledger shows
+intent -> stop_requested -> end, in that order, even if this process
+dies between signalling and the end record (the chain then honestly
+shows a stop with no end, which recovery must reconcile, never assume).
+
+Honest limits: local processes only; no Windows job-object semantics yet,
+no heat source wired in (caller passes timeout; heat stop is the same
+path via request_stop), child output is inherited, not captured.
+Containment is merged into this one stop path (2026-12-30): before
+launch the supervisor marks itself a child subreaper
+(PR_SET_CHILD_SUBREAPER), so a grandchild that double-forks and
+orphans itself reparents here instead of init and stays enumerable;
+on stop it is signalled with the tree, on clean exit any adopted
+leftover is swept, and survivors are named in the end record. Only
+children adopted during the run are touched (pre-existing children of
+the host process are snapshotted and excluded), and the subreaper
+mark is restored afterwards. Linux only: where prctl is unavailable
+the end record says containment "unavailable", never claims it.
+If the supervisor itself
+dies, the child gets SIGTERM via PR_SET_PDEATHSIG instead of orphaning.
+Generation fence: every record after intent carries the intent's seq as
+its generation and goes through the ledger fence, so the task gets
+exactly one terminal record and no stale writer can append after it.
+Identity binding: the started record carries the child pid plus its
+/proc start time; before signalling, the pair is re-checked, so a
+reused pid is never signalled in the dead child's place.
+"""
+import ctypes
+import os
+import signal
+import subprocess
+import time
+from dataclasses import dataclass
+
+_PR_SET_PDEATHSIG = 1
+_PR_SET_CHILD_SUBREAPER = 36
+_PR_GET_CHILD_SUBREAPER = 37
+
+
+def _prctl(option, arg=0):
+    try:
+        return ctypes.CDLL("libc.so.6", use_errno=True).prctl(
+            option, arg) == 0
+    except Exception:
+        return False
+
+
+def _get_subreaper():
+    try:
+        value = ctypes.c_int(0)
+        ok = ctypes.CDLL("libc.so.6", use_errno=True).prctl(
+            _PR_GET_CHILD_SUBREAPER, ctypes.byref(value)) == 0
+        return value.value if ok else None
+    except Exception:
+        return None
+
+
+def _my_children():
+    me = os.getpid()
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as f:
+                ppid = int(f.read().rsplit(b")", 1)[1].split()[1])
+        except Exception:
+            continue
+        if ppid == me:
+            found.append(int(name))
+    return found
+
+
+def _pid_alive(pid):
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return f.read().rsplit(b")", 1)[1].split()[0] != b"Z"
+    except Exception:
+        return False
+
+
+def _reap(pid):
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except (ChildProcessError, OSError):
+        pass
+
+
+def _die_with_parent():
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(
+            _PR_SET_PDEATHSIG, signal.SIGTERM)
+    except Exception:
+        pass
+
+
+def _proc_start_time(pid):
+    """Kernel start time of pid (field 22 of /proc/<pid>/stat) or None."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return int(f.read().rsplit(b")", 1)[1].split()[19])
+    except Exception:
+        return None
+
+
+def _identity_matches(pid, start_time):
+    if start_time is None:
+        return False
+    return _proc_start_time(pid) == start_time
+
+
+def _descendants(root_pid):
+    """All pids under root_pid via /proc parent links (best effort)."""
+    children = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as f:
+                ppid = int(f.read().rsplit(b")", 1)[1].split()[1])
+        except Exception:
+            continue
+        children.setdefault(ppid, []).append(int(name))
+    found, stack = [], list(children.get(root_pid, []))
+    while stack:
+        pid = stack.pop()
+        found.append(pid)
+        stack.extend(children.get(pid, []))
+    return found
+
+
+@dataclass
+class SupervisedResult:
+    status: str            # "ok" | "error" | "stopped"
+    returncode: int | None
+    reason: str | None
+    duration_ms: int
+    survivors: list = None        # adopted pids still alive at end
+    containment: str = "unavailable"  # "subreaper" | "unavailable"
+
+
+def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None):
+    if not argv:
+        raise ValueError("argv must be non-empty")
+    pre_children = set(_my_children())
+    prior_subreaper = _get_subreaper()
+    containment = "unavailable"
+    if prior_subreaper is not None and _prctl(_PR_SET_CHILD_SUBREAPER, 1):
+        containment = "subreaper"
+    try:
+        return _run_supervised(ledger, task, argv, timeout_s, grace_s,
+                               on_record, pre_children, containment)
+    finally:
+        if containment == "subreaper" and prior_subreaper == 0:
+            _prctl(_PR_SET_CHILD_SUBREAPER, 0)
+
+
+def _adopted(pre_children, proc_pid):
+    """Children adopted during this run: orphans that reparented to us.
+    Pre-existing host children and the task child itself are excluded."""
+    return [p for p in _my_children()
+            if p not in pre_children and p != proc_pid]
+
+
+def _sweep_adopted(pre_children, proc_pid, grace_s):
+    """Kill adopted leftovers, reap them, return pids still alive."""
+    leftovers = [p for p in _adopted(pre_children, proc_pid)
+                 if _pid_alive(p)]
+    for pid in leftovers:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    deadline = time.monotonic() + grace_s
+    while leftovers and time.monotonic() < deadline:
+        for pid in leftovers:
+            _reap(pid)
+        leftovers = [p for p in leftovers if _pid_alive(p)]
+        if leftovers:
+            time.sleep(0.02)
+    for pid in _adopted(pre_children, proc_pid):
+        _reap(pid)
+    return [p for p in _adopted(pre_children, proc_pid)
+            if _pid_alive(p)]
+
+
+def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
+                    pre_children, containment):
+    intent = ledger.append({"event": "intent", "task": task,
+                            "argv0": os.path.basename(str(argv[0])),
+                            "timeout_s": timeout_s})
+    gen = intent["seq"]
+    if on_record: on_record(intent)
+    def emit(event, terminal=False):
+        rec = ledger.append_generation(gen, event, terminal=terminal)
+        if on_record: on_record(rec)
+        return rec
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.Popen(argv, start_new_session=True,
+                                preexec_fn=_die_with_parent)
+    except Exception as e:
+        emit({"event": "end", "task": task, "status": "error",
+                  "error": f"{type(e).__name__}: {e}"}, terminal=True)
+        raise
+    child_start = _proc_start_time(proc.pid)
+    emit({"event": "started", "task": task, "pid": proc.pid,
+              "pid_start_time": child_start})
+
+    def elapsed_ms():
+        return round((time.monotonic() - t0) * 1000)
+
+    try:
+        rc = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        rc = proc.poll()  # finished in the same instant: not a stop
+        if rc is None:
+            reason = f"timeout: exceeded {timeout_s}s limit"
+            # Recorded before any signal: the stop is durable even if we
+            # die next.
+            emit({"event": "stop_requested", "task": task,
+                      "reason": reason})
+            identity_ok = _identity_matches(proc.pid, child_start)
+            if identity_ok:
+                _signal_tree(proc, signal.SIGTERM,
+                             _adopted(pre_children, proc.pid))
+            try:
+                rc = proc.wait(timeout=grace_s)
+            except subprocess.TimeoutExpired:
+                if _identity_matches(proc.pid, child_start):
+                    _signal_tree(proc, signal.SIGKILL,
+                                 _adopted(pre_children, proc.pid))
+                rc = proc.wait()
+            group_survivors = _group_survivors(proc, grace_s)
+            adopted_survivors = _sweep_adopted(
+                pre_children, proc.pid, grace_s)
+            emit({"event": "end", "task": task,
+                      "status": "stopped", "reason": reason,
+                      "returncode": rc, "duration_ms": elapsed_ms(),
+                      "group_survivors": group_survivors,
+                      "adopted_survivors": adopted_survivors,
+                      "containment": containment,
+                      "identity_verified": identity_ok}, terminal=True)
+            return SupervisedResult("stopped", rc, reason, elapsed_ms(),
+                                    adopted_survivors, containment)
+
+    adopted_survivors = _sweep_adopted(pre_children, proc.pid, grace_s)
+    status = "ok" if rc == 0 else "error"
+    emit({"event": "end", "task": task, "status": status,
+              "returncode": rc, "duration_ms": elapsed_ms(),
+              "adopted_survivors": adopted_survivors,
+              "containment": containment},
+        terminal=True)
+    return SupervisedResult(status, rc, None, elapsed_ms(),
+                            adopted_survivors, containment)
+
+
+def _signal_tree(proc, sig, extra_pids=()):
+    # Descendants first (catches a setsid grandchild still linked under
+    # the child), adopted orphans next (double-fork escapees that
+    # reparented to the supervisor), then the whole group.
+    for pid in list(_descendants(proc.pid)) + list(extra_pids):
+        try:
+            os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        os.killpg(proc.pid, sig)  # new session: pgid == child pid
+    except (ProcessLookupError, PermissionError):
+        try:
+            proc.send_signal(sig)
+        except ProcessLookupError:
+            pass
+
+
+def _group_survivors(proc, grace_s):
+    """True if anything still lives in the child's group after the stop."""
+    deadline = time.monotonic() + grace_s
+    while True:
+        try:
+            os.killpg(proc.pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return False
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)

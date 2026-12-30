@@ -1,0 +1,114 @@
+"""One-path assembly (local only, no PC entry, execution not deployed).
+
+Joins the parts that existed separately: durable ledger (audit) +
+stop supervisor (real stop) + island feed (projection). Every ledger
+record is projected onto the island as it is written, and the same
+projection can be rebuilt from the ledger alone after a restart, so
+the island never shows a state the audit chain cannot prove.
+
+Heat gate: a run refuses to start without a heat reading at or below
+the limit. The caller supplies the reading; a trusted heat source on
+the PC is still outstanding and waits for Yassin's entry word, so
+this gate proves refusal behaviour only, not real temperatures.
+"""
+from durable_ledger import DurableLedger, LedgerCorrupt
+from island_feed import IslandFeed
+from stop_supervisor import run_supervised
+
+
+class HeatGateRefused(Exception):
+    pass
+
+
+def project_record(feed, rec):
+    """Project one durable-ledger record onto the island. Never raises:
+    a projection fault must not break the audited run; the ledger
+    remains the source of truth and replay can rebuild the island."""
+    try:
+        event = rec.get("event")
+        if event == "intent":
+            feed.task_started(rec.get("task"))
+        elif event == "stop_requested":
+            feed.stopping()
+        elif event == "end":
+            feed.task_finished(rec.get("status"))
+    except Exception:
+        pass
+
+
+def replay(ledger_path, feed=None):
+    """Rebuild island state from the durable ledger alone.
+
+    DurableLedger.read already proves sequence, previous-hash linkage
+    and every record hash. Replay additionally proves generation
+    semantics before projecting anything: an intent opens its own seq
+    as a generation, started/stop_requested/end must name an open
+    generation, end closes it exactly once, and an end status outside
+    ok/stopped/error is corruption, not a guess. A record that breaks
+    these rules raises LedgerCorrupt and nothing is projected from a
+    chain whose meaning is broken.
+
+    Only the latest generation drives the island: a stale generation
+    ending after a newer intent must not repaint the island. Any
+    generation still open at end of ledger has no terminal record, so
+    its outcome is unproven and the island shows unknown for that
+    task instead of running.
+    """
+    feed = feed if feed is not None else IslandFeed()
+    records = DurableLedger.read(ledger_path)
+    open_gens = {}          # gen -> task name
+    latest_gen = None
+    for rec in records:
+        event = rec.get("event")
+        seq = rec["seq"]
+        if event == "intent":
+            if "gen" in rec:
+                raise LedgerCorrupt(f"seq {seq}: intent carries a gen")
+            open_gens[seq] = rec.get("task")
+            latest_gen = seq
+            project_record(feed, rec)
+            continue
+        gen = rec.get("gen")
+        if event in ("started", "stop_requested", "end"):
+            if gen not in open_gens:
+                raise LedgerCorrupt(
+                    f"seq {seq}: {event} for generation {gen!r} "
+                    "that is not open")
+            if event == "end":
+                if rec.get("status") not in ("ok", "stopped", "error"):
+                    raise LedgerCorrupt(
+                        f"seq {seq}: end status {rec.get('status')!r} "
+                        "is not a terminal status")
+                del open_gens[gen]
+            if gen == latest_gen:
+                project_record(feed, rec)
+        elif gen is not None and gen not in open_gens:
+            raise LedgerCorrupt(
+                f"seq {seq}: {event} for generation {gen!r} "
+                "that is not open")
+    if open_gens:
+        unresolved = max(open_gens)
+        feed.unknown(open_gens[unresolved])
+    return feed
+
+
+def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
+                 heat_limit_c=85.0, feed=None, grace_s=2.0):
+    """Run argv through ledger + supervisor + island, or refuse.
+
+    Returns (SupervisedResult, feed). Raises HeatGateRefused before
+    any intent is written when heat is missing or over the limit:
+    nothing ran, the island stays as it was, the ledger gains no
+    half-open generation.
+    """
+    feed = feed if feed is not None else IslandFeed()
+    if heat_c is None:
+        raise HeatGateRefused("no heat reading; refusing to start")
+    if heat_c > heat_limit_c:
+        raise HeatGateRefused(
+            f"heat {heat_c}C over limit {heat_limit_c}C; refusing")
+    with DurableLedger(ledger_path) as ledger:
+        result = run_supervised(
+            ledger, task, argv, timeout_s, grace_s=grace_s,
+            on_record=lambda rec: project_record(feed, rec))
+    return result, feed
