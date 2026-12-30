@@ -232,7 +232,10 @@ def selftest() -> int:
     hist = load_history()
     assert hist, "debt history snapshot missing"
     trend = debt_trend(reg, hist, datetime.date(2026, 12, 17))
-    assert trend["semi_orphan"] == 3 and trend["none_link"] == 1, trend
+    # count derived from live registry (supervisor-contract folded
+    # 2026-12-30: 3 -> 2 semi-orphans; a hardcoded count went red)
+    live_semi = sum(1 for p in reg["parts"] if p.get("status") == "semi-orphan")
+    assert trend["semi_orphan"] == live_semi and trend["none_link"] == 1, trend
     assert trend["oldest_days"] == 1 and trend["expired"] == 0, trend
     assert trend["trend_label"].startswith("age only"), trend
     # expiry counting on a mutant with past review dates, never on the

@@ -123,7 +123,9 @@ def arrival_adoption_mutants_rejected() -> bool:
     m["adopted"][0]["evidence"]["name"] = "chain_does_not_exist"
     mutants.append(m)
     m = copy.deepcopy(adopt)  # silent part: drop an exclusion
-    m["excluded"] = [e for e in m["excluded"] if e["part"] != "supervisor-contract"]
+    # (supervisor-contract folded into supervisor 2026-12-30; use a
+    # part still on the excluded list)
+    m["excluded"] = [e for e in m["excluded"] if e["part"] != "secure-link"]
     mutants.append(m)
     m = copy.deepcopy(adopt)  # exclusion without trigger
     del m["excluded"][0]["trigger"]
