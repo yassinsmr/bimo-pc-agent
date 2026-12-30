@@ -113,5 +113,24 @@ check("secure-link (duplicate): review date unknown" in line,
       "duplicate subject fails closed")
 check("clear" not in line, "gaps never clear")
 
+# Holes closed 2026-12-30 23:35 checkpoint, each proven failing first:
+# a far-future typo year printed clear; a whitespace-padded duplicate
+# evaded the duplicate check; a bad CLI date raised a traceback.
+far = write_registry({"orphan_burn": [
+    {"subject": "typo-year", "review_date": "2127-01-04"}]})
+line = checkpoint_line_from_registry(far, TODAY)
+check("typo-year: review date unknown" in line,
+      "far-future typo fails closed, never clear")
+check(main(["registry_radar.py", far, "2026-12-30"]) == 2,
+      "far-future typo exit code")
+ws = write_registry({"orphan_burn": [
+    {"subject": "secure-link", "review_date": "2027-06-01"},
+    {"subject": " secure-link ", "review_date": "2027-01-04"}]})
+line = checkpoint_line_from_registry(ws, TODAY)
+check("secure-link (duplicate): review date unknown" in line,
+      "whitespace duplicate still fails closed")
+check(main(["registry_radar.py", clear, "30-12-2026"]) == 3,
+      "bad CLI date exits 3, no traceback")
+
 print(f"registry_radar: ALL PASS ({checks} checks)")
 print(checkpoint_line_from_registry(real, TODAY))

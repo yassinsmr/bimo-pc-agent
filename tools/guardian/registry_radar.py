@@ -40,6 +40,9 @@ def _entry_part(entry, name_key, date_keys, seen, parts):
     name = entry.get(name_key)
     if not isinstance(name, str) or not name.strip():
         name = "<unnamed>"
+    else:
+        # " x " must not evade the duplicate check against "x".
+        name = name.strip()
     review_by = None
     for key in date_keys:
         if key in entry:
@@ -107,7 +110,14 @@ def main(argv):
         print("usage: registry_radar.py <registry.json> [YYYY-MM-DD]",
               file=sys.stderr)
         return 3
-    today = date.fromisoformat(argv[2]) if len(argv) == 3 else date.today()
+    try:
+        today = (date.fromisoformat(argv[2])
+                 if len(argv) == 3 else date.today())
+    except ValueError:
+        print(f"expiry radar: REGISTRY UNREADABLE "
+              f"(bad date argument {argv[2]!r}) "
+              f"-- treat as attention, never clear")
+        return 3
     line = checkpoint_line_from_registry(argv[1], today)
     print(line)
     if "REGISTRY UNREADABLE" in line:
