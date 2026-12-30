@@ -47,11 +47,28 @@ class SeparateGuardian:
         self._permits = AtomicPermission(os.path.join(directory, "permits"))
 
     def _highest_generation(self):
+        # Missing file = nothing issued yet (-1). A file that exists
+        # but does not parse is corrupt state: fail closed, never
+        # reset to -1, or an old generation becomes issuable again
+        # (Ganter pulse 847 hole 1).
         try:
             with open(self._gen_path) as fh:
-                return int(fh.read().strip())
-        except (FileNotFoundError, ValueError):
+                raw = fh.read().strip()
+        except FileNotFoundError:
             return -1
+        try:
+            value = int(raw)
+        except ValueError:
+            raise GuardianRefused("corrupt generation state; refusing")
+        if value < 0 or str(value) != raw:
+            raise GuardianRefused("corrupt generation state; refusing")
+        return value
+
+    @staticmethod
+    def _check_generation(generation):
+        if isinstance(generation, bool) or not isinstance(generation, int) \
+                or generation < 0:
+            raise GuardianRefused("invalid generation; refusing")
 
     def _record_generation(self, generation):
         tmp = self._gen_path + ".tmp"
@@ -66,6 +83,7 @@ class SeparateGuardian:
 
     def issue(self, action, generation, ttl_s=60.0, now=None):
         now = time.time() if now is None else now
+        self._check_generation(generation)
         if generation < self._highest_generation():
             raise GuardianRefused("old generation")
         nonce = secrets.token_hex(16)
@@ -83,10 +101,13 @@ class SeparateGuardian:
     def authorize(self, token, action, generation, effect=None, now=None):
         """Verify + atomically consume before effect; refuse everything else."""
         now = time.time() if now is None else now
+        self._check_generation(generation)
         try:
             payload, sig = token["payload"], token["sig"]
             body = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         except (KeyError, TypeError):
+            raise GuardianRefused("malformed acceptance")
+        if not isinstance(sig, str) or not isinstance(payload, dict):
             raise GuardianRefused("malformed acceptance")
         if not hmac.compare_digest(sig, self._sign(body)):
             raise GuardianRefused("forged acceptance")

@@ -20,7 +20,11 @@ orphans itself reparents here instead of init and stays enumerable;
 on stop it is signalled with the tree, on clean exit any adopted
 leftover is swept, and survivors are named in the end record. Only
 children adopted during the run are touched (pre-existing children of
-the host process are snapshotted and excluded), and the subreaper
+the host process are snapshotted and excluded, and anything in the
+supervisor's own session is excluded too, so a concurrent host child
+spawned after the snapshot is never signalled; every signal is also
+verified against the pid's captured start time, so a reused pid is
+never killed in an orphan's place), and the subreaper
 mark is restored afterwards. Linux only: where prctl is unavailable
 the end record says containment "unavailable", never claims it.
 If the supervisor itself
@@ -116,6 +120,27 @@ def _identity_matches(pid, start_time):
     return _proc_start_time(pid) == start_time
 
 
+def _proc_session(pid):
+    """Session id of pid (field 6 of /proc/<pid>/stat) or None."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return int(f.read().rsplit(b")", 1)[1].split()[3])
+    except Exception:
+        return None
+
+
+def _signal_verified(pid, start_time, sig):
+    """Signal pid only if it is still the captured process identity.
+    A reused pid (start time mismatch) is never signalled."""
+    if not _identity_matches(pid, start_time):
+        return False
+    try:
+        os.kill(pid, sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
 def _descendants(root_pid):
     """All pids under root_pid via /proc parent links (best effort)."""
     children = {}
@@ -163,31 +188,40 @@ def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None):
 
 
 def _adopted(pre_children, proc_pid):
-    """Children adopted during this run: orphans that reparented to us.
-    Pre-existing host children and the task child itself are excluded."""
-    return [p for p in _my_children()
-            if p not in pre_children and p != proc_pid]
+    """Children adopted during this run, as (pid, start_time) identities:
+    orphans that reparented to us. Pre-existing host children, the task
+    child itself, and anything in our own session are excluded: the task
+    runs in its own session and its escapees keep that session or take
+    their own, so a process in our session is a concurrent host child,
+    never an adopted orphan, and must never be signalled."""
+    own_session = os.getsid(0)
+    found = []
+    for p in _my_children():
+        if p in pre_children or p == proc_pid:
+            continue
+        if _proc_session(p) == own_session:
+            continue
+        found.append((p, _proc_start_time(p)))
+    return found
 
 
 def _sweep_adopted(pre_children, proc_pid, grace_s):
-    """Kill adopted leftovers, reap them, return pids still alive."""
-    leftovers = [p for p in _adopted(pre_children, proc_pid)
+    """Kill adopted leftovers, reap them, return pids still alive.
+    Every signal is identity-verified: a reused pid is never killed."""
+    leftovers = [(p, s) for p, s in _adopted(pre_children, proc_pid)
                  if _pid_alive(p)]
-    for pid in leftovers:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+    for pid, start in leftovers:
+        _signal_verified(pid, start, signal.SIGKILL)
     deadline = time.monotonic() + grace_s
     while leftovers and time.monotonic() < deadline:
-        for pid in leftovers:
+        for pid, _start in leftovers:
             _reap(pid)
-        leftovers = [p for p in leftovers if _pid_alive(p)]
+        leftovers = [(p, s) for p, s in leftovers if _pid_alive(p)]
         if leftovers:
             time.sleep(0.02)
-    for pid in _adopted(pre_children, proc_pid):
+    for pid, _start in _adopted(pre_children, proc_pid):
         _reap(pid)
-    return [p for p in _adopted(pre_children, proc_pid)
+    return [p for p, _s in _adopted(pre_children, proc_pid)
             if _pid_alive(p)]
 
 
@@ -262,15 +296,15 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                             adopted_survivors, containment)
 
 
-def _signal_tree(proc, sig, extra_pids=()):
+def _signal_tree(proc, sig, extra_identities=()):
     # Descendants first (catches a setsid grandchild still linked under
     # the child), adopted orphans next (double-fork escapees that
-    # reparented to the supervisor), then the whole group.
-    for pid in list(_descendants(proc.pid)) + list(extra_pids):
-        try:
-            os.kill(pid, sig)
-        except (ProcessLookupError, PermissionError):
-            pass
+    # reparented to the supervisor), then the whole group. Every pid is
+    # signalled only under its captured start-time identity.
+    identities = [(p, _proc_start_time(p))
+                  for p in _descendants(proc.pid)]
+    for pid, start in identities + list(extra_identities):
+        _signal_verified(pid, start, sig)
     try:
         os.killpg(proc.pid, sig)  # new session: pgid == child pid
     except (ProcessLookupError, PermissionError):

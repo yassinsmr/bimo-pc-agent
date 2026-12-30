@@ -58,6 +58,19 @@ class IslandFeed:
             return False
         return self._emit("waiting")
 
+    def unknown(self, task=None):
+        # Replay found a generation with no terminal record: the task
+        # may have died with its supervisor, so "running" would be a
+        # claim the ledger cannot prove. Show unknown, name the task,
+        # and drop any confirmation that belonged to the lost run.
+        self._seq += 1
+        self.island.state = "unknown"
+        if task is not None:
+            self.island.task = _display(task)
+        self.island.step = None
+        self.island._confirmation = None
+        return True
+
     def stopping(self):
         if self.island.state not in ("running", "waiting_confirmation"):
             return False

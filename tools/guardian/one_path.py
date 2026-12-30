@@ -11,6 +11,8 @@ the limit. The caller supplies the reading; a trusted heat source on
 the PC is still outstanding and waits for Yassin's entry word, so
 this gate proves refusal behaviour only, not real temperatures.
 """
+import math
+
 from durable_ledger import DurableLedger, LedgerCorrupt
 from island_feed import IslandFeed
 from stop_supervisor import run_supervised
@@ -93,7 +95,8 @@ def replay(ledger_path, feed=None):
 
 
 def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
-                 heat_limit_c=85.0, feed=None, grace_s=2.0):
+                 heat_limit_c=85.0, feed=None, grace_s=2.0, card_run=None,
+                 card_action=None):
     """Run argv through ledger + supervisor + island, or refuse.
 
     Returns (SupervisedResult, feed). Raises HeatGateRefused before
@@ -102,8 +105,21 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
     half-open generation.
     """
     feed = feed if feed is not None else IslandFeed()
+    # Pinned part card gate: an action outside the pinned scope refuses
+    # before any intent is written (zero effect).
+    if card_run is not None:
+        card_run.check_scope(card_action)
     if heat_c is None:
         raise HeatGateRefused("no heat reading; refusing to start")
+    # NaN compares False against every limit, so an invalid reading
+    # would slip the gate and start (Ganter pulse 847 hole 2).
+    # Only a finite, non-negative number is a heat reading.
+    for name, value in (("heat", heat_c), ("heat limit", heat_limit_c)):
+        if isinstance(value, bool) \
+                or not isinstance(value, (int, float)) \
+                or not math.isfinite(value) or value < 0:
+            raise HeatGateRefused(
+                f"invalid {name} reading {value!r}; refusing to start")
     if heat_c > heat_limit_c:
         raise HeatGateRefused(
             f"heat {heat_c}C over limit {heat_limit_c}C; refusing")
