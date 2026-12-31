@@ -19,6 +19,14 @@ refuses before any intent off Windows (zero effect). Known race,
 owed on device: assignment is after Popen, not CREATE_SUSPENDED, so
 a child spawning in that instant is caught by the job only if it is
 still a descendant at assign time; device proof decides.
+Input fences (2026-12-31 holes): argv must be a non-empty list/tuple
+of strings, timeout a finite non-negative number, grace finite and
+at most 60s; anything else refuses before intent (zero effect) --
+nan/inf timeout silently disabled the stop, an unbounded grace hung
+the sweep, a bare-string argv recorded a false intent. A failing
+on_record callback never abandons a live child: on intent it aborts
+before launch with a terminal record; after launch its error is
+collected, supervision runs to the terminal record, then it raises.
 Honest limits: local processes only;
 no heat source wired in (caller passes timeout; heat stop is the same
 path via request_stop), child output is inherited, not captured.
@@ -46,6 +54,7 @@ Identity binding: the started record carries the child pid plus its
 reused pid is never signalled in the dead child's place.
 """
 import ctypes
+import math
 import os
 import signal
 import subprocess
@@ -218,11 +227,32 @@ class SupervisedResult:
     containment: str = "unavailable"  # "subreaper" | "unavailable"
 
 
+def _validate_inputs(argv, timeout_s, grace_s):
+    """Refuse malformed inputs before any intent or child (zero
+    effect). Plain floats only: a lying float subclass must not pass
+    the bound comparisons."""
+    if isinstance(argv, (str, bytes)) \
+            or not isinstance(argv, (list, tuple)) or not argv \
+            or not all(isinstance(a, str) for a in argv):
+        raise ValueError("argv must be a non-empty list/tuple of strings")
+    for name, value, cap in (("timeout_s", timeout_s, None),
+                             ("grace_s", grace_s, 60.0)):
+        if isinstance(value, bool) \
+                or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)) \
+                or float(value) < 0 \
+                or (cap is not None and float(value) > cap):
+            raise ValueError(
+                f"{name} must be a finite number >= 0"
+                + (f" and <= {cap:g}" if cap is not None else "")
+                + f", got {value!r}")
+    return list(argv), float(timeout_s), float(grace_s)
+
+
 def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None,
                    windows_job_factory=None,
                    require_windows_containment=False):
-    if not argv:
-        raise ValueError("argv must be non-empty")
+    argv, timeout_s, grace_s = _validate_inputs(argv, timeout_s, grace_s)
     # Platform gate first, before any intent or child: a required
     # Windows containment off Windows refuses with zero effect.
     job = None
@@ -295,11 +325,40 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                             "argv0": os.path.basename(str(argv[0])),
                             "timeout_s": timeout_s})
     gen = intent["seq"]
-    if on_record: on_record(intent)
+    if on_record:
+        try:
+            on_record(intent)
+        except Exception as e:
+            # No child yet: abort before launch, but the generation
+            # still reaches a terminal record, never a dangling intent.
+            try:
+                ledger.append_generation(
+                    gen, {"event": "end", "task": task, "status": "error",
+                          "error": f"on_record failed on intent: {e}"},
+                    terminal=True)
+            except Exception:
+                pass
+            raise
+    callback_errors = []
     def emit(event, terminal=False):
-        rec = ledger.append_generation(gen, event, terminal=terminal)
-        if on_record: on_record(rec)
+        # After launch, a failing projection callback (or a failing
+        # non-terminal append) must never abandon a live child: the
+        # error is collected, supervision runs to the terminal
+        # record, and only then does it raise.
+        try:
+            rec = ledger.append_generation(gen, event, terminal=terminal)
+        except Exception as e:
+            callback_errors.append(e)
+            return None
+        if on_record:
+            try:
+                on_record(rec)
+            except Exception as e:
+                callback_errors.append(e)
         return rec
+    def raise_callback_errors():
+        if callback_errors:
+            raise callback_errors[0]
     t0 = time.monotonic()
     try:
         proc = subprocess.Popen(argv, **_popen_kwargs(sys.platform))
@@ -347,13 +406,15 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                     job_error = f"{type(e).__name__}: {e}"
             if identity_ok and (job is None or job_error):
                 _signal_tree(proc, signal.SIGTERM,
-                             _adopted(pre_children, proc.pid))
+                             _adopted(pre_children, proc.pid),
+                             child_start=child_start)
             try:
                 rc = proc.wait(timeout=grace_s)
             except subprocess.TimeoutExpired:
                 if _identity_matches(proc.pid, child_start):
                     _signal_tree(proc, _kill_signal(),
-                                 _adopted(pre_children, proc.pid))
+                                 _adopted(pre_children, proc.pid),
+                                 child_start=child_start)
                 rc = proc.wait()
             group_survivors = _group_survivors(proc, grace_s)
             adopted_survivors = _sweep_adopted(
@@ -366,8 +427,10 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                       "containment": containment,
                       "job_error": job_error,
                       "identity_verified": identity_ok}, terminal=True)
-            return SupervisedResult("stopped", rc, reason, elapsed_ms(),
-                                    adopted_survivors, containment)
+            result = SupervisedResult("stopped", rc, reason, elapsed_ms(),
+                                      adopted_survivors, containment)
+            raise_callback_errors()
+            return result
 
     adopted_survivors = _sweep_adopted(pre_children, proc.pid, grace_s)
     status = "ok" if rc == 0 else "error"
@@ -376,11 +439,13 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
               "adopted_survivors": adopted_survivors,
               "containment": containment},
         terminal=True)
-    return SupervisedResult(status, rc, None, elapsed_ms(),
-                            adopted_survivors, containment)
+    result = SupervisedResult(status, rc, None, elapsed_ms(),
+                              adopted_survivors, containment)
+    raise_callback_errors()
+    return result
 
 
-def _signal_tree(proc, sig, extra_identities=()):
+def _signal_tree(proc, sig, extra_identities=(), child_start=None):
     # Descendants first (catches a setsid grandchild still linked under
     # the child), adopted orphans next (double-fork escapees that
     # reparented to the supervisor), then the whole group. Every pid is
@@ -395,10 +460,17 @@ def _signal_tree(proc, sig, extra_identities=()):
             raise ProcessLookupError
         killpg(proc.pid, sig)  # new session: pgid == child pid
     except (ProcessLookupError, PermissionError):
-        try:
-            proc.send_signal(sig)
-        except ProcessLookupError:
-            pass
+        # Fallback signals the child alone, only under its captured
+        # identity where one exists: a reused pid is never signalled
+        # in its place. Where no /proc identity exists (Windows),
+        # proc.send_signal goes through the process handle, not a
+        # bare pid, so it cannot strike a foreign process either.
+        if child_start is None \
+                or _identity_matches(proc.pid, child_start):
+            try:
+                proc.send_signal(sig)
+            except ProcessLookupError:
+                pass
 
 
 def _group_survivors(proc, grace_s):
@@ -412,8 +484,10 @@ def _group_survivors(proc, grace_s):
     while True:
         try:
             killpg(proc.pid, 0)
-        except (ProcessLookupError, PermissionError):
+        except ProcessLookupError:
             return False
+        except PermissionError:
+            return True  # group exists, not ours: never a false clear
         if time.monotonic() >= deadline:
             return True
         time.sleep(0.05)
