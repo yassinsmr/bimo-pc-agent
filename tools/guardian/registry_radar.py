@@ -27,7 +27,7 @@ Exit 0 = clear, 2 = attention (expired/unknown/due soon),
 """
 import json
 import sys
-from datetime import date
+from datetime import date, datetime
 
 from expiry_radar import scan, checkpoint_line
 
@@ -36,24 +36,41 @@ class RegistryUnreadable(Exception):
     pass
 
 
+_ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
+
+
+def _clean_name(name):
+    # A subject must not forge checkpoint lines: control characters,
+    # newlines and the ";" separator become spaces; zero-width
+    # characters are dropped so they cannot disguise a duplicate.
+    cleaned = "".join(
+        " " if (ord(ch) < 32 or ch in ";:") else ch
+        for ch in name if ch not in _ZERO_WIDTH)
+    # Slugs have no spaces; "_" joins words so a subject
+    # cannot read as a forged checkpoint phrase.
+    return "_".join(cleaned.split())
+
+
 def _entry_part(entry, name_key, date_keys, seen, parts):
     name = entry.get(name_key)
-    if not isinstance(name, str) or not name.strip():
+    if not isinstance(name, str) or not _clean_name(name):
         name = "<unnamed>"
     else:
         # " x " must not evade the duplicate check against "x".
-        name = name.strip()
-    review_by = None
-    for key in date_keys:
-        if key in entry:
-            review_by = entry[key]
-            break
+        name = _clean_name(name)
+    present = [entry[key] for key in date_keys if key in entry]
+    if len(present) > 1 and len({str(v) for v in present}) > 1:
+        # Conflicting review_date/review_by: a far date must not
+        # hide an expired one. Fail closed as unknown.
+        review_by = None
+    else:
+        review_by = present[0] if present else None
     parts.append({"name": name, "review_by": review_by})
-    if name in seen:
+    if name.casefold() in seen:
         # A duplicated subject means one of the two dates may be the
         # stale one; fail closed instead of trusting either.
         parts.append({"name": f"{name} (duplicate)", "review_by": None})
-    seen.add(name)
+    seen.add(name.casefold())
 
 
 def load_parts(path):
@@ -63,7 +80,7 @@ def load_parts(path):
     verdict a guess.
     """
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             registry = json.load(fh)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RegistryUnreadable(f"cannot read registry: {exc}") from exc
@@ -72,6 +89,11 @@ def load_parts(path):
     orphan_burn = registry.get("orphan_burn")
     if not isinstance(orphan_burn, list):
         raise RegistryUnreadable("registry has no orphan_burn list")
+    if not orphan_burn:
+        # The renewed entries live here; an empty list with a far
+        # dated part elsewhere would print clear over a deletion.
+        raise RegistryUnreadable(
+            "orphan_burn is empty; refusing to call that clear")
     raw_parts = registry.get("parts", [])
     if not isinstance(raw_parts, list):
         raise RegistryUnreadable("registry parts is not a list")
@@ -96,7 +118,14 @@ def load_parts(path):
 
 def checkpoint_line_from_registry(path, today=None):
     """One checkpoint line from the real registry; never a false clear."""
-    today = today if today is not None else date.today()
+    if today is None:
+        today = date.today()
+    elif isinstance(today, datetime):
+        today = today.date()
+    elif not isinstance(today, date):
+        return ("expiry radar: REGISTRY UNREADABLE "
+                "(today is not a date) "
+                "-- treat as attention, never clear")
     try:
         rows = scan(load_parts(path), today)
     except RegistryUnreadable as exc:

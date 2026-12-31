@@ -12,6 +12,10 @@ missing or unparseable review date fails closed: it is reported as
 from datetime import date
 
 RADAR_DAYS = 7
+# A review date implausibly far out is a typo (2127 for 2027), not a
+# plan: it would print "clear" for a century -- the exact silent
+# lapse this radar exists to prevent. Fail closed as unknown.
+MAX_HORIZON_DAYS = 370
 
 
 def scan(parts, today):
@@ -32,6 +36,10 @@ def scan(parts, today):
                          "days_left": None, "state": "unknown"})
             continue
         days_left = (review_by - today).days
+        if days_left > MAX_HORIZON_DAYS:
+            rows.append({"name": name, "review_by": raw,
+                         "days_left": None, "state": "unknown"})
+            continue
         if days_left < 0:
             state = "expired"
         elif days_left <= RADAR_DAYS:
