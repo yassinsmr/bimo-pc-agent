@@ -78,10 +78,20 @@ def _get_subreaper():
         return None
 
 
+def _proc_pids():
+    """Numeric /proc entries, or [] where /proc does not exist
+    (Windows): Linux-only enumeration must never crash the wired
+    Windows path."""
+    try:
+        return [n for n in os.listdir("/proc") if n.isdigit()]
+    except OSError:
+        return []
+
+
 def _my_children():
     me = os.getpid()
     found = []
-    for name in os.listdir("/proc"):
+    for name in _proc_pids():
         if not name.isdigit():
             continue
         try:
@@ -107,6 +117,33 @@ def _reap(pid):
         os.waitpid(pid, os.WNOHANG)
     except (ChildProcessError, OSError):
         pass
+
+
+def _job_assign_target(proc):
+    """The real process HANDLE for job assignment, or refuse loud.
+    A pid is not a handle: passing it to AssignProcessToJobObject
+    could assign a foreign process whose handle value equals the
+    pid, breaking zero foreign strikes. No handle, no assign."""
+    handle = getattr(proc, "_handle", None)
+    if not handle:
+        raise ContainmentUnavailable(
+            "child has no process handle; refusing pid-as-handle "
+            "assign (foreign-strike risk)")
+    return handle
+
+
+def _popen_kwargs(platform):
+    """POSIX-only Popen options, gated: preexec_fn and
+    start_new_session do not exist on Windows."""
+    if platform == "win32":
+        return {}
+    return {"start_new_session": True, "preexec_fn": _die_with_parent}
+
+
+def _kill_signal():
+    """SIGKILL where it exists, SIGTERM where it does not (Windows;
+    there the job terminate is the real stop)."""
+    return getattr(signal, "SIGKILL", signal.SIGTERM)
 
 
 def _die_with_parent():
@@ -156,9 +193,7 @@ def _signal_verified(pid, start_time, sig):
 def _descendants(root_pid):
     """All pids under root_pid via /proc parent links (best effort)."""
     children = {}
-    for name in os.listdir("/proc"):
-        if not name.isdigit():
-            continue
+    for name in _proc_pids():
         try:
             with open(f"/proc/{name}/stat", "rb") as f:
                 ppid = int(f.read().rsplit(b")", 1)[1].split()[1])
@@ -240,7 +275,7 @@ def _sweep_adopted(pre_children, proc_pid, grace_s):
     leftovers = [(p, s) for p, s in _adopted(pre_children, proc_pid)
                  if _pid_alive(p)]
     for pid, start in leftovers:
-        _signal_verified(pid, start, signal.SIGKILL)
+        _signal_verified(pid, start, _kill_signal())
     deadline = time.monotonic() + grace_s
     while leftovers and time.monotonic() < deadline:
         for pid, _start in leftovers:
@@ -267,15 +302,14 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
         return rec
     t0 = time.monotonic()
     try:
-        proc = subprocess.Popen(argv, start_new_session=True,
-                                preexec_fn=_die_with_parent)
+        proc = subprocess.Popen(argv, **_popen_kwargs(sys.platform))
     except Exception as e:
         emit({"event": "end", "task": task, "status": "error",
                   "error": f"{type(e).__name__}: {e}"}, terminal=True)
         raise
     if job is not None:
         try:
-            job.assign(getattr(proc, "_handle", None) or proc.pid)
+            job.assign(_job_assign_target(proc))
         except Exception as e:
             # Uncontained child must not run on: kill it, record, raise.
             try:
@@ -318,7 +352,7 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                 rc = proc.wait(timeout=grace_s)
             except subprocess.TimeoutExpired:
                 if _identity_matches(proc.pid, child_start):
-                    _signal_tree(proc, signal.SIGKILL,
+                    _signal_tree(proc, _kill_signal(),
                                  _adopted(pre_children, proc.pid))
                 rc = proc.wait()
             group_survivors = _group_survivors(proc, grace_s)
@@ -355,8 +389,11 @@ def _signal_tree(proc, sig, extra_identities=()):
                   for p in _descendants(proc.pid)]
     for pid, start in identities + list(extra_identities):
         _signal_verified(pid, start, sig)
+    killpg = getattr(os, "killpg", None)  # absent on Windows
     try:
-        os.killpg(proc.pid, sig)  # new session: pgid == child pid
+        if killpg is None:
+            raise ProcessLookupError
+        killpg(proc.pid, sig)  # new session: pgid == child pid
     except (ProcessLookupError, PermissionError):
         try:
             proc.send_signal(sig)
@@ -365,11 +402,16 @@ def _signal_tree(proc, sig, extra_identities=()):
 
 
 def _group_survivors(proc, grace_s):
-    """True if anything still lives in the child's group after the stop."""
+    """True if anything still lives in the child's group after the
+    stop; None where the check cannot run (no killpg on Windows:
+    unknown, never claimed as zero survivors)."""
+    killpg = getattr(os, "killpg", None)
+    if killpg is None:
+        return None
     deadline = time.monotonic() + grace_s
     while True:
         try:
-            os.killpg(proc.pid, 0)
+            killpg(proc.pid, 0)
         except (ProcessLookupError, PermissionError):
             return False
         if time.monotonic() >= deadline:

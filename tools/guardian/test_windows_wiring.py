@@ -4,6 +4,7 @@ simulated Windows; off Windows a required containment refuses with
 zero effect. Paper/local evidence only; device proof still owed.
 """
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -13,6 +14,19 @@ from test_windows_containment import FakeK32
 from windows_containment import ContainmentUnavailable, WindowsJob
 
 PY = sys.executable
+
+
+class _HandlePopen(subprocess.Popen):
+    """Simulated Windows child: carries a process HANDLE like the
+    real Windows Popen. Without it assign must refuse (pid is not a
+    handle); see test_windows_wiring_holes."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self._handle = 100000 + self.pid
+
+
+subprocess.Popen = _HandlePopen
 
 
 def run(tmp, argv, timeout_s, **kw):
