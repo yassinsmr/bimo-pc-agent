@@ -133,6 +133,18 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
                 or not math.isfinite(value) or value < 0:
             raise HeatGateRefused(
                 f"invalid {name} reading {value!r}; refusing to start")
+    # Plain floats only from here: a float subclass overriding
+    # __gt__ must not lie its way past the limit comparison.
+    heat_c = float(heat_c)
+    heat_limit_c = float(heat_limit_c)
+    if heat_c == 0.0:
+        raise HeatGateRefused(
+            "heat reading 0C is a dead sensor; refusing to start")
+    # The adopted red threshold is 90C CPU; a limit above it
+    # disables the gate, so it refuses instead of running hot.
+    if heat_limit_c > 90.0:
+        raise HeatGateRefused(
+            f"heat limit {heat_limit_c}C over 90C bound; refusing")
     if heat_c > heat_limit_c:
         raise HeatGateRefused(
             f"heat {heat_c}C over limit {heat_limit_c}C; refusing")

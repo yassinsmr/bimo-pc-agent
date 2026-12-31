@@ -41,6 +41,15 @@ def fresh_heat_c(source, max_age_s=10.0, skew_s=1.0, clock=time.monotonic):
     """
     max_age_s = _valid_number("max_age_s", max_age_s)
     skew_s = _valid_number("skew_s", skew_s)
+    # Bounded windows: an unbounded max_age or skew lets a caller
+    # pass an hour-old or future-dated reading as fresh, defeating
+    # the gate (hole hunt 2026-12-31). Refuse, never clamp silently.
+    if max_age_s > 60.0:
+        raise HeatSourceRefused(
+            f"max_age_s {max_age_s}s over 60s bound; refusing")
+    if skew_s > 5.0:
+        raise HeatSourceRefused(
+            f"skew_s {skew_s}s over 5s bound; refusing")
     try:
         reading = source()
     except HeatSourceRefused:
@@ -52,6 +61,10 @@ def fresh_heat_c(source, max_age_s=10.0, skew_s=1.0, clock=time.monotonic):
     except (TypeError, ValueError) as exc:
         raise HeatSourceRefused(f"malformed heat reading: {reading!r}") from exc
     value_c = _valid_number("heat", value_c)
+    if value_c == 0.0:
+        # A running machine never reads exactly 0C; that is a dead
+        # sensor sentinel, not a cool reading.
+        raise HeatSourceRefused("heat reading 0C is a dead sensor; refusing")
     taken_at = _valid_number("taken_at", taken_at)
     now = _valid_number("clock", clock())
     age = now - taken_at
