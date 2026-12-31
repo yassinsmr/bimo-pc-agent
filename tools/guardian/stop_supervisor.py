@@ -10,7 +10,16 @@ intent -> stop_requested -> end, in that order, even if this process
 dies between signalling and the end record (the chain then honestly
 shows a stop with no end, which recovery must reconcile, never assume).
 
-Honest limits: local processes only; no Windows job-object semantics yet,
+Windows wiring (2026-12-31): behind a platform gate, the same stop
+path creates a WindowsJob before launch, assigns the child right
+after Popen, terminates the job on stop (signal tree stays as the
+fail-loud fallback), and closes the job at the end so
+KILL_ON_JOB_CLOSE sweeps leftovers. require_windows_containment
+refuses before any intent off Windows (zero effect). Known race,
+owed on device: assignment is after Popen, not CREATE_SUSPENDED, so
+a child spawning in that instant is caught by the job only if it is
+still a descendant at assign time; device proof decides.
+Honest limits: local processes only;
 no heat source wired in (caller passes timeout; heat stop is the same
 path via request_stop), child output is inherited, not captured.
 Containment is merged into this one stop path (2026-12-30): before
@@ -40,8 +49,11 @@ import ctypes
 import os
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
+
+from windows_containment import ContainmentUnavailable, WindowsJob
 
 _PR_SET_PDEATHSIG = 1
 _PR_SET_CHILD_SUBREAPER = 36
@@ -171,18 +183,35 @@ class SupervisedResult:
     containment: str = "unavailable"  # "subreaper" | "unavailable"
 
 
-def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None):
+def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None,
+                   windows_job_factory=None,
+                   require_windows_containment=False):
     if not argv:
         raise ValueError("argv must be non-empty")
+    # Platform gate first, before any intent or child: a required
+    # Windows containment off Windows refuses with zero effect.
+    job = None
+    if windows_job_factory is not None:
+        job = windows_job_factory()
+    elif sys.platform == "win32":
+        job = WindowsJob()
+    elif require_windows_containment:
+        raise ContainmentUnavailable(
+            "windows containment required but platform is "
+            f"{sys.platform}; refusing with zero effect")
     pre_children = set(_my_children())
     prior_subreaper = _get_subreaper()
     containment = "unavailable"
     if prior_subreaper is not None and _prctl(_PR_SET_CHILD_SUBREAPER, 1):
         containment = "subreaper"
+    if job is not None:
+        containment = "windows-job"
     try:
         return _run_supervised(ledger, task, argv, timeout_s, grace_s,
-                               on_record, pre_children, containment)
+                               on_record, pre_children, containment, job)
     finally:
+        if job is not None:
+            job.close()  # KILL_ON_JOB_CLOSE sweeps any leftover
         if containment == "subreaper" and prior_subreaper == 0:
             _prctl(_PR_SET_CHILD_SUBREAPER, 0)
 
@@ -226,7 +255,7 @@ def _sweep_adopted(pre_children, proc_pid, grace_s):
 
 
 def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
-                    pre_children, containment):
+                    pre_children, containment, job=None):
     intent = ledger.append({"event": "intent", "task": task,
                             "argv0": os.path.basename(str(argv[0])),
                             "timeout_s": timeout_s})
@@ -244,6 +273,20 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
         emit({"event": "end", "task": task, "status": "error",
                   "error": f"{type(e).__name__}: {e}"}, terminal=True)
         raise
+    if job is not None:
+        try:
+            job.assign(getattr(proc, "_handle", None) or proc.pid)
+        except Exception as e:
+            # Uncontained child must not run on: kill it, record, raise.
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            proc.wait()
+            emit({"event": "end", "task": task, "status": "error",
+                  "error": f"containment assign failed: {e}",
+                  "containment": containment}, terminal=True)
+            raise
     child_start = _proc_start_time(proc.pid)
     emit({"event": "started", "task": task, "pid": proc.pid,
               "pid_start_time": child_start})
@@ -262,7 +305,13 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
             emit({"event": "stop_requested", "task": task,
                       "reason": reason})
             identity_ok = _identity_matches(proc.pid, child_start)
-            if identity_ok:
+            job_error = None
+            if job is not None:
+                try:
+                    job.terminate()
+                except Exception as e:
+                    job_error = f"{type(e).__name__}: {e}"
+            if identity_ok and (job is None or job_error):
                 _signal_tree(proc, signal.SIGTERM,
                              _adopted(pre_children, proc.pid))
             try:
@@ -281,6 +330,7 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                       "group_survivors": group_survivors,
                       "adopted_survivors": adopted_survivors,
                       "containment": containment,
+                      "job_error": job_error,
                       "identity_verified": identity_ok}, terminal=True)
             return SupervisedResult("stopped", rc, reason, elapsed_ms(),
                                     adopted_survivors, containment)
