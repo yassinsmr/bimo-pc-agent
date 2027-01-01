@@ -12,12 +12,22 @@ runner (default refusal + shadow run), portable bundle
 build+verify, and rebuild-from-ledger all succeed. A static AST
 audit pins the import surface so a future network import fails
 here first, not on the device with Wi-Fi off.
+
+Scope, named honestly (hole hunt 2027-01-01): the patches are
+in-process only and do NOT inherit into the shadow task child;
+that child is operator argv, execution-disabled by default, and
+this gate claims guardian's own code is offline, never that the
+task child is. The static audit therefore also bans the routes
+around the import list: dynamic import, private network modules,
+subprocess network tools, shell-out, and ctypes network DLLs.
 """
+import _socket
 import ast
 import contextlib
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -42,7 +52,116 @@ BANNED_IMPORT_ROOTS = {
     "socket", "urllib", "requests", "http", "ssl", "ftplib",
     "smtplib", "telnetlib", "poplib", "imaplib", "nntplib",
     "websocket", "websockets", "aiohttp", "httpx",
+    # Private twins and other network-capable stdlib/clients.
+    "_socket", "_ssl", "asyncio", "xmlrpc", "socketserver",
+    "webbrowser", "wsgiref", "urllib3", "dns", "paramiko",
+    "grpc", "pycurl", "curl_cffi", "socketio", "paho",
+    "redis", "boto3", "openai", "anthropic", "ntplib",
+    # Dynamic-import machinery: no legitimate guardian use.
+    "importlib", "runpy", "pkgutil",
 }
+# Dotted paths banned under an otherwise allowed root:
+# multiprocessing Pipe (local fd) is used, its TCP-capable
+# connection submodule is not.
+BANNED_DOTTED_IMPORTS = {"multiprocessing.connection"}
+# Native libraries guardian legitimately loads; anything else
+# (ws2_32, wininet, libcurl, a computed name) fails the gate.
+ALLOWED_NATIVE_LIBS = {"libc.so.6", "kernel32"}
+NETWORK_TOOLS = {
+    "curl", "wget", "powershell", "pwsh", "certutil",
+    "bitsadmin", "nslookup", "ping", "ftp", "telnet", "ssh",
+    "scp", "sftp", "nc", "ncat", "netcat", "aria2c",
+}
+NETWORK_CMDLETS = ("invoke-webrequest", "invoke-restmethod",
+                   "start-bitstransfer")
+_URL_RE = re.compile(r"(?i)\b(?:https?|ftp|wss?)://")
+_BANNED_CALLS = {"__import__", "eval", "exec", "compile"}
+_CTYPES_LOADERS = {"CDLL", "WinDLL", "PyDLL", "OleDLL"}
+_CTYPES_SHORTCUTS = {"windll", "cdll", "pydll", "oledll"}
+
+
+def _check_dotted(name, dotted, offenders):
+    root = dotted.split(".")[0]
+    if root in BANNED_IMPORT_ROOTS:
+        offenders.append(f"{name}: imports {dotted}")
+    elif any(dotted == b or dotted.startswith(b + ".")
+             for b in BANNED_DOTTED_IMPORTS):
+        offenders.append(f"{name}: imports {dotted}")
+    elif root.startswith("test_"):
+        # Test files may import socket; guardian code importing
+        # one would launder that surface into the runtime.
+        offenders.append(f"{name}: imports test module {dotted}")
+
+
+def audit_source(name, source):
+    """Static offline audit of one guardian module's source."""
+    offenders = []
+    tree = ast.parse(source, filename=name)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                _check_dotted(name, alias.name, offenders)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level and not node.module:
+                for alias in node.names:
+                    _check_dotted(name, alias.name, offenders)
+            elif node.module:
+                _check_dotted(name, node.module, offenders)
+                for alias in node.names:
+                    _check_dotted(
+                        name, f"{node.module}.{alias.name}",
+                        offenders)
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) \
+                    and func.id in _BANNED_CALLS:
+                offenders.append(f"{name}: calls {func.id}")
+            elif isinstance(func, ast.Attribute):
+                if func.attr in ("system", "popen") and isinstance(
+                        func.value, ast.Name) \
+                        and func.value.id == "os":
+                    offenders.append(f"{name}: calls os.{func.attr}")
+                elif func.attr in _CTYPES_LOADERS:
+                    arg = node.args[0] if node.args else None
+                    lib = arg.value if isinstance(
+                        arg, ast.Constant) else None
+                    if lib not in ALLOWED_NATIVE_LIBS:
+                        offenders.append(
+                            f"{name}: loads native lib {lib!r}")
+        elif isinstance(node, ast.Attribute) \
+                and node.attr in _CTYPES_SHORTCUTS:
+            offenders.append(f"{name}: uses ctypes.{node.attr}")
+        elif isinstance(node, ast.Constant) \
+                and isinstance(node.value, str):
+            text = node.value.strip()
+            low = text.lower()
+            first = low.split()[0] if low.split() else ""
+            tool = os.path.basename(first).removesuffix(".exe")
+            if _URL_RE.search(text):
+                offenders.append(f"{name}: URL literal {text[:40]!r}")
+            elif tool in NETWORK_TOOLS:
+                offenders.append(
+                    f"{name}: network tool literal {text[:40]!r}")
+            elif any(c in low for c in NETWORK_CMDLETS):
+                offenders.append(
+                    f"{name}: network cmdlet literal {text[:40]!r}")
+    return offenders
+
+
+def audit_tree(root):
+    """Audit every non-test .py under root, subdirectories too."""
+    offenders = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        for filename in sorted(filenames):
+            if not filename.endswith(".py") \
+                    or filename.startswith("test_"):
+                continue
+            path = os.path.join(dirpath, filename)
+            with open(path, encoding="utf-8") as f:
+                offenders += audit_source(
+                    os.path.relpath(path, root), f.read())
+    return offenders
 
 
 def _blocked(name):
@@ -55,16 +174,32 @@ def _blocked(name):
 def network_blocked():
     patches = [
         mock.patch.object(socket, "socket", _blocked("socket.socket")),
+        mock.patch.object(_socket, "socket",
+                          _blocked("_socket.socket")),
         mock.patch.object(socket, "create_connection",
                           _blocked("socket.create_connection")),
+        mock.patch.object(socket, "create_server",
+                          _blocked("socket.create_server")),
+        mock.patch.object(socket, "socketpair",
+                          _blocked("socket.socketpair")),
+        mock.patch.object(socket, "fromfd",
+                          _blocked("socket.fromfd")),
         mock.patch.object(socket, "getaddrinfo",
                           _blocked("socket.getaddrinfo")),
         mock.patch.object(socket, "gethostbyname",
                           _blocked("socket.gethostbyname")),
         mock.patch.object(socket, "gethostbyaddr",
                           _blocked("socket.gethostbyaddr")),
+        mock.patch.object(socket, "getnameinfo",
+                          _blocked("socket.getnameinfo")),
+        mock.patch.object(socket, "getservbyname",
+                          _blocked("socket.getservbyname")),
         mock.patch.object(urllib.request, "urlopen",
                           _blocked("urllib.request.urlopen")),
+        mock.patch.object(urllib.request, "build_opener",
+                          _blocked("urllib.request.build_opener")),
+        mock.patch.object(urllib.request, "URLopener",
+                          _blocked("urllib.request.URLopener")),
         mock.patch.object(http.client, "HTTPConnection",
                           _blocked("http.client.HTTPConnection")),
         mock.patch.object(http.client, "HTTPSConnection",
@@ -125,24 +260,7 @@ class OfflineNoNetwork(unittest.TestCase):
                 urllib.request.urlopen("http://example.invalid")
 
     def test_no_network_imports_in_guardian_code(self):
-        offenders = []
-        for name in sorted(os.listdir(HERE)):
-            if not name.endswith(".py") or name.startswith("test_"):
-                continue
-            with open(os.path.join(HERE, name),
-                      encoding="utf-8") as f:
-                tree = ast.parse(f.read(), filename=name)
-            for node in ast.walk(tree):
-                roots = []
-                if isinstance(node, ast.Import):
-                    roots = [a.name.split(".")[0]
-                             for a in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    roots = [node.module.split(".")[0]]
-                for root in roots:
-                    if root in BANNED_IMPORT_ROOTS:
-                        offenders.append(f"{name}: imports {root}")
-        self.assertEqual(offenders, [])
+        self.assertEqual(audit_tree(HERE), [])
 
     def test_runner_bundle_rebuild_all_offline(self):
         with network_blocked():
