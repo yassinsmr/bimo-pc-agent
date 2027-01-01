@@ -18,9 +18,10 @@ from guardian_task import (HeatUnavailable, _plausible, clean_heat,
 MAX_DURATION_S = 20 * 60  # Branch B binding stop condition
 
 class GuardianStop(Exception):
-    def __init__(self, reason):
+    def __init__(self, reason, _internal=False):
         super().__init__(reason)
         self.reason = reason
+        self._internal = _internal
 
 class MonitorContext:
     def __init__(self, stop_event, reason_box, t0, max_duration_s):
@@ -31,9 +32,9 @@ class MonitorContext:
 
     def checkpoint(self):
         if self._stop.is_set():
-            raise GuardianStop(self._reason[0])
+            raise GuardianStop(self._reason[0], _internal=True)
         if time.monotonic() - self._t0 > self._max:
-            raise GuardianStop(f"timeout: exceeded {self._max}s limit")
+            raise GuardianStop(f"timeout: exceeded {self._max}s limit", _internal=True)
 
     @property
     def stop_requested(self):
@@ -80,7 +81,7 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
                          ("max_duration_s", max_duration_s,
                           MAX_DURATION_S)):
         if isinstance(v, bool) or not isinstance(v, (int, float)) \
-                or not math.isfinite(v) or v <= 0 or v > cap:
+                or not math.isfinite(v) or v < (0.01 if name=="poll_s" else 0) or v <= 0 or v > cap:
             raise ValueError(
                 f"{name} {v!r} refused: must be finite, > 0, <= {cap}")
     ledger = GuardianLedger(ledger_path)
@@ -131,28 +132,49 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
     ctx = MonitorContext(stop_event, reason_box, t0, max_duration_s)
     def finish(**kw):
         done.set(); thread.join(timeout=poll_s + 1)
+        finish.monitor_alive = thread.is_alive()
         kw.setdefault("heat", clean_heat(last_heat[0]))
         kw.setdefault("duration_ms", round((time.monotonic() - t0) * 1000))
         return ledger.finish(**kw)
     try:
         result = fn(ctx)
     except GuardianStop as e:
-        finish(result=None, stopped=e.reason)
+        if e._internal:
+            finish(result=None, stopped=e.reason)
+        else:
+            finish(result=None, error=f"GuardianStop: {e.reason}")
         raise
     except HeatStop as e:
         finish(result=None, stopped=str(e))
         raise
-    except Exception as e:
+    except BaseException as e:
         finish(result=None, error=f"{type(e).__name__}: {e}")
         raise
     if stop_event.is_set():  # violation landed just as task returned
         finish(result=result, stopped=reason_box[0])
         raise GuardianStop(reason_box[0])
+    done.set(); thread.join(timeout=poll_s + 1)
+    if thread.is_alive():
+        reason = "monitor unresponsive: sensor or scope check hung"
+        finish(result=result, stopped=reason)
+        raise GuardianStop(reason, _internal=True)
     if require_heat:
         # Source may have died after the last poll (or before the
-        # first): never finish ok blind.
+        # first): never finish ok blind. Bounded: a hanging
+        # provider must not hang the guardian itself.
+        box = {}
+        def _final():
+            try: box["h"] = snapshot_heat(heat())
+            except Exception as e: box["e"] = e
+        ft = threading.Thread(target=_final, daemon=True); ft.start()
+        ft.join(timeout=poll_s + 1)
+        if ft.is_alive():
+            reason = "heat source failure: provider unresponsive"
+            finish(result=result, stopped=reason)
+            raise HeatUnavailable(reason)
         try:
-            h1 = snapshot_heat(heat())
+            if "e" in box: raise box["e"]
+            h1 = box["h"]
             problem = heat_problem(h1)
         except Exception as e:
             h1, problem = {}, f"provider raised {type(e).__name__}: {e}"
