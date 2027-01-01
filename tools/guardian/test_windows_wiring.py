@@ -62,7 +62,7 @@ def main():
             windows_job_factory=lambda: WindowsJob(k32=fake))
         assert result.status == "ok" and result.containment == "windows-job"
         kinds = [c[0] for c in fake.calls]
-        assert kinds == ["create", "setinfo", "assign", "close"], kinds
+        assert kinds == ["create", "setinfo", "open", "assign", "close", "close"], kinds
         assert records[-1]["containment"] == "windows-job"
     n += 1
     # 3. Simulated Windows, timeout stop: terminate called once, after
@@ -76,8 +76,8 @@ def main():
             windows_job_factory=lambda: WindowsJob(k32=fake))
         assert result.status == "stopped"
         kinds = [c[0] for c in fake.calls]
-        assert kinds == ["create", "setinfo", "assign", "terminate",
-                         "close"], kinds
+        assert kinds == ["create", "setinfo", "open", "assign", "close",
+                         "terminate", "close"], kinds
         assert records[-1]["job_error"] is None
     n += 1
     # 4. Job terminate failure is recorded, never hidden, and the

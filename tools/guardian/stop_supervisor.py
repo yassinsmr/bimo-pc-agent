@@ -15,10 +15,11 @@ path creates a WindowsJob before launch, assigns the child right
 after Popen, terminates the job on stop (signal tree stays as the
 fail-loud fallback), and closes the job at the end so
 KILL_ON_JOB_CLOSE sweeps leftovers. require_windows_containment
-refuses before any intent off Windows (zero effect). Known race,
-owed on device: assignment is after Popen, not CREATE_SUSPENDED, so
-a child spawning in that instant is caught by the job only if it is
-still a descendant at assign time; device proof decides.
+refuses before any intent off Windows (zero effect). Assignment race closed
+2027-01-01 after device retest (assign failed, then WinError 6):
+child is CREATE_SUSPENDED, assigned via a fresh OpenProcess handle
+(assign_pid), then resumed via Toolhelp snapshot; assign/resume
+failure kills it still-suspended and always lands the end record.
 Input fences (2026-12-31 holes): argv must be a non-empty list/tuple
 of strings, timeout a finite non-negative number, grace finite and
 at most 60s; anything else refuses before intent (zero effect) --
@@ -62,7 +63,8 @@ import sys
 import time
 from dataclasses import dataclass
 
-from windows_containment import ContainmentUnavailable, WindowsJob
+from windows_containment import (
+    CREATE_SUSPENDED, ContainmentUnavailable, WindowsJob, resume_process)
 
 _PR_SET_PDEATHSIG = 1
 _PR_SET_CHILD_SUBREAPER = 36
@@ -141,12 +143,34 @@ def _job_assign_target(proc):
     return handle
 
 
-def _popen_kwargs(platform):
+def _popen_kwargs(platform, suspended=False):
     """POSIX-only Popen options, gated: preexec_fn and
-    start_new_session do not exist on Windows."""
+    start_new_session do not exist on Windows. On Windows with a
+    job, CREATE_SUSPENDED: the child runs no instruction before
+    assignment (predecessor pattern), then resume_process frees it;
+    assign failure kills it still-suspended, zero effect."""
     if platform == "win32":
-        return {}
+        return {"creationflags": CREATE_SUSPENDED} if suspended else {}
     return {"start_new_session": True, "preexec_fn": _die_with_parent}
+
+
+def _reap_child(proc):
+    """Kill + wait that can never crash the refusal path: on device
+    proc.wait() raised WinError 6 (invalid handle) after a failed
+    assign and ate the terminal record. Poll first, swallow OSError
+    from kill/wait, fall back to poll; return rc or None."""
+    try:
+        if proc.poll() is None:
+            proc.kill()
+    except Exception:
+        pass
+    try:
+        return proc.wait(timeout=5)
+    except Exception:
+        try:
+            return proc.poll()
+        except Exception:
+            return None
 
 
 def _kill_signal():
@@ -361,21 +385,22 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
             raise callback_errors[0]
     t0 = time.monotonic()
     try:
-        proc = subprocess.Popen(argv, **_popen_kwargs(sys.platform))
+        proc = subprocess.Popen(
+            argv, **_popen_kwargs(sys.platform, suspended=job is not None))
     except Exception as e:
         emit({"event": "end", "task": task, "status": "error",
                   "error": f"{type(e).__name__}: {e}"}, terminal=True)
         raise
     if job is not None:
         try:
-            job.assign(_job_assign_target(proc))
+            job.assign_pid(proc.pid)
+            if sys.platform == "win32":
+                resume_process(proc.pid)
         except Exception as e:
-            # Uncontained child must not run on: kill it, record, raise.
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            proc.wait()
+            # Uncontained (still suspended on Windows) child must not
+            # run on: kill it cleanly, record, raise. _reap_child
+            # never raises, so the terminal record always lands.
+            _reap_child(proc)
             emit({"event": "end", "task": task, "status": "error",
                   "error": f"containment assign failed: {e}",
                   "containment": containment}, terminal=True)

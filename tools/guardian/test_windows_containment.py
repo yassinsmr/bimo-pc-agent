@@ -36,6 +36,10 @@ class FakeK32:
         self.calls.append(("terminate", job, code))
         return self._terminate
 
+    def OpenProcess(self, access, inherit, pid):
+        self.calls.append(("open", pid, access))
+        return 0x99
+
     def CloseHandle(self, handle):
         self.calls.append(("close", handle))
         return 1

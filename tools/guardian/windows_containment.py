@@ -62,6 +62,71 @@ class _ExtendedLimit(ctypes.Structure):
 
 
 _KILL_ON_JOB_CLOSE = 0x2000
+CREATE_SUSPENDED = 0x00000004
+_PROCESS_SET_QUOTA = 0x0100
+_PROCESS_TERMINATE = 0x0001
+_THREAD_SUSPEND_RESUME = 0x0002
+_TH32CS_SNAPTHREAD = 0x00000004
+_INVALID_HANDLE = ctypes.c_void_p(-1).value
+
+
+class _ThreadEntry(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                ("th32ThreadID", wintypes.DWORD),
+                ("th32OwnerProcessID", wintypes.DWORD),
+                ("tpBasePri", ctypes.c_long), ("tpDeltaPri", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD)]
+
+
+def _last_error():
+    try:
+        return ctypes.get_last_error()
+    except Exception:
+        return 0
+
+
+def resume_process(pid, k32=None):
+    """Resume a CREATE_SUSPENDED child's primary thread. Popen closes
+    the thread handle before returning, so find the child's thread(s)
+    via a Toolhelp snapshot (predecessor pattern), OpenThread with
+    SUSPEND_RESUME, ResumeThread, close every handle. No thread or a
+    failed resume refuses loud: a suspended uncontained child must be
+    killed by the caller, never left frozen or freed."""
+    if k32 is None:
+        if not available():
+            raise ContainmentUnavailable("resume exists only on Windows")
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _type_kernel32(k32)
+    snap = k32.CreateToolhelp32Snapshot(_TH32CS_SNAPTHREAD, 0)
+    if not snap or snap == _INVALID_HANDLE:
+        raise ContainmentUnavailable(
+            f"CreateToolhelp32Snapshot failed (error {_last_error()})")
+    resumed = 0
+    try:
+        entry = _ThreadEntry()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = k32.Thread32First(snap, ctypes.byref(entry))
+        while ok:
+            if entry.th32OwnerProcessID == pid:
+                thread = k32.OpenThread(
+                    _THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
+                if not thread:
+                    raise ContainmentUnavailable(
+                        f"OpenThread failed (error {_last_error()})")
+                try:
+                    if k32.ResumeThread(thread) == 0xFFFFFFFF:
+                        raise ContainmentUnavailable(
+                            f"ResumeThread failed (error {_last_error()})")
+                    resumed += 1
+                finally:
+                    k32.CloseHandle(thread)
+            entry.dwSize = ctypes.sizeof(entry)
+            ok = k32.Thread32Next(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    if not resumed:
+        raise ContainmentUnavailable(f"no thread found for pid {pid}")
+    return resumed
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 
 
@@ -77,6 +142,17 @@ def _type_kernel32(k32) -> None:
         ("TerminateJobObject", wintypes.BOOL,
          [wintypes.HANDLE, wintypes.UINT]),
         ("CloseHandle", wintypes.BOOL, [wintypes.HANDLE]),
+        ("OpenProcess", wintypes.HANDLE,
+         [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
+        ("CreateToolhelp32Snapshot", wintypes.HANDLE,
+         [wintypes.DWORD, wintypes.DWORD]),
+        ("Thread32First", wintypes.BOOL,
+         [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]),
+        ("Thread32Next", wintypes.BOOL,
+         [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]),
+        ("OpenThread", wintypes.HANDLE,
+         [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
+        ("ResumeThread", wintypes.DWORD, [wintypes.HANDLE]),
     )
     for name, restype, argtypes in specs:
         try:
@@ -92,7 +168,7 @@ class WindowsJob:
         if k32 is None:
             if not available():
                 raise ContainmentUnavailable("job objects exist only on Windows")
-            k32 = ctypes.windll.kernel32
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         _type_kernel32(k32)
         self._k32 = k32
         self._terminated = False
@@ -116,7 +192,26 @@ class WindowsJob:
         if not process_handle:
             raise ContainmentUnavailable("assign of a falsy process handle")
         if not self._k32.AssignProcessToJobObject(self._handle, process_handle):
-            raise ContainmentUnavailable("AssignProcessToJobObject failed")
+            raise ContainmentUnavailable(
+                f"AssignProcessToJobObject failed (error {_last_error()})")
+
+    def assign_pid(self, pid) -> None:
+        """Assign by pid through a fresh OpenProcess handle with
+        exactly PROCESS_SET_QUOTA|PROCESS_TERMINATE (the documented
+        access AssignProcessToJobObject needs), closed afterwards.
+        Popen._handle is private and its state after a fast-exiting
+        child caused WinError 6 on device; never trust it."""
+        if not pid or isinstance(pid, bool) or not isinstance(pid, int):
+            raise ContainmentUnavailable("assign_pid needs a real pid")
+        handle = self._k32.OpenProcess(
+            _PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid)
+        if not handle:
+            raise ContainmentUnavailable(
+                f"OpenProcess failed (error {_last_error()})")
+        try:
+            self.assign(handle)
+        finally:
+            self._k32.CloseHandle(handle)
 
     def terminate(self) -> None:
         if not self._handle:
