@@ -123,9 +123,12 @@ def test_callback_grandchild_swept_on_timeout():
         return
     with tempfile.TemporaryDirectory() as tmp:
         pid_file = os.path.join(tmp, "pid")
-        os.environ["GRANDCHILD_PID_FILE"] = pid_file
         try:
-            run_isolated(spawn_grandchild_and_block, timeout_s=0.5)
+            # env is scrubbed by default (2027-01-01 hole hunt);
+            # pass what the callback needs explicitly.
+            run_isolated(spawn_grandchild_and_block, timeout_s=0.5,
+                         env={"GRANDCHILD_PID_FILE": pid_file,
+                              "PATH": os.environ.get("PATH", "")})
             raise AssertionError("blocking callback was not cut")
         except CallbackFailed:
             pass
