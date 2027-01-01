@@ -19,14 +19,18 @@ PY = sys.executable
 class _HandlePopen(subprocess.Popen):
     """Simulated Windows child: carries a process HANDLE like the
     real Windows Popen. Without it assign must refuse (pid is not a
-    handle); see test_windows_wiring_holes."""
+    handle); see test_windows_wiring_holes.
+
+    NEVER replace _handle on real Windows: freeing the _winapi.Handle
+    closes the actual process handle, and every later proc.wait in
+    the process raises WinError 6 (device 2027-01-01 root cause).
+    NEVER patch subprocess.Popen at import either: discovery imports
+    this module before running other tests in the same process."""
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self._handle = 100000 + self.pid
-
-
-subprocess.Popen = _HandlePopen
+        if sys.platform != "win32":
+            self._handle = 100000 + self.pid
 
 
 def run(tmp, argv, timeout_s, **kw):
@@ -37,6 +41,15 @@ def run(tmp, argv, timeout_s, **kw):
 
 
 def main():
+    real_popen = subprocess.Popen
+    subprocess.Popen = _HandlePopen
+    try:
+        return _main()
+    finally:
+        subprocess.Popen = real_popen
+
+
+def _main():
     n = 0
     # 1. Required containment off Windows: refusal, zero effect
     #    (no ledger file content, no child).

@@ -20,6 +20,12 @@ refuses before any intent off Windows (zero effect). Assignment race closed
 child is CREATE_SUSPENDED, assigned via a fresh OpenProcess handle
 (assign_pid), then resumed via Toolhelp snapshot; assign/resume
 failure kills it still-suspended and always lands the end record.
+Wait path (2027-01-01 retest, assign ok but proc.wait WinError 6):
+root cause was a test double replacing Popen._handle globally,
+freeing/closing the real handle for every later Popen; regardless,
+the supervisor now opens its own ProcessWaiter handle while the
+child is suspended and waits/polls/kills through it, so the real
+exit code and terminal record never depend on Popen._handle.
 Input fences (2026-12-31 holes): argv must be a non-empty list/tuple
 of strings, timeout a finite non-negative number, grace finite and
 at most 60s; anything else refuses before intent (zero effect) --
@@ -64,7 +70,8 @@ import time
 from dataclasses import dataclass
 
 from windows_containment import (
-    CREATE_SUSPENDED, ContainmentUnavailable, WindowsJob, resume_process)
+    CREATE_SUSPENDED, ContainmentUnavailable, ProcessWaiter, WindowsJob,
+    resume_process)
 
 _PR_SET_PDEATHSIG = 1
 _PR_SET_CHILD_SUBREAPER = 36
@@ -154,11 +161,19 @@ def _popen_kwargs(platform, suspended=False):
     return {"start_new_session": True, "preexec_fn": _die_with_parent}
 
 
-def _reap_child(proc):
+def _reap_child(proc, waiter=None):
     """Kill + wait that can never crash the refusal path: on device
     proc.wait() raised WinError 6 (invalid handle) after a failed
-    assign and ate the terminal record. Poll first, swallow OSError
-    from kill/wait, fall back to poll; return rc or None."""
+    assign and ate the terminal record. Prefer our own waiter handle
+    (kill + wait through it); poll first, swallow OSError from
+    kill/wait, fall back to poll; return rc or None."""
+    if waiter is not None:
+        try:
+            if waiter.poll() is None:
+                waiter.terminate()
+            return waiter.wait(5)
+        except Exception:
+            pass
     try:
         if proc.poll() is None:
             proc.kill()
@@ -275,7 +290,8 @@ def _validate_inputs(argv, timeout_s, grace_s):
 
 def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None,
                    windows_job_factory=None,
-                   require_windows_containment=False):
+                   require_windows_containment=False,
+                   windows_waiter_factory=None):
     argv, timeout_s, grace_s = _validate_inputs(argv, timeout_s, grace_s)
     # Platform gate first, before any intent or child: a required
     # Windows containment off Windows refuses with zero effect.
@@ -295,10 +311,15 @@ def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None,
         containment = "subreaper"
     if job is not None:
         containment = "windows-job"
+    waiter_holder = {}
     try:
         return _run_supervised(ledger, task, argv, timeout_s, grace_s,
-                               on_record, pre_children, containment, job)
+                               on_record, pre_children, containment, job,
+                               windows_waiter_factory, waiter_holder)
     finally:
+        waiter = waiter_holder.get("waiter")
+        if waiter is not None:
+            waiter.close()
         if job is not None:
             job.close()  # KILL_ON_JOB_CLOSE sweeps any leftover
         if containment == "subreaper" and prior_subreaper == 0:
@@ -344,7 +365,8 @@ def _sweep_adopted(pre_children, proc_pid, grace_s):
 
 
 def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
-                    pre_children, containment, job=None):
+                    pre_children, containment, job=None,
+                    waiter_factory=None, waiter_holder=None):
     intent = ledger.append({"event": "intent", "task": task,
                             "argv0": os.path.basename(str(argv[0])),
                             "timeout_s": timeout_s})
@@ -391,6 +413,58 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
         emit({"event": "end", "task": task, "status": "error",
                   "error": f"{type(e).__name__}: {e}"}, terminal=True)
         raise
+    waiter = None
+    if job is not None and (sys.platform == "win32"
+                            or waiter_factory is not None):
+        # Own wait handle, opened while the child is still suspended
+        # (process object certainly exists): wait/poll/kill never
+        # depend on Popen._handle, whose value other code closed on
+        # device (WinError 6 at proc.wait, terminal record eaten).
+        try:
+            waiter = (waiter_factory or ProcessWaiter)(proc.pid)
+        except Exception as e:
+            _reap_child(proc)
+            emit({"event": "end", "task": task, "status": "error",
+                  "error": f"wait handle failed: {e}",
+                  "containment": containment}, terminal=True)
+            raise
+        if waiter_holder is not None:
+            waiter_holder["waiter"] = waiter
+
+    def wait_child(timeout):
+        """Real exit code, or None on timeout. Through our waiter
+        when present; if proc.wait raises OSError (clobbered handle)
+        on Windows, open a waiter on the fly and retry once."""
+        nonlocal waiter
+        if waiter is not None:
+            rc = waiter.wait(timeout)
+        else:
+            try:
+                rc = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                return None
+            except OSError:
+                if sys.platform != "win32":
+                    raise
+                waiter = ProcessWaiter(proc.pid)
+                if waiter_holder is not None:
+                    waiter_holder["waiter"] = waiter
+                rc = waiter.wait(timeout)
+        if rc is not None:
+            try:
+                proc.returncode = rc
+            except Exception:
+                pass
+        return rc
+
+    def poll_child():
+        if waiter is not None:
+            return waiter.poll()
+        try:
+            return proc.poll()
+        except OSError:
+            return wait_child(0)
+
     if job is not None:
         try:
             job.assign_pid(proc.pid)
@@ -400,7 +474,7 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
             # Uncontained (still suspended on Windows) child must not
             # run on: kill it cleanly, record, raise. _reap_child
             # never raises, so the terminal record always lands.
-            _reap_child(proc)
+            _reap_child(proc, waiter)
             emit({"event": "end", "task": task, "status": "error",
                   "error": f"containment assign failed: {e}",
                   "containment": containment}, terminal=True)
@@ -412,10 +486,9 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
     def elapsed_ms():
         return round((time.monotonic() - t0) * 1000)
 
-    try:
-        rc = proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        rc = proc.poll()  # finished in the same instant: not a stop
+    rc = wait_child(timeout_s)
+    if rc is None:
+        rc = poll_child()  # finished in the same instant: not a stop
         if rc is None:
             reason = f"timeout: exceeded {timeout_s}s limit"
             # Recorded before any signal: the stop is durable even if we
@@ -433,14 +506,19 @@ def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                 _signal_tree(proc, signal.SIGTERM,
                              _adopted(pre_children, proc.pid),
                              child_start=child_start)
-            try:
-                rc = proc.wait(timeout=grace_s)
-            except subprocess.TimeoutExpired:
-                if _identity_matches(proc.pid, child_start):
+            rc = wait_child(grace_s)
+            if rc is None:
+                if _identity_matches(proc.pid, child_start) \
+                        or child_start is None:
+                    # child_start None = no /proc identity (Windows):
+                    # waiter.terminate goes through our own handle
+                    # for exactly this pid, never a bare-pid signal.
+                    if waiter is not None:
+                        waiter.terminate()
                     _signal_tree(proc, _kill_signal(),
                                  _adopted(pre_children, proc.pid),
                                  child_start=child_start)
-                rc = proc.wait()
+                rc = wait_child(None)
             group_survivors = _group_survivors(proc, grace_s)
             adopted_survivors = _sweep_adopted(
                 pre_children, proc.pid, grace_s)
@@ -494,7 +572,9 @@ def _signal_tree(proc, sig, extra_identities=(), child_start=None):
                 or _identity_matches(proc.pid, child_start):
             try:
                 proc.send_signal(sig)
-            except ProcessLookupError:
+            except (ProcessLookupError, OSError):
+                # OSError = WinError 6 clobbered Popen handle on
+                # Windows; the job/waiter terminate is the real stop.
                 pass
 
 

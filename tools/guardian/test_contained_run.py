@@ -6,7 +6,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from contained_run import run_contained
+from contained_run import ContainmentRefused, run_contained
 
 PY = sys.executable
 
@@ -19,6 +19,9 @@ def pid_alive(pid):
         return False
 
 
+@unittest.skipUnless(hasattr(os, "fork"),
+                     "contained_run warden is Linux-only; Windows "
+                     "uses windows_containment job objects")
 class ContainedRunTest(unittest.TestCase):
     def test_normal_exit(self):
         r = run_contained([PY, "-c", "pass"], timeout_s=5)
@@ -69,5 +72,15 @@ class ContainedRunTest(unittest.TestCase):
             self.assertFalse(pid_alive(orphan), "double-fork orphan survived")
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows refusal path")
+class ContainedRunWindowsRefusalTest(unittest.TestCase):
+    def test_refuses_cleanly_zero_effect_on_windows(self):
+        with self.assertRaises(ContainmentRefused) as cm:
+            run_contained([PY, "-c", "pass"], timeout_s=5)
+        self.assertIn("windows_containment", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+

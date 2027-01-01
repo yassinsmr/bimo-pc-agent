@@ -16,6 +16,12 @@ in the accumulated session, zero survivors / zero foreign strikes):
 - close() is idempotent cleanup; the job is a context manager.
 - kernel32 is injectable so the call sequence is testable off-device;
   that is paper/local evidence only, never device proof.
+- ProcessWaiter: the supervisor's own wait handle, opened while the
+  child is still suspended. Device 2027-01-01 proc.wait raised
+  WinError 6 because other code had closed Popen._handle's value
+  (a test double replaced it, freeing the real _winapi.Handle);
+  waiting through our own handle makes the exit code and the
+  terminal record independent of Popen's private handle state.
 """
 import ctypes
 import sys
@@ -65,6 +71,12 @@ _KILL_ON_JOB_CLOSE = 0x2000
 CREATE_SUSPENDED = 0x00000004
 _PROCESS_SET_QUOTA = 0x0100
 _PROCESS_TERMINATE = 0x0001
+_SYNCHRONIZE = 0x00100000
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_WAIT_OBJECT_0 = 0
+_WAIT_TIMEOUT = 0x102
+_WAIT_FAILED = 0xFFFFFFFF
+_INFINITE = 0xFFFFFFFF
 _THREAD_SUSPEND_RESUME = 0x0002
 _TH32CS_SNAPTHREAD = 0x00000004
 _INVALID_HANDLE = ctypes.c_void_p(-1).value
@@ -153,6 +165,12 @@ def _type_kernel32(k32) -> None:
         ("OpenThread", wintypes.HANDLE,
          [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
         ("ResumeThread", wintypes.DWORD, [wintypes.HANDLE]),
+        ("WaitForSingleObject", wintypes.DWORD,
+         [wintypes.HANDLE, wintypes.DWORD]),
+        ("GetExitCodeProcess", wintypes.BOOL,
+         [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]),
+        ("TerminateProcess", wintypes.BOOL,
+         [wintypes.HANDLE, wintypes.UINT]),
     )
     for name, restype, argtypes in specs:
         try:
@@ -223,6 +241,73 @@ class WindowsJob:
         self._terminated = True
 
     def close(self) -> None:
+        if self._handle:
+            self._k32.CloseHandle(self._handle)
+            self._handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+class ProcessWaiter:
+    """Own process handle for wait/poll/terminate, by pid.
+
+    Opened right after Popen (child still CREATE_SUSPENDED, so the
+    process object certainly exists) with exactly SYNCHRONIZE |
+    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE. wait()
+    returns the real exit code, or None on timeout; poll() is
+    wait(0). A failed wait/exit-code query raises loud instead of
+    inventing a code. close() is idempotent."""
+
+    def __init__(self, pid, k32=None):
+        if not pid or isinstance(pid, bool) or not isinstance(pid, int):
+            raise ContainmentUnavailable("ProcessWaiter needs a real pid")
+        if k32 is None:
+            if not available():
+                raise ContainmentUnavailable(
+                    "ProcessWaiter exists only on Windows")
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _type_kernel32(k32)
+        self._k32 = k32
+        self.pid = pid
+        self._handle = k32.OpenProcess(
+            _SYNCHRONIZE | _PROCESS_QUERY_LIMITED_INFORMATION
+            | _PROCESS_TERMINATE, False, pid)
+        if not self._handle:
+            raise ContainmentUnavailable(
+                f"OpenProcess(wait) failed (error {_last_error()})")
+
+    def wait(self, timeout_s=None):
+        if not self._handle:
+            raise ContainmentUnavailable("wait on a closed ProcessWaiter")
+        ms = _INFINITE if timeout_s is None \
+            else max(0, int(round(timeout_s * 1000)))
+        result = self._k32.WaitForSingleObject(self._handle, ms)
+        if result == _WAIT_TIMEOUT:
+            return None
+        if result != _WAIT_OBJECT_0:
+            raise ContainmentUnavailable(
+                f"WaitForSingleObject failed (result {result!r}, "
+                f"error {_last_error()})")
+        code = wintypes.DWORD()
+        if not self._k32.GetExitCodeProcess(
+                self._handle, ctypes.byref(code)):
+            raise ContainmentUnavailable(
+                f"GetExitCodeProcess failed (error {_last_error()})")
+        return code.value
+
+    def poll(self):
+        return self.wait(0)
+
+    def terminate(self):
+        if self._handle:
+            self._k32.TerminateProcess(self._handle, 1)
+
+    def close(self):
         if self._handle:
             self._k32.CloseHandle(self._handle)
             self._handle = None

@@ -24,7 +24,11 @@ _real_popen = subprocess.Popen
 class _BadWaitPopen(_real_popen):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self._handle = 100000 + self.pid
+        # Never replace _handle on real Windows: freeing the
+        # _winapi.Handle closes the actual process handle (the
+        # WinError 6 root cause on device 2027-01-01).
+        if sys.platform != "win32":
+            self._handle = 100000 + self.pid
         self._wait_calls = 0
 
     def wait(self, timeout=None):

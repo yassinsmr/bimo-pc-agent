@@ -39,6 +39,9 @@ def orphan_code(pidfile):
         "time.sleep(60)")
 
 
+@unittest.skipUnless(hasattr(os, "fork"),
+                     "double-fork orphan proof is Linux-only; "
+                     "Windows containment is the job-object path below")
 class ContainedOnePathTest(unittest.TestCase):
     def test_double_fork_orphan_killed_by_timeout_stop(self):
         with tempfile.TemporaryDirectory() as d:
@@ -94,6 +97,41 @@ class ContainedOnePathTest(unittest.TestCase):
                 time.sleep(0.05)
             self.assertFalse(pid_alive(orphan),
                              "leftover orphan survived clean exit")
+
+
+@unittest.skipUnless(sys.platform == "win32",
+                     "Windows job-object one-path proof")
+class WindowsOnePathTest(unittest.TestCase):
+    """On device: clean exit and timeout stop through the real job,
+    suspended assign + resume + own wait handle, terminal records."""
+
+    def test_clean_exit_windows_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            ledger = os.path.join(d, "ledger.jsonl")
+            result, feed = run_one_path(
+                ledger, "win-ok", [PY, "-c", "pass"],
+                timeout_s=10, heat_c=60)
+            self.assertEqual(result.status, "ok")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.containment, "windows-job")
+            records = DurableLedger.read(ledger)
+            self.assertEqual(records[-1]["event"], "end")
+            self.assertEqual(records[-1]["status"], "ok")
+
+    def test_timeout_stop_windows_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            ledger = os.path.join(d, "ledger.jsonl")
+            result, feed = run_one_path(
+                ledger, "win-stop",
+                [PY, "-c", "import time; time.sleep(60)"],
+                timeout_s=1.0, heat_c=60)
+            self.assertEqual(result.status, "stopped")
+            self.assertEqual(result.containment, "windows-job")
+            records = DurableLedger.read(ledger)
+            self.assertEqual(
+                [(r["event"], r.get("status")) for r in records],
+                [("intent", None), ("started", None),
+                 ("stop_requested", None), ("end", "stopped")])
 
 
 if __name__ == "__main__":
