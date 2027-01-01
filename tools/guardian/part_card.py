@@ -13,6 +13,13 @@ zero effect instead of crashing or slipping through -- unknown or
 duplicated steps never start, a string scope never substring-matches,
 non-string dict keys never collide in the fingerprint, and a nan or
 untimestamped evidence item never bypasses the freshness guard.
+
+Conflict evidence (2027-01-01, Finn verification gap): a fingerprint
+conflict, duplicate step, or scope drift is preserved as a hash-chained
+evidence record, never silently dropped. Records are stored as canonical
+JSON strings and handed out as fresh copies, so neither the caller's
+later edits nor a mutated accessor copy can rewrite history, and the
+evidence is never consulted by resume -- it cannot fake a pin match.
 """
 import hashlib
 import json
@@ -96,13 +103,46 @@ class PinnedRun:
         self.started_steps = []
         self.evidence = {}
         self.verified_by = None
+        # Conflict evidence, canonical JSON strings, hash-chained.
+        self._conflicts = []
 
     @property
     def card(self) -> dict:
         return json.loads(json.dumps(self._card, ensure_ascii=False))
 
+    @property
+    def conflicts(self) -> list:
+        # Fresh copies: mutating a handed-out record rewrites nothing.
+        return [json.loads(record) for record in self._conflicts]
+
+    def _record_conflict(self, kind: str, **detail) -> None:
+        record = {"kind": kind, "pin": self.pin,
+                  "prev_hash": (json.loads(self._conflicts[-1])["record_hash"]
+                                if self._conflicts else None),
+                  **detail}
+        canonical = json.dumps(record, sort_keys=True, ensure_ascii=False,
+                               allow_nan=False, default=str)
+        record["record_hash"] = hashlib.sha256(
+            canonical.encode("utf-8")).hexdigest()
+        self._conflicts.append(json.dumps(
+            record, sort_keys=True, ensure_ascii=False, allow_nan=False))
+
     def resume(self, card: dict) -> None:
-        if fingerprint(card) != self.pin:
+        try:
+            conflicting = fingerprint(card)
+        except CardRefused as exc:
+            # Malformed card cannot be pinned or stored as JSON; keep a
+            # bounded repr as evidence, refusal unchanged.
+            self._record_conflict(
+                "fingerprint_conflict", card=None,
+                card_repr=repr(card)[:500], reason=str(exc),
+                conflicting_fingerprint=None)
+            raise
+        if conflicting != self.pin:
+            self._record_conflict(
+                "fingerprint_conflict",
+                card=json.loads(json.dumps(card, ensure_ascii=False)),
+                conflicting_fingerprint=conflicting)
             raise CardRefused("fingerprint conflict: resume refused, zero effect")
 
     def start_step(self, step: str, evidence: dict | None, now: float | None = None) -> None:
@@ -110,6 +150,8 @@ class PinnedRun:
         if step not in steps:
             raise CardRefused(f"step {step} refused: not on the pinned card")
         if step in self.started_steps:
+            self._record_conflict("duplicate_step", step=step,
+                                  card=self.card)
             raise CardRefused(f"step {step} refused: already started")
         if evidence is not None and not isinstance(evidence, dict):
             raise CardRefused(f"step {step} refused: evidence must be a dict")
@@ -157,4 +199,8 @@ class PinnedRun:
 
     def check_scope(self, action: str) -> None:
         if action not in self._card.get("scope", []):
+            self._record_conflict(
+                "scope_conflict",
+                action=action if isinstance(action, str) else repr(action),
+                card=self.card)
             raise CardRefused(f"scope drift refused: {action} outside pinned scope")
