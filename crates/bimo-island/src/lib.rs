@@ -238,17 +238,19 @@ pub fn glass_region_rect(w: i32, h: i32, scale: f32) -> (i32, i32, i32, i32, i32
 /// no gap, no square top. One point outline drives BOTH the
 /// painted path and the window region, so nothing shows beyond
 /// the white outline. Flare 18 DIP, bottom radius 26 DIP.
-pub const GLASS_FLARE_DIP: f32 = 18.0;
+pub const GLASS_FLARE_DIP: f32 = 26.0;
+/// Bottom curve radius = top concave fillet radius (Yassin:
+/// curve angle consistent, harmonious top/bottom).
+pub const GLASS_BOTTOM_RADIUS_DIP: f32 = 26.0;
 pub fn glass_outline_points(w: f32, h: f32) -> Vec<(f32, f32)> {
-    let flare = GLASS_FLARE_DIP.min(h * 0.4);
-    let r = 26.0f32.min((h - flare) / 2.0).max(6.0);
+    let flare = GLASS_FLARE_DIP.min(h * 0.45);
+    let r = GLASS_BOTTOM_RADIUS_DIP.min((h - flare) / 2.0).max(6.0);
     let mut pts = vec![(0.0, 0.0), (w, 0.0)];
-    // Right concave fillet: quadratic (w,0)->ctrl(w-flare,0)->(w-flare,flare)
+    // Right concave fillet: circular arc radius=flare centred
+    // (w-flare,0), same radius as bottom curve (harmony).
     for i in 1..=8 {
-        let t = i as f32 / 8.0;
-        let x = (1.0-t)*(1.0-t)*w + 2.0*(1.0-t)*t*(w-flare) + t*t*(w-flare);
-        let y = t*t*flare;
-        pts.push((x, y));
+        let a = (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+        pts.push((w - flare + flare * a.cos(), flare * a.sin()));
     }
     pts.push((w - flare, h - r));
     for i in 1..=8 { // bottom-right arc
@@ -261,16 +263,23 @@ pub fn glass_outline_points(w: f32, h: f32) -> Vec<(f32, f32)> {
         pts.push((flare + r + r * a.cos(), h - r + r * a.sin()));
     }
     pts.push((flare, flare));
-    for i in 1..=8 { // left concave fillet up to ceiling
-        let t = i as f32 / 8.0;
-        let x = (1.0-t)*(1.0-t)*flare + 2.0*(1.0-t)*t*flare;
-        let y = (1.0-t)*(1.0-t)*flare;
-        pts.push((x, y));
+    for i in 1..=8 { // left concave fillet, arc centre (flare,0)
+        let a = std::f32::consts::FRAC_PI_2 + (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+        pts.push((flare + flare * a.cos(), flare * a.sin().abs()));
     }
     pts
 }
 pub const GLASS_INNER_GLOW_ALPHA: f32 = 0.14;
 
+/// Stroke path: sides+bottom only, NO top segment — attached
+/// to ceiling, no white line at very top (Yassin v8).
+pub fn glass_stroke_points(w: f32, h: f32) -> Vec<(f32, f32)> {
+    let outline = glass_outline_points(w, h);
+    let mut stroke = vec![(0.0, 0.0)];
+    stroke.extend(outline[2..].iter().rev().copied());
+    stroke.push((w, 0.0));
+    stroke
+}
 /// Frame-time instrumentation for the morph: fps from mean frame
 /// time, p95, worst frame, and frames over 25 ms (visible
 /// stutter at 60 Hz). Printed by the trial so smoothness is a
@@ -806,6 +815,7 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 mod windows_impl {
     use super::{
         frame_stats, glass_lerp_size, glass_outline_points, glass_pill_rect, glass_region_rect,
+        glass_stroke_points,
         glass_size_for_state,
         glass_spring_ease, glass_trial_enabled,
         pill_rect, GLASS_EDGE_LIGHT_ALPHA, GLASS_FRAME_PACING_MS, GLASS_INNER_GLOW_ALPHA,
@@ -1043,7 +1053,20 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                             sink.EndFigure(D2D1_FIGURE_END_CLOSED);
                             let _ = sink.Close();
                             target.FillGeometry(&geo, &self.fill_brush, None);
-                            target.DrawGeometry(&geo, &self.edge_brush, 2.5, None);
+                            // v8: solid outline sides+bottom only,
+                            // no white line at ceiling.
+                            if let Ok(sgeo) = self.d2d_factory.CreatePathGeometry() {
+                                if let Ok(ssink) = sgeo.Open() {
+                                    let sp = glass_stroke_points(win_w, win_h);
+                                    let sv: Vec<windows_numerics::Vector2> = sp.iter()
+                                        .map(|&(x, y)| windows_numerics::Vector2 { X: x, Y: y }).collect();
+                                    ssink.BeginFigure(sv[0], D2D1_FIGURE_BEGIN_HOLLOW);
+                                    ssink.AddLines(&sv[1..]);
+                                    ssink.EndFigure(D2D1_FIGURE_END_OPEN);
+                                    let _ = ssink.Close();
+                                    target.DrawGeometry(&sgeo, &self.edge_brush, 2.5, None);
+                                }
+                            }
                         }
                     }
                     // Inner glow fading downward in bands.
@@ -1081,7 +1104,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 target.FillEllipse(&avatar, &self.avatar_brush);
                 if let Some((title, cause)) = text {
                     let text_right = if glass { right - 60.0 } else { left + pill_w - 16.0 };
-                    let text_left = if glass { left + 28.0 } else { left + 10.0 };
+                    let text_left = if glass { left + 36.0 } else { left + 10.0 };
                     let vis_h = if glass { win_h } else { pill_h };
                     let vis_top = if glass { 0.0 } else { top };
                     let show_cause = !glass || win_h >= 48.0;
@@ -2599,6 +2622,25 @@ mod glass_v6_tests {
         let mid: Vec<_> = pts.iter().filter(|&&(_, y)| y > 6.0 && y < 12.0).collect();
         assert!(mid.iter().any(|&&(x, _)| x > 311.0), "flare outward {mid:?}");
         assert!(pts.iter().all(|&(x, y)| x >= 0.0 && x <= 328.0 && y >= 0.0 && y <= 92.0));
+    }
+    #[test]
+    fn glass_v8_no_top_line_curve_harmony() {
+        // Yassin: no white line at very top (attached ceiling);
+        // outer top curve radius matched with bottom curve.
+        assert_eq!(GLASS_FLARE_DIP, GLASS_BOTTOM_RADIUS_DIP);
+        let stroke = glass_stroke_points(328.0, 92.0);
+        assert_eq!(stroke[0], (0.0, 0.0));
+        assert_eq!(*stroke.last().unwrap(), (328.0, 0.0));
+        // No segment runs along y=0 (top line removed): only the
+        // two endpoints touch the ceiling.
+        assert_eq!(stroke.iter().filter(|&&(_, y)| y == 0.0).count(), 2);
+        // Concave arc radius = bottom radius: mid-flare point on
+        // circle centre (w-R,0) radius R.
+        let r = GLASS_BOTTOM_RADIUS_DIP;
+        let mid = stroke.iter().filter(|&&(x, y)| x > 290.0 && y > 2.0 && y < r)
+            .min_by(|a, b| (a.1 - r * 0.5).abs().partial_cmp(&(b.1 - r * 0.5).abs()).unwrap()).unwrap();
+        let d = ((mid.0 - (328.0 - r)).powi(2) + mid.1.powi(2)).sqrt();
+        assert!((d - r).abs() < 1.5, "arc radius {d} vs {r}");
     }
     #[test]
     fn glass_v6_edge_light_profile() {
