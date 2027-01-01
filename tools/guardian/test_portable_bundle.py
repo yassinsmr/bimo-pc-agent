@@ -29,11 +29,13 @@ class BundleTest(unittest.TestCase):
         d = self.tmp.name
         self.src = os.path.join(d, "guardian")
         os.makedirs(self.src)
-        for name, body in (("one_path.py", "X = 1\n"),
-                           ("one_path_runner.py", "Y = 2\n"),
-                           ("test_one_path.py", "Z = 3\n"),
-                           ("notes.md", "not code\n")):
-            with open(os.path.join(self.src, name), "w") as fh:
+        # Bytes, not text: Windows text mode translates \n to \r\n,
+        # which would change the sha256 the manifest must record.
+        for name, body in (("one_path.py", b"X = 1\n"),
+                           ("one_path_runner.py", b"Y = 2\n"),
+                           ("test_one_path.py", b"Z = 3\n"),
+                           ("notes.md", b"not code\n")):
+            with open(os.path.join(self.src, name), "wb") as fh:
                 fh.write(body)
         os.makedirs(os.path.join(self.src, "__pycache__"))
         with open(os.path.join(self.src, "__pycache__", "x.pyc"),
@@ -85,8 +87,8 @@ class BundleTest(unittest.TestCase):
 
     def test_tampered_file_refused_named(self):
         self.build()
-        with open(os.path.join(self.dest, "one_path.py"), "a") as fh:
-            fh.write("evil = True\n")
+        with open(os.path.join(self.dest, "one_path.py"), "ab") as fh:
+            fh.write(b"evil = True\n")
         with self.assertRaises(bundle.BundleRefused) as ctx:
             bundle.verify_bundle(self.dest)
         self.assertIn("HASH_MISMATCH", str(ctx.exception))
@@ -94,8 +96,8 @@ class BundleTest(unittest.TestCase):
 
     def test_extra_file_refused_named(self):
         self.build()
-        with open(os.path.join(self.dest, "planted.py"), "w") as fh:
-            fh.write("evil = True\n")
+        with open(os.path.join(self.dest, "planted.py"), "wb") as fh:
+            fh.write(b"evil = True\n")
         with self.assertRaises(bundle.BundleRefused) as ctx:
             bundle.verify_bundle(self.dest)
         self.assertIn("EXTRA_FILE", str(ctx.exception))
@@ -113,10 +115,10 @@ class BundleTest(unittest.TestCase):
         man = self.manifest()
         man["files"]["one_path.py"] = hashlib.sha256(
             b"X = 1\nevil = True\n").hexdigest()
-        with open(os.path.join(self.dest, "one_path.py"), "a") as fh:
-            fh.write("evil = True\n")
+        with open(os.path.join(self.dest, "one_path.py"), "ab") as fh:
+            fh.write(b"evil = True\n")
         with open(os.path.join(self.dest, bundle.MANIFEST_NAME),
-                  "w") as fh:
+                  "w", newline="") as fh:
             json.dump(man, fh)
         # bundle_hash no longer matches the edited manifest body
         with self.assertRaises(bundle.BundleRefused) as ctx:
@@ -130,8 +132,8 @@ class BundleTest(unittest.TestCase):
 
     def test_build_refuses_nonempty_dest(self):
         os.makedirs(self.dest)
-        with open(os.path.join(self.dest, "old.py"), "w") as fh:
-            fh.write("old\n")
+        with open(os.path.join(self.dest, "old.py"), "wb") as fh:
+            fh.write(b"old\n")
         with self.assertRaises(bundle.BundleRefused) as ctx:
             self.build()
         self.assertIn("DEST_NOT_EMPTY", str(ctx.exception))
@@ -162,7 +164,7 @@ class BundleTest(unittest.TestCase):
         man["bundle_hash"] = bundle.bundle_hash(man["head"],
                                                 man["files"])
         with open(os.path.join(self.dest, bundle.MANIFEST_NAME),
-                  "w") as fh:
+                  "w", newline="") as fh:
             json.dump(man, fh)
         with self.assertRaises(bundle.BundleRefused) as ctx:
             bundle.verify_bundle(self.dest)
@@ -182,8 +184,8 @@ class BundleTest(unittest.TestCase):
              "--expected-head", HEAD],
             capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        with open(os.path.join(self.dest, "one_path.py"), "a") as fh:
-            fh.write("evil\n")
+        with open(os.path.join(self.dest, "one_path.py"), "ab") as fh:
+            fh.write(b"evil\n")
         proc = subprocess.run(
             [PY, script, "verify", "--folder", self.dest],
             capture_output=True, text=True)

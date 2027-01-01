@@ -101,7 +101,7 @@ def build_bundle(src, dest, head):
                 raise BundleRefused(
                     f"HASH_MISMATCH: {name} changed while copying")
         tmp_manifest = os.path.join(staging, MANIFEST_NAME + ".tmp")
-        with open(tmp_manifest, "w") as fh:
+        with open(tmp_manifest, "w", newline="") as fh:
             json.dump(manifest, fh, indent=2, sort_keys=True)
             fh.write("\n")
         os.replace(tmp_manifest, os.path.join(staging, MANIFEST_NAME))
