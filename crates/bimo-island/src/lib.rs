@@ -290,12 +290,13 @@ pub fn glass_centre_x_px(screen_px: i32, win_px: i32) -> i32 {
     (screen_px - win_px) / 2
 }
 pub fn glass_centre_dst_dip(screen_px: i32, win_px: i32, scale: f32) -> i32 {
-    // ULW dst AND size are DIP-virtualized on this device while
-    // the bitmap is physical px: displayed width in DIP space
-    // equals win_px, screen width in DIP space is screen_px /
-    // scale. v10 capture measured centre 808 vs 768 (+40)
-    // with the naive physical-centre/scale formula.
-    (((screen_px as f32 / scale) - win_px as f32) / 2.0).round() as i32
+    // GetSystemMetrics returns DIP screen width (1536) on this
+    // device; bitmap is physical px (410 = 328 DIP x 1.25).
+    // Live desktop 2027-01-01 20:47: island centre x765 on
+    // 1920 physical, off left ~195px, because dividing screen
+    // by scale again double-counted DPI. Correct dst DIP:
+    // (screen_dip - win_dip) / 2 = (1536 - 328) / 2 = 604.
+    ((screen_px as f32 - win_px as f32 / scale) / 2.0).round() as i32
 }
 /// Back acrylic window placement in DIP coordinates: on this
 /// device window coordinates are DIP-virtualized (front ULW dst
@@ -2900,9 +2901,9 @@ mod glass_v6_tests {
         // displayed width = bitmap px (410) in DIP space, screen
         // DIP = 1920/1.25 = 1536. Island measured left 603,
         // right 1013, centre 808 vs screen 768: +40px offset.
-        let dst = glass_centre_dst_dip(1920, 410, 1.25);
-        assert_eq!(dst, 563);
-        assert_eq!(dst + 410 / 2, 768, "centre delta 0");
+        let dst = glass_centre_dst_dip(1536, 410, 1.25);
+        assert_eq!(dst, 604);
+        assert_eq!(dst + 328 / 2, 768, "centre delta 0");
         // Spill zero margin: acrylic strictly inside inscribed rect.
         let (x, y, rw, rh) = glass_acrylic_rect(328.0, 92.0);
         let (flare, r) = glass_flare_radius(92.0);
