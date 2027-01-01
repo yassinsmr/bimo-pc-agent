@@ -242,9 +242,30 @@ pub const GLASS_FLARE_DIP: f32 = 26.0;
 /// Bottom curve radius = top concave fillet radius (Yassin:
 /// curve angle consistent, harmonious top/bottom).
 pub const GLASS_BOTTOM_RADIUS_DIP: f32 = 26.0;
-pub fn glass_outline_points(w: f32, h: f32) -> Vec<(f32, f32)> {
+pub fn glass_flare_radius(h: f32) -> (f32, f32) {
     let flare = GLASS_FLARE_DIP.min(h * 0.45);
     let r = GLASS_BOTTOM_RADIUS_DIP.min((h - flare) / 2.0).max(6.0);
+    (flare, r)
+}
+/// v9 spill fix (Ganter order, device probe A/B 2027-01-01):
+/// accent acrylic ignores window region and layered alpha, so
+/// its rectangle is shrunk to the largest rect inscribed in
+/// the outline: sides at the body edge (x=flare), top flush
+/// ceiling, bottom at h-r where bottom corners touch the arc.
+/// Blur can never cross the white outline; the front layered
+/// window's alpha mask is the same outline shape.
+pub fn glass_acrylic_rect(w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let (flare, r) = glass_flare_radius(h);
+    (flare, 0.0, (w - 2.0 * flare).max(1.0), (h - r).max(1.0))
+}
+/// Fill gradient alphas: light at top (blur shows), stronger
+/// at bottom edge so the acrylic cutoff line at h-r and the
+/// sharp backdrop in the corner arcs read as glass thickness,
+/// not a seam. Still translucent: crystal, not black (v3).
+pub const GLASS_FILL_ALPHA_TOP: f32 = 0.16;
+pub const GLASS_FILL_ALPHA_BOTTOM: f32 = 0.52;
+pub fn glass_outline_points(w: f32, h: f32) -> Vec<(f32, f32)> {
+    let (flare, r) = glass_flare_radius(h);
     let mut pts = vec![(0.0, 0.0), (w, 0.0)];
     // Right concave fillet: circular arc radius=flare centred
     // (w-flare,0), same radius as bottom curve (harmony).
@@ -814,7 +835,7 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 #[cfg(windows)]
 mod windows_impl {
     use super::{
-        frame_stats, glass_lerp_size, glass_outline_points, glass_pill_rect, glass_region_rect,
+        frame_stats, glass_acrylic_rect, glass_lerp_size, glass_outline_points, glass_pill_rect, glass_region_rect,
         glass_stroke_points,
         glass_size_for_state,
         glass_spring_ease, glass_trial_enabled,
@@ -835,7 +856,9 @@ mod windows_impl {
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     };
     use windows::Win32::Graphics::Gdi::{
-        CreatePolygonRgn, DeleteObject, SetWindowRgn, WINDING,
+        CreateCompatibleDC, CreateDIBSection, CreatePolygonRgn, DeleteDC, DeleteObject,
+        GetDC, ReleaseDC, SelectObject, SetWindowRgn, AC_SRC_ALPHA, BITMAPINFO,
+        BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, WINDING,
     };
     use windows::Win32::UI::HiDpi::{
         GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -874,6 +897,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         rim_brush: ID2D1SolidColorBrush,
         edge_brush: ID2D1SolidColorBrush,
         glow_brush: ID2D1SolidColorBrush,
+        fill_gradient: ID2D1LinearGradientBrush,
         avatar_brush: ID2D1SolidColorBrush,
         text_brush: ID2D1SolidColorBrush,
         shadow_brush: ID2D1SolidColorBrush,
@@ -938,6 +962,21 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         None,
                     )
                     .map_err(|e| format!("glow brush: {e}"))?;
+                // v9 gradient fill: light top, stronger bottom
+                // edge (hides acrylic cutoff, glass thickness).
+                let stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 0.10, g: 0.13, b: 0.18, a: crate::GLASS_FILL_ALPHA_TOP } },
+                    D2D1_GRADIENT_STOP { position: 0.72, color: D2D1_COLOR_F { r: 0.10, g: 0.13, b: 0.18, a: 0.30 } },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 0.08, g: 0.10, b: 0.15, a: crate::GLASS_FILL_ALPHA_BOTTOM } },
+                ];
+                let stop_coll = target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                    .map_err(|e| format!("gradient stops: {e}"))?;
+                let fill_gradient = target.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: windows_numerics::Vector2 { X: 0.0, Y: 0.0 },
+                        endPoint: windows_numerics::Vector2 { X: 0.0, Y: 92.0 },
+                    }, None, &stop_coll)
+                    .map_err(|e| format!("fill gradient: {e}"))?;
                 let avatar_brush = target
                     .CreateSolidColorBrush(
                         &D2D1_COLOR_F { r: 0.25, g: 0.55, b: 1.0, a: 1.0 },
@@ -977,6 +1016,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     rim_brush,
                     edge_brush,
                     glow_brush,
+                    fill_gradient,
                     avatar_brush,
                     text_brush,
                     shadow_brush,
@@ -1052,7 +1092,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                             sink.AddLines(&v[1..]);
                             sink.EndFigure(D2D1_FIGURE_END_CLOSED);
                             let _ = sink.Close();
-                            target.FillGeometry(&geo, &self.fill_brush, None);
+                            self.fill_gradient.SetEndPoint(windows_numerics::Vector2 { X: 0.0, Y: win_h });
+                            target.FillGeometry(&geo, &self.fill_gradient, None);
                             // v8: solid outline sides+bottom only,
                             // no white line at ceiling.
                             if let Ok(sgeo) = self.d2d_factory.CreatePathGeometry() {
@@ -1069,22 +1110,9 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                             }
                         }
                     }
-                    // Inner glow fading downward in bands.
-                    let glow_h = (pill_h * 0.5).max(10.0);
-                    for i in 0..6 {
-                        let f = i as f32 / 6.0;
-                        self.glow_brush.SetOpacity(1.0 - f);
-                        let band = D2D1_ROUNDED_RECT {
-                            rect: D2D_RECT_F {
-                                left: left + 21.0, top: top + 2.0 + glow_h * f,
-                                right: right - 21.0,
-                                bottom: top + 2.0 + glow_h * (f + 1.0 / 6.0) + 1.0,
-                            },
-                            radiusX: radius, radiusY: radius,
-                        };
-                        target.FillRoundedRectangle(&band, &self.glow_brush);
-                    }
-                    self.glow_brush.SetOpacity(1.0);
+                    // v9: banded inner glow removed (read as faint
+                    // horizontal streaks to Yassin eye); gradient
+                    // fill carries the depth now.
                 } else {
                     target.DrawRoundedRectangle(&pill, &self.rim_brush, 1.0, None);
                 }
@@ -1154,10 +1182,19 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         }
     }
 
+    /// v9 front layered surface: fixed max-size WIC bitmap,
+    /// painter brushes persist across morph frames; ULW reads
+    /// the current-size top-left region each frame.
+    struct GlassSurface {
+        bitmap: IWICBitmap,
+        target: ID2D1RenderTarget,
+        painter: CapsulePainter,
+    }
     struct Renderer {
-        // Kept for future resize/recreate; the render target owns the
-        // live HWND reference today.
         _hwnd: HWND,
+        /// v9 back acrylic window (inscribed rect, behind mask).
+        back_hwnd: Option<HWND>,
+        glass_surface: Option<GlassSurface>,
         target: ID2D1HwndRenderTarget,
         painter: CapsulePainter,
         dwm_glass: bool,
@@ -1306,7 +1343,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 let x = (screen_w - win_w) / 2;
                 let y = if glass { GLASS_TOP_Y } else { 12 };
                 let hwnd = CreateWindowExW(
-                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+                        | if glass { WS_EX_LAYERED } else { WINDOW_EX_STYLE(0) },
                     CLASS_NAME,
                     w!("BIMO"),
                     WS_POPUP,
@@ -1325,6 +1363,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 eprintln!("[island] dpi={dpi} scale={scale:.2} glass={glass} px={win_w}x{win_h}");
 
                 let mut dwm_glass = false;
+                let mut back_hwnd: Option<HWND> = None;
                 if glass {
                     // Accent acrylic blur-behind only. No full-frame
                     // DWM glass extension and no DWM corner rounding:
@@ -1332,10 +1371,26 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     // behind the capsule in v4 (ghost outline). The
                     // capsule window region clips the backdrop to
                     // exactly the painted shape.
-                    let ok = apply_accent_acrylic(hwnd);
+                    // v9: acrylic lives on a BACK window shrunk
+                    // to the inscribed rect; front window is a
+                    // layered alpha mask of the same outline.
+                    // Probe A/B: acrylic ignores region+alpha.
+                    let (ax, _ay, aw, ah) = glass_acrylic_rect(dip_w, dip_h);
+                    let back = CreateWindowExW(
+                        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                        CLASS_NAME, w!("BIMO"), WS_POPUP,
+                        x + (ax * scale).round() as i32, GLASS_TOP_Y,
+                        (aw * scale).round() as i32, (ah * scale).round() as i32,
+                        None, None, Some(hinstance), None,
+                    ).map_err(|e| format!("back CreateWindowExW: {e}"))?;
+                    let ok = apply_accent_acrylic(back);
+                    let _ = SetWindowPos(back, Some(hwnd), 0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = ShowWindow(back, SW_SHOWNOACTIVATE);
+                    back_hwnd = Some(back);
                     let corner = DWMWCP_DONOTROUND;
                     let _ = DwmSetWindowAttribute(
-                        hwnd,
+                        back_hwnd.unwrap(),
                         DWMWA_WINDOW_CORNER_PREFERENCE,
                         &corner as *const _ as *const core::ffi::c_void,
                         std::mem::size_of_val(&corner) as u32,
@@ -1343,7 +1398,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     // No DWM border line around the capsule.
                     let border_none: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
                     let _ = DwmSetWindowAttribute(
-                        hwnd,
+                        back_hwnd.unwrap(),
                         windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR,
                         &border_none as *const _ as *const core::ffi::c_void,
                         4,
@@ -1391,9 +1446,37 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
 
                 let spec = GlassSpec::default();
                 let painter = CapsulePainter::new(&target, &spec, glass, factory.clone())?;
+                let glass_surface = if glass {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    let wic: IWICImagingFactory = CoCreateInstance(
+                        &CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
+                        .map_err(|e| format!("WIC factory: {e}"))?;
+                    let (mw, mh) = glass_size_for_state(IslandState::Alert);
+                    let bitmap = wic.CreateBitmap(
+                        (mw * scale).ceil() as u32, (mh * scale).ceil() as u32,
+                        &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand)
+                        .map_err(|e| format!("WIC bitmap: {e}"))?;
+                    let props = D2D1_RENDER_TARGET_PROPERTIES {
+                        r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: dpi as f32, dpiY: dpi as f32,
+                        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                        minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+                    };
+                    let gtarget = factory.CreateWicBitmapRenderTarget(&bitmap, &props)
+                        .map_err(|e| format!("WIC target: {e}"))?;
+                    gtarget.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    gtarget.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                    gtarget.SetDpi(dpi as f32, dpi as f32);
+                    let gpainter = CapsulePainter::new(&gtarget, &spec, true, factory.clone())?;
+                    Some(GlassSurface { bitmap, target: gtarget, painter: gpainter })
+                } else { None };
 
                 Ok(Renderer {
-                    _hwnd: hwnd, target, painter, dwm_glass, glass,
+                    _hwnd: hwnd, back_hwnd, glass_surface, target, painter, dwm_glass, glass,
                     win_w, win_h, scale, last_px: (win_w, win_h),
                 })
             }
@@ -1434,35 +1517,84 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         ) -> Result<(), String> {
             let w = (size_dip.0 * self.scale).round() as i32;
             let h = (size_dip.1 * self.scale).round() as i32;
-            // last_px is behind &self in the shared renderer;
-            // compare against the live window rect instead.
-            let mut rect = windows::Win32::Foundation::RECT::default();
-            let cur = unsafe {
-                if GetWindowRect(self._hwnd, &mut rect).is_ok() {
-                    (rect.right - rect.left, rect.bottom - rect.top)
-                } else { (0, 0) }
-            };
-            if cur != (w, h) {
-                unsafe {
-                    let screen_w = GetSystemMetrics(SM_CXSCREEN);
+            let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+            let x = (screen_w - w) / 2;
+            unsafe {
+                // Back acrylic rect: inscribed, never spills.
+                if let Some(back) = self.back_hwnd {
+                    let (ax, _ay, aw, ah) = glass_acrylic_rect(size_dip.0, size_dip.1);
                     let _ = SetWindowPos(
-                        self._hwnd,
-                        Some(HWND_TOPMOST),
-                        (screen_w - w) / 2,
-                        GLASS_TOP_Y,
-                        w,
-                        h,
+                        back, Some(self._hwnd),
+                        x + (ax * self.scale).round() as i32, GLASS_TOP_Y,
+                        (aw * self.scale).round() as i32,
+                        (ah * self.scale).round() as i32,
                         SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW | SWP_DEFERERASE,
                     );
-                    apply_capsule_region(self._hwnd, w, h, self.scale);
-                    let _ = self.target.Resize(&D2D_SIZE_U { width: w as u32, height: h as u32 });
                 }
+                apply_capsule_region(self._hwnd, w, h, self.scale);
             }
-            self.painter.draw_sized(
-                &self.target,
+            // Front layered mask: render shape+text to WIC
+            // bitmap (alpha 0 outside outline), present ULW.
+            let surf = self.glass_surface.as_ref().ok_or("glass surface missing")?;
+            surf.painter.draw_sized(
+                &surf.target,
                 IslandGeometry::for_state(IslandState::Alert),
                 None, text, size_dip.0, size_dip.1, true, button,
-            )
+            )?;
+            unsafe {
+                let rect = WICRect { X: 0, Y: 0, Width: w, Height: h };
+                let lock = surf.bitmap.Lock(&rect, WICBitmapLockRead.0 as u32)
+                    .map_err(|e| format!("WIC lock: {e}"))?;
+                let stride = lock.GetStride().map_err(|e| format!("stride: {e}"))? as usize;
+                let mut buf_size = 0u32;
+                let mut data: *mut u8 = std::ptr::null_mut();
+                lock.GetDataPointer(&mut buf_size, &mut data)
+                    .map_err(|e| format!("data ptr: {e}"))?;
+                let mut bmi = BITMAPINFO::default();
+                bmi.bmiHeader = BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32,
+                    biCompression: 0, biSizeImage: (w * h * 4) as u32,
+                    ..Default::default()
+                };
+                let screen_dc = GetDC(None);
+                let mem_dc = CreateCompatibleDC(Some(screen_dc));
+                let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+                let dib = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS,
+                    &mut bits, None, 0).map_err(|e| format!("DIB: {e}"))?;
+                let row = (w * 4) as usize;
+                for yy in 0..h as usize {
+                    std::ptr::copy_nonoverlapping(
+                        data.add(yy * stride),
+                        (bits as *mut u8).add(yy * row), row);
+                }
+                let old = SelectObject(mem_dc, dib.into());
+                // ULW dst/size are DIP-virtualized on this
+                // device (v9 first capture: physical dst placed
+                // island left edge at screen centre). Bitmap
+                // stays physical px; system maps DIP->physical.
+                let dst = windows::Win32::Foundation::POINT {
+                    x: (x as f32 / self.scale).round() as i32, y: GLASS_TOP_Y };
+                // Size is source bitmap px (DIP size cropped
+                // avatar/button in second v9 capture).
+                let size = windows::Win32::Foundation::SIZE { cx: w, cy: h };
+                let src = windows::Win32::Foundation::POINT { x: 0, y: 0 };
+                let blend = BLENDFUNCTION {
+                    BlendOp: 0, BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                let ok = UpdateLayeredWindow(
+                    self._hwnd, Some(screen_dc), Some(&dst), Some(&size),
+                    Some(mem_dc), Some(&src), windows::Win32::Foundation::COLORREF(0),
+                    Some(&blend), ULW_ALPHA);
+                SelectObject(mem_dc, old);
+                let _ = DeleteObject(dib.into());
+                let _ = DeleteDC(mem_dc);
+                ReleaseDC(None, screen_dc);
+                if ok.is_err() { return Err(format!("UpdateLayeredWindow: {:?}", ok.err())); }
+            }
+            Ok(())
         }
     }
 
@@ -1753,7 +1885,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
     fn set_accent_state(state: i32) {
         if let Ok(slot) = renderer().lock() {
             if let Some(r) = slot.as_ref() {
-                if r.glass { apply_accent(r._hwnd, state); }
+                if r.glass { if let Some(back) = r.back_hwnd { apply_accent(back, state); } }
             }
         }
     }
@@ -2641,6 +2773,44 @@ mod glass_v6_tests {
             .min_by(|a, b| (a.1 - r * 0.5).abs().partial_cmp(&(b.1 - r * 0.5).abs()).unwrap()).unwrap();
         let d = ((mid.0 - (328.0 - r)).powi(2) + mid.1.powi(2)).sqrt();
         assert!((d - r).abs() < 1.5, "arc radius {d} vs {r}");
+    }
+    #[test]
+    fn glass_v9_acrylic_rect_inscribed_no_spill() {
+        // Ganter fix order + Yassin eye: acrylic spill beyond the
+        // white outline at bottom corners. DWM accent acrylic
+        // ignores region AND layered alpha mask (device probe
+        // 2027-01-01 v9 A/B), so the acrylic rectangle itself
+        // must be inscribed inside the one outline shape: every
+        // rect corner inside/on the outline, blur never crosses
+        // the white line. Front layered mask paints the shape.
+        for (w, h) in [(248.0f32, 40.0f32), (288.0, 48.0), (328.0, 92.0)] {
+            let (x, y, rw, rh) = glass_acrylic_rect(w, h);
+            let pts = glass_outline_points(w, h);
+            let inside = |px: f32, py: f32| {
+                // ray cast, boundary counts inside (eps shrink)
+                let (px, py) = (px, py);
+                let mut c = false;
+                let mut j = pts.len() - 1;
+                for i in 0..pts.len() {
+                    let (xi, yi) = pts[i]; let (xj, yj) = pts[j];
+                    if (yi > py) != (yj > py)
+                        && px < (xj - xi) * (py - yi) / (yj - yi) + xi { c = !c; }
+                    j = i;
+                }
+                c
+            };
+            for (cx, cy) in [(x + 0.5, y + 0.5), (x + rw - 0.5, y + 0.5),
+                             (x + 0.5, y + rh - 0.5), (x + rw - 0.5, y + rh - 0.5),
+                             (x + rw / 2.0, y + rh - 0.5)] {
+                assert!(inside(cx, cy), "corner {cx},{cy} outside outline {w}x{h}");
+            }
+            assert!(rw > w * 0.6 && rh > h * 0.55, "blur covers body {rw}x{rh} of {w}x{h}");
+            assert_eq!(y, 0.0, "acrylic flush ceiling");
+        }
+        // Fill gradient hides the blur cutoff: stronger at bottom
+        // edge than top, still translucent (crystal, not black).
+        assert!(GLASS_FILL_ALPHA_BOTTOM > GLASS_FILL_ALPHA_TOP + 0.15);
+        assert!(GLASS_FILL_ALPHA_BOTTOM < 0.65 && GLASS_FILL_ALPHA_TOP > 0.05);
     }
     #[test]
     fn glass_v6_edge_light_profile() {
