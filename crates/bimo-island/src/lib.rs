@@ -109,7 +109,12 @@ pub fn present(state: IslandState, _ev: &Event) {
 /// unproven (Council 128 gate); this proves state consumption only.
 pub fn present_surface(surface: &NeighbourSurface) -> IslandGeometry {
     #[cfg(windows)]
-    windows_impl::present_surface(surface.state, &surface.title, &surface.cause);
+    windows_impl::present_surface_button(
+        surface.state,
+        &surface.title,
+        &surface.cause,
+        if surface.state == IslandState::Alert { Some(&surface.fix_button) } else { None },
+    );
     IslandGeometry::for_state(surface.state)
 }
 
@@ -145,11 +150,11 @@ pub const GLASS_BACKDROP_TYPE: i32 = 3;
 /// 35% stacked on dark fill 22%). v4: light tint only, alpha
 /// 0.07, blurred backdrop colours/shapes show through; white
 /// text stays readable via a dark text shadow, not dark fill.
-pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 0.07);
+pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 0.04);
 /// Accent acrylic gradient, ABGR byte order: alpha 0x1A (10%),
 /// white tint. Acrylic misbehaves at alpha 0 (predecessors raise
 /// it to 1); 10% keeps the blur visible without a grey wash.
-pub const GLASS_GRADIENT_ABGR: u32 = 0x1AFF_FFFF;
+pub const GLASS_GRADIENT_ABGR: u32 = 0x12FF_FFFF;
 
 pub fn glass_trial_enabled_from(value: Option<&str>) -> bool {
     value == Some("1")
@@ -157,6 +162,53 @@ pub fn glass_trial_enabled_from(value: Option<&str>) -> bool {
 
 pub fn glass_trial_enabled() -> bool {
     glass_trial_enabled_from(std::env::var(GLASS_TRIAL_ENV).ok().as_deref())
+}
+
+/// v5 geometry (Yassin verdict 2027-01-01 on v4: progress, not
+/// failure; too big, square, floating below the top edge, laggy
+/// expansion, unclear text). Smaller than v4 (380x84/100), flush
+/// with the top edge (y=0, notch-style, expands downward), full
+/// capsule rounding on the free (bottom) edge. Sizes in DIPs;
+/// the renderer scales by the window DPI so text is never a
+/// bitmap-stretched 96-DPI surface.
+pub const GLASS_TOP_Y: i32 = 0;
+pub const GLASS_MORPH_EXPAND_SECS: f32 = 0.45;
+pub const GLASS_MORPH_COLLAPSE_SECS: f32 = 0.35;
+pub fn glass_size_for_state(state: IslandState) -> (f32, f32) {
+    match state {
+        IslandState::Resting => (248.0, 40.0),
+        IslandState::Working => (288.0, 48.0),
+        IslandState::Speaking => (288.0, 48.0),
+        IslandState::Done => (268.0, 44.0),
+        // Alert carries title + cause + confirmation button row.
+        IslandState::Alert => (328.0, 92.0),
+    }
+}
+pub fn glass_lerp_size(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+
+/// Frame-time instrumentation for the morph: fps from mean frame
+/// time, p95, worst frame, and frames over 25 ms (visible
+/// stutter at 60 Hz). Printed by the trial so smoothness is a
+/// number, not an impression.
+#[derive(Debug, Clone, Copy)]
+pub struct FrameStats { pub frames: usize, pub fps: f64, pub p95_ms: f64, pub max_ms: f64, pub slow_frames: usize }
+pub fn frame_stats(frame_ms: &[f64]) -> FrameStats {
+    if frame_ms.is_empty() {
+        return FrameStats { frames: 0, fps: 0.0, p95_ms: 0.0, max_ms: 0.0, slow_frames: 0 };
+    }
+    let mut sorted = frame_ms.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mean = frame_ms.iter().sum::<f64>() / frame_ms.len() as f64;
+    let p95_idx = ((sorted.len() as f64 * 0.95).ceil() as usize).saturating_sub(1).min(sorted.len() - 1);
+    FrameStats {
+        frames: frame_ms.len(),
+        fps: if mean > 0.0 { 1000.0 / mean } else { 0.0 },
+        p95_ms: sorted[p95_idx],
+        max_ms: sorted[sorted.len() - 1],
+        slow_frames: frame_ms.iter().filter(|&&ms| ms > 25.0).count(),
+    }
 }
 
 /// Painted pill rectangle (left, top, right, bottom) inside the
@@ -187,11 +239,11 @@ pub const MAILBOX_ISLAND_SCOPE: &str =
 /// Display only; execution stays disabled and the cause says so.
 pub fn state_surface_text(state: IslandState) -> (&'static str, &'static str) {
     match state {
-        IslandState::Resting => ("BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل"),
-        IslandState::Working => ("BIMO خدام", "خدمة جارية، والتنفيذ معطّل"),
-        IslandState::Speaking => ("BIMO كيهضر", "صوت جاري، والتنفيذ معطّل"),
-        IslandState::Done => ("سالات الخدمة", "الحدث سالا، والتنفيذ معطّل"),
-        IslandState::Alert => ("تنبيه", "خاصك تشوف شنو وقع، والتنفيذ معطّل"),
+        IslandState::Resting => ("في الانتظار", "لا عمل جاريا الآن، والتنفيذ معطّل"),
+        IslandState::Working => ("جار العمل", "عمل قيد التنفيذ، والتنفيذ معطّل"),
+        IslandState::Speaking => ("جار التحدث", "الصوت قيد التشغيل، والتنفيذ معطّل"),
+        IslandState::Done => ("اكتمل العمل", "انتهى الحدث، والتنفيذ معطّل"),
+        IslandState::Alert => ("تنبيه", "يلزمك الاطلاع على ما حدث، والتنفيذ معطّل"),
     }
 }
 
@@ -202,21 +254,21 @@ pub fn mailbox_surface(state: MailboxState, seq: u64) -> NeighbourSurface {
         // derive Idle (cycle 605). Never claim "mailbox empty".
         MailboxState::Idle => (
             IslandState::Resting,
-            "حتى اقتراح ما كيتسنى",
-            "السجل تقرا وما كاين حتى قرار معلق، والتنفيذ معطّل",
-            "شوف السجل",
+            "لا اقتراح في الانتظار",
+            "قُرئ السجل ولا قرار معلقا، والتنفيذ معطّل",
+            "عرض السجل",
         ),
         MailboxState::AwaitingReview { .. } => (
             IslandState::Working,
-            "اقتراح كيتسنى المراجعة",
-            "الوكيل الآخر خاصو يراجع قبل قرارك، والتنفيذ معطّل",
-            "شوف الاقتراح",
+            "اقتراح بانتظار المراجعة",
+            "على الوكيل الآخر المراجعة قبل قرارك، والتنفيذ معطّل",
+            "عرض الاقتراح",
         ),
         MailboxState::AwaitingYassin { .. } => (
             IslandState::Alert,
-            "اقتراح واجد لقرارك",
-            "المراجعة سالات وبقى غير قرارك، والتنفيذ معطّل",
-            "قرر في الاقتراح",
+            "اقتراح جاهز لقرارك",
+            "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل",
+            "مراجعة الاقتراح",
         ),
     };
     let proposal_seq = match state {
@@ -254,7 +306,7 @@ pub fn boot_surface() -> NeighbourSurface {
         state: IslandState::Resting,
         title: title.to_string(),
         cause: cause.to_string(),
-        fix_button: "شوف السجل".to_string(),
+        fix_button: "عرض السجل".to_string(),
     }
 }
 
@@ -626,7 +678,7 @@ impl SummaryGate {
             Err(refusal) => {
                 if self.refusal_alert_decision(refusal) {
                     #[cfg(windows)]
-                    windows_impl::present_surface(IslandState::Alert, "ملخص ترفض", refusal);
+                    windows_impl::present_surface(IslandState::Alert, "رُفض الملخص", refusal);
                 }
                 Err(refusal)
             }
@@ -668,8 +720,10 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 #[cfg(windows)]
 mod windows_impl {
     use super::{
-        glass_trial_enabled, pill_rect, GlassSpec, IslandGeometry, IslandState,
-        GLASS_TRIAL_FILL_RGBA, ISLAND_FILL_RGBA, ISLAND_TEXT_RGBA,
+        frame_stats, glass_lerp_size, glass_size_for_state, glass_trial_enabled, pill_rect,
+        GlassSpec, IslandGeometry, IslandState, GLASS_MORPH_COLLAPSE_SECS,
+        GLASS_MORPH_EXPAND_SECS, GLASS_TOP_Y, GLASS_TRIAL_FILL_RGBA, ISLAND_FILL_RGBA,
+        ISLAND_TEXT_RGBA,
     };
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
@@ -679,8 +733,16 @@ mod windows_impl {
     use windows::Win32::Graphics::Direct2D::*;
     use windows::Win32::Graphics::DirectWrite::*;
     use windows::Win32::Graphics::Dwm::{
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DwmExtendFrameIntoClientArea, DwmFlush, DwmSetWindowAttribute,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, HRGN,
+        RGN_OR,
+    };
+    use windows::Win32::UI::HiDpi::{
+        GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN};
 use windows::Win32::Graphics::Gdi::UpdateWindow;
@@ -717,8 +779,10 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         text_brush: ID2D1SolidColorBrush,
         shadow_brush: ID2D1SolidColorBrush,
         glass: bool,
+        button_brush: ID2D1SolidColorBrush,
         title_format: IDWriteTextFormat,
         cause_format: IDWriteTextFormat,
+        button_format: IDWriteTextFormat,
     }
 
     fn text_format(
@@ -776,15 +840,26 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 // over bright blurred backdrops, fill stays light.
                 let shadow_brush = target
                     .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.05, a: 0.65 },
+                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.05, a: 0.55 },
                         None,
                     )
                     .map_err(|e| format!("shadow brush: {e}"))?;
                 let dw_factory: IDWriteFactory =
                     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
                         .map_err(|e| format!("DWrite factory: {e}"))?;
-                let title_format = text_format(&dw_factory, 16.0, DWRITE_FONT_WEIGHT_BOLD)?;
+                let button_brush = target
+                    .CreateSolidColorBrush(
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.20 },
+                        None,
+                    )
+                    .map_err(|e| format!("button brush: {e}"))?;
+                // v5 crisp text: semibold title, one soft shadow
+                // pass (v4 four offsets read as blur), grayscale AA
+                // (ClearType needs an opaque surface; on transparent
+                // glass Direct2D falls back anyway - say so plainly).
+                let title_format = text_format(&dw_factory, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
                 let cause_format = text_format(&dw_factory, 12.0, DWRITE_FONT_WEIGHT_NORMAL)?;
+                let button_format = text_format(&dw_factory, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
                 Ok(CapsulePainter {
                     fill_brush,
                     rim_brush,
@@ -792,8 +867,10 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     text_brush,
                     shadow_brush,
                     glass,
+                    button_brush,
                     title_format,
                     cause_format,
+                    button_format,
                 })
             }
         }
@@ -805,9 +882,10 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             bg: Option<D2D1_COLOR_F>,
             text: Option<(&str, &str)>,
         ) -> Result<(), String> {
-            self.draw_sized(target, geo, bg, text, WIN_W as f32, WIN_H as f32, false)
+            self.draw_sized(target, geo, bg, text, WIN_W as f32, WIN_H as f32, false, None)
         }
 
+        #[allow(clippy::too_many_arguments)]
         fn draw_sized(
             &self,
             target: &ID2D1RenderTarget,
@@ -817,39 +895,45 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             win_w: f32,
             win_h: f32,
             glass: bool,
+            button: Option<&str>,
         ) -> Result<(), String> {
             unsafe {
                 target.BeginDraw();
                 match bg {
                     Some(c) => target.Clear(Some(&c)),
-                    None => {
-                        target.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
-                    }
+                    None => target.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })),
                 }
-                // Pill: bottom-anchored, centered, capsule radius.
-                // Painted at least ISLAND_MIN_PILL_* so the text
-                // stays readable in the small Resting geometry.
-                let (left, top, right, bottom) = if glass {
-                    (1.0, 1.0, win_w - 1.0, win_h - 1.0)
+                // v5 single clean edge (Yassin ghost-outline verdict
+                // on v4): the painted capsule, the rim stroke and
+                // the window region are the SAME shape, flush with
+                // the top edge. No inset pill, no second arc, no
+                // rectangular acrylic showing behind the capsule.
+                // Glass: rounded rect pushed up by its radius so
+                // the top is clipped square by the screen edge and
+                // only the free bottom edge is a full capsule arc.
+                let (left, top, right, bottom, radius) = if glass {
+                    let radius = (win_h / 2.0).min(30.0);
+                    (0.5, -radius + 0.5, win_w - 0.5, win_h - 0.5, radius)
                 } else {
-                    pill_rect(geo, win_w, win_h)
+                    let (l, t, r, b) = pill_rect(geo, win_w, win_h);
+                    (l, t, r, b, (b - t) / 2.0)
                 };
                 let pill_w = right - left;
                 let pill_h = bottom - top;
                 let pill = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F { left, top, right, bottom },
-                    radiusX: pill_h / 2.0,
-                    radiusY: pill_h / 2.0,
+                    radiusX: radius,
+                    radiusY: radius,
                 };
                 target.FillRoundedRectangle(&pill, &self.fill_brush);
                 target.DrawRoundedRectangle(&pill, &self.rim_brush, 1.0, None);
-                // Avatar circle above the pill (reference screenshot),
-                // capped so it never covers the text lines.
-                let d = if glass { 34.0 } else { geo.avatar_diameter.min(36.0) };
+                // Avatar: small, inside the capsule at the right
+                // (RTL start), vertically centred on the title row.
+                let d = if glass { 24.0 } else { geo.avatar_diameter.min(36.0) };
                 let mut avatar = D2D1_ELLIPSE::default();
                 if glass {
-                    avatar.point.X = right - 30.0;
-                    avatar.point.Y = top + pill_h / 2.0;
+                    avatar.point.X = right - 22.0;
+                    avatar.point.Y = (win_h / 2.0).min(24.0);
                 } else {
                     avatar.point.X = win_w / 2.0;
                     avatar.point.Y = d / 2.0 + 6.0;
@@ -857,79 +941,53 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 avatar.radiusX = d / 2.0;
                 avatar.radiusY = d / 2.0;
                 target.FillEllipse(&avatar, &self.avatar_brush);
-                // Title + cause, white on opaque black. DirectWrite
-                // shapes the Arabic and lays it out right-to-left.
                 if let Some((title, cause)) = text {
-                    let title_rect = D2D_RECT_F {
-                        left: left + 16.0,
-                        right: if glass { right - 56.0 } else { left + pill_w - 16.0 },
-                        top,
-                        bottom: top + pill_h * 0.55,
+                    let text_right = if glass { right - 42.0 } else { left + pill_w - 16.0 };
+                    let text_left = left + 14.0;
+                    let vis_h = if glass { win_h } else { pill_h };
+                    let vis_top = if glass { 0.0 } else { top };
+                    let show_cause = !glass || win_h >= 48.0;
+                    let show_button = glass && button.is_some() && win_h >= 80.0;
+                    let title_h = if show_button { 30.0 } else if show_cause { vis_h * 0.54 } else { vis_h };
+                    let draw_line = |txt: &str, fmt: &IDWriteTextFormat, rect: D2D_RECT_F| {
+                        let w: Vec<u16> = txt.encode_utf16().collect();
+                        if self.glass {
+                            let sh = D2D_RECT_F { top: rect.top + 1.0, bottom: rect.bottom + 1.0, ..rect };
+                            target.DrawText(&w, fmt, &sh, &self.shadow_brush,
+                                D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                        }
+                        target.DrawText(&w, fmt, &rect, &self.text_brush,
+                            D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                     };
-                    let title_w: Vec<u16> = title.encode_utf16().collect();
-                    if self.glass {
-                        for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-                            let shadow_rect = D2D_RECT_F {
-                                left: title_rect.left + dx,
-                                right: title_rect.right + dx,
-                                top: title_rect.top + dy,
-                                bottom: title_rect.bottom + dy,
+                    draw_line(title, &self.title_format, D2D_RECT_F {
+                        left: text_left, right: text_right,
+                        top: vis_top, bottom: vis_top + title_h,
+                    });
+                    if show_cause {
+                        let cause_h = if show_button { 24.0 } else { vis_h - title_h };
+                        draw_line(cause, &self.cause_format, D2D_RECT_F {
+                            left: text_left, right: text_right,
+                            top: vis_top + title_h, bottom: vis_top + title_h + cause_h,
+                        });
+                    }
+                    if show_button {
+                        if let Some(label) = button {
+                            // Confirmation button names its action in
+                            // Fusha, never a bare approve word.
+                            let bw = 168.0f32.min(pill_w - 28.0);
+                            let bx = left + (pill_w - bw) / 2.0;
+                            let by = win_h - 34.0;
+                            let btn = D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F { left: bx, top: by, right: bx + bw, bottom: by + 26.0 },
+                                radiusX: 13.0, radiusY: 13.0,
                             };
-                            target.DrawText(
-                                &title_w,
-                                &self.title_format,
-                                &shadow_rect,
-                                &self.shadow_brush,
-                                D2D1_DRAW_TEXT_OPTIONS_NONE,
-                                DWRITE_MEASURING_MODE_NATURAL,
-                            );
+                            target.FillRoundedRectangle(&btn, &self.button_brush);
+                            target.DrawRoundedRectangle(&btn, &self.rim_brush, 1.0, None);
+                            draw_line(label, &self.button_format, btn.rect);
                         }
                     }
-                    target.DrawText(
-                        &title_w,
-                        &self.title_format,
-                        &title_rect,
-                        &self.text_brush,
-                        D2D1_DRAW_TEXT_OPTIONS_NONE,
-                        DWRITE_MEASURING_MODE_NATURAL,
-                    );
-                    let cause_rect = D2D_RECT_F {
-                        left: left + 16.0,
-                        top: top + pill_h * 0.52,
-                        right: if glass { right - 56.0 } else { left + pill_w - 16.0 },
-                        bottom: top + pill_h,
-                    };
-                    let cause_w: Vec<u16> = cause.encode_utf16().collect();
-                    if self.glass {
-                        for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-                            let shadow_rect = D2D_RECT_F {
-                                left: cause_rect.left + dx,
-                                right: cause_rect.right + dx,
-                                top: cause_rect.top + dy,
-                                bottom: cause_rect.bottom + dy,
-                            };
-                            target.DrawText(
-                                &cause_w,
-                                &self.cause_format,
-                                &shadow_rect,
-                                &self.shadow_brush,
-                                D2D1_DRAW_TEXT_OPTIONS_NONE,
-                                DWRITE_MEASURING_MODE_NATURAL,
-                            );
-                        }
-                    }
-                    target.DrawText(
-                        &cause_w,
-                        &self.cause_format,
-                        &cause_rect,
-                        &self.text_brush,
-                        D2D1_DRAW_TEXT_OPTIONS_NONE,
-                        DWRITE_MEASURING_MODE_NATURAL,
-                    );
                 }
-                target
-                    .EndDraw(None, None)
-                    .map_err(|e| format!("EndDraw: {e}"))?;
+                target.EndDraw(None, None).map_err(|e| format!("EndDraw: {e}"))?;
                 Ok(())
             }
         }
@@ -945,6 +1003,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         glass: bool,
         win_w: i32,
         win_h: i32,
+        scale: f32,
+        last_px: (i32, i32),
     }
 
     static RENDERER: OnceLock<Mutex<Option<Renderer>>> = OnceLock::new();
@@ -986,7 +1046,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         cb_data: usize,
     }
 
-    fn apply_accent_acrylic(hwnd: HWND) -> bool {
+    fn apply_accent_acrylic(hwnd: HWND) -> bool { apply_accent(hwnd, 4) }
+    fn apply_accent(hwnd: HWND, state: i32) -> bool {
         use windows::core::s;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
         unsafe {
@@ -1003,7 +1064,14 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             // backdrop detail shows through as real glass; flags 0
             // for acrylic (window-vibrancy predecessor fix).
             let mut policy = AccentPolicy {
-                state: 4,
+                state,
+                // flags 0: flag 2 witnessed on device 2027-01-01
+                // turning the gradient opaque white (text lost).
+                // DWM acrylic ignores the capsule window region
+                // (predecessor-confirmed), so a faint blurred
+                // corner remains outside the arc: crystal-stage
+                // limit, fixed only by a shaped composition
+                // backdrop / custom shader (next stage).
                 flags: 0,
                 gradient: crate::GLASS_GRADIENT_ABGR,
                 animation: 0,
@@ -1017,9 +1085,35 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         }
     }
 
+    /// Clip the window (and therefore the acrylic backdrop) to
+    /// exactly the painted capsule: square top flush with the
+    /// screen edge, capsule arc on the free bottom edge. This is
+    /// the ghost-outline fix: no rectangular backdrop, no second
+    /// arc behind the island. Region coords are physical pixels.
+    fn apply_capsule_region(hwnd: HWND, w: i32, h: i32, scale: f32) {
+        unsafe {
+            let radius = ((h as f32 / 2.0).min(30.0 * scale)).round() as i32;
+            let top_rect = CreateRectRgn(0, 0, w, radius);
+            let body = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+            let combined: HRGN = CreateRectRgn(0, 0, 0, 0);
+            CombineRgn(Some(combined), Some(top_rect), Some(body), RGN_OR);
+            let _ = DeleteObject(top_rect.into());
+            let _ = DeleteObject(body.into());
+            // System owns the combined region after this call.
+            SetWindowRgn(hwnd, Some(combined), true);
+        }
+    }
+
     impl Renderer {
         fn create() -> Result<Renderer, String> {
             unsafe {
+                // v5 crisp text: declare per-monitor-v2 DPI
+                // awareness BEFORE any window exists, or Windows
+                // bitmap-stretches a 96-DPI surface on a scaled
+                // display (the v4 unclear-text cause at 125%).
+                let _ = SetProcessDpiAwarenessContext(
+                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                );
                 let hinstance = windows::Win32::Foundation::HINSTANCE(
                     GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW: {e}"))?.0,
                 );
@@ -1034,16 +1128,25 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     return Err("RegisterClassW failed".into());
                 }
                 let glass = glass_trial_enabled();
-                let (win_w, win_h) = if glass { (380, 84) } else { (WIN_W, WIN_H) };
+                let sys_dpi = GetDpiForSystem().max(96);
+                let mut scale = sys_dpi as f32 / 96.0;
+                let (dip_w, dip_h) = if glass {
+                    glass_size_for_state(IslandState::Resting)
+                } else {
+                    (WIN_W as f32, WIN_H as f32)
+                };
+                let win_w = (dip_w * scale).round() as i32;
+                let win_h = (dip_h * scale).round() as i32;
                 let screen_w = GetSystemMetrics(SM_CXSCREEN);
                 let x = (screen_w - win_w) / 2;
+                let y = if glass { GLASS_TOP_Y } else { 12 };
                 let hwnd = CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                     CLASS_NAME,
                     w!("BIMO"),
                     WS_POPUP,
                     x,
-                    12,
+                    y,
                     win_w,
                     win_h,
                     None,
@@ -1052,33 +1155,43 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     None,
                 )
                 .map_err(|e| format!("CreateWindowExW: {e}"))?;
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                scale = dpi as f32 / 96.0;
+                eprintln!("[island] dpi={dpi} scale={scale:.2} glass={glass} px={win_w}x{win_h}");
 
-                // Full-frame DWM glass: the compositor blurs the
-                // backdrop behind the whole window (real blur-behind).
-                let margins = MARGINS {
-                    cxLeftWidth: -1,
-                    cxRightWidth: -1,
-                    cyTopHeight: -1,
-                    cyBottomHeight: -1,
-                };
-                let mut dwm_glass = DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
+                let mut dwm_glass = false;
                 if glass {
-                    // Overlay predecessors (WinIsland/HyperLand class):
-                    // documented Desktop Acrylic (transient backdrop)
-                    // witnessed flat bright grey on this device, detail
-                    // behind invisible. The shaped-overlay route is the
-                    // accent acrylic blur-behind with a dark gradient:
-                    // real compositor blur, focus-independent.
+                    // Accent acrylic blur-behind only. No full-frame
+                    // DWM glass extension and no DWM corner rounding:
+                    // both drew a second rectangular/arc outline
+                    // behind the capsule in v4 (ghost outline). The
+                    // capsule window region clips the backdrop to
+                    // exactly the painted shape.
                     let ok = apply_accent_acrylic(hwnd);
-                    let corner = DWMWCP_ROUND;
+                    let corner = DWMWCP_DONOTROUND;
                     let _ = DwmSetWindowAttribute(
                         hwnd,
                         DWMWA_WINDOW_CORNER_PREFERENCE,
                         &corner as *const _ as *const core::ffi::c_void,
                         std::mem::size_of_val(&corner) as u32,
                     );
-                    dwm_glass = dwm_glass && ok;
+                    // No DWM border line around the capsule.
+                    let border_none: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR,
+                        &border_none as *const _ as *const core::ffi::c_void,
+                        4,
+                    );
+                    apply_capsule_region(hwnd, win_w, win_h, scale);
+                    dwm_glass = ok;
                     eprintln!("[island] glass trial backdrop ok={ok}");
+                } else {
+                    let margins = MARGINS {
+                        cxLeftWidth: -1, cxRightWidth: -1,
+                        cyTopHeight: -1, cyBottomHeight: -1,
+                    };
+                    dwm_glass = DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
                 }
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let _ = UpdateWindow(hwnd);
@@ -1094,8 +1207,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         format: DXGI_FORMAT_UNKNOWN,
                         alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
                     },
-                    dpiX: 0.0,
-                    dpiY: 0.0,
+                    dpiX: dpi as f32,
+                    dpiY: dpi as f32,
                     usage: D2D1_RENDER_TARGET_USAGE_NONE,
                     minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
                 };
@@ -1108,11 +1221,16 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     .CreateHwndRenderTarget(&rt_props, &hwnd_props)
                     .map_err(|e| format!("CreateHwndRenderTarget: {e}"))?;
                 target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                target.SetDpi(dpi as f32, dpi as f32);
 
                 let spec = GlassSpec::default();
                 let painter = CapsulePainter::new(&target, &spec, glass)?;
 
-                Ok(Renderer { _hwnd: hwnd, target, painter, dwm_glass, glass, win_w, win_h })
+                Ok(Renderer {
+                    _hwnd: hwnd, target, painter, dwm_glass, glass,
+                    win_w, win_h, scale, last_px: (win_w, win_h),
+                })
             }
         }
 
@@ -1121,31 +1239,80 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             geo: IslandGeometry,
             text: Option<(&str, &str)>,
         ) -> Result<(), String> {
+            self.draw_button(geo, text, None)
+        }
+
+        fn draw_button(
+            &self,
+            geo: IslandGeometry,
+            text: Option<(&str, &str)>,
+            button: Option<&str>,
+        ) -> Result<(), String> {
             if self.glass {
-                // Window IS the capsule: DWM backdrop fills window
-                // bounds and ignores region clipping (witnessed in
-                // first capture set), so size the window to the pill.
-                let w = (geo.width.max(360.0) + 20.0) as i32;
-                let h = (geo.height.max(56.0) + 28.0) as i32;
+                let size = glass_size_for_state(state_of_geo(geo));
+                return self.draw_glass_size(size, text, button);
+            }
+            self.painter.draw(&self.target, geo, None, text)
+        }
+
+        /// Glass draw at an explicit DIP size. The window IS the
+        /// capsule; resizing an acrylic window per frame is the
+        /// known lag source, so: resize only when the physical
+        /// size actually changes, no copy-bits/redraw/erase work
+        /// for the compositor to redo, region re-clipped to the
+        /// new capsule in the same step, then draw once.
+        fn draw_glass_size(
+            &self,
+            size_dip: (f32, f32),
+            text: Option<(&str, &str)>,
+            button: Option<&str>,
+        ) -> Result<(), String> {
+            let w = (size_dip.0 * self.scale).round() as i32;
+            let h = (size_dip.1 * self.scale).round() as i32;
+            // last_px is behind &self in the shared renderer;
+            // compare against the live window rect instead.
+            let mut rect = windows::Win32::Foundation::RECT::default();
+            let cur = unsafe {
+                if GetWindowRect(self._hwnd, &mut rect).is_ok() {
+                    (rect.right - rect.left, rect.bottom - rect.top)
+                } else { (0, 0) }
+            };
+            if cur != (w, h) {
                 unsafe {
                     let screen_w = GetSystemMetrics(SM_CXSCREEN);
                     let _ = SetWindowPos(
                         self._hwnd,
                         Some(HWND_TOPMOST),
                         (screen_w - w) / 2,
-                        12,
+                        GLASS_TOP_Y,
                         w,
                         h,
-                        SWP_NOACTIVATE,
+                        SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW | SWP_DEFERERASE,
                     );
+                    apply_capsule_region(self._hwnd, w, h, self.scale);
                     let _ = self.target.Resize(&D2D_SIZE_U { width: w as u32, height: h as u32 });
                 }
-                return self.painter.draw_sized(
-                    &self.target, geo, None, text, w as f32, h as f32, true,
-                );
             }
-            self.painter.draw(&self.target, geo, None, text)
+            self.painter.draw_sized(
+                &self.target,
+                IslandGeometry::for_state(IslandState::Alert),
+                None, text, size_dip.0, size_dip.1, true, button,
+            )
         }
+    }
+
+    fn state_of_geo(geo: IslandGeometry) -> IslandState {
+        // Geometry is derived from state; recover the nearest state
+        // by height so glass sizing follows the presented state.
+        let mut best = IslandState::Resting;
+        let mut best_err = f32::MAX;
+        for st in [IslandState::Resting, IslandState::Working, IslandState::Speaking,
+                   IslandState::Done, IslandState::Alert] {
+            let g = IslandGeometry::for_state(st);
+            let err = (g.width - geo.width).abs() + (g.height - geo.height).abs();
+            if err < best_err { best_err = err; best = st; }
+        }
+        best
     }
 
     fn renderer() -> &'static Mutex<Option<Renderer>> {
@@ -1153,10 +1320,15 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
     }
 
     pub fn present_surface(state: IslandState, title: &str, cause: &str) {
-        present_inner(state, Some((title, cause)));
+        present_surface_button(state, title, cause, None);
     }
 
-    fn present_inner(state: IslandState, text: Option<(&str, &str)>) {
+    pub fn present_surface_button(
+        state: IslandState,
+        title: &str,
+        cause: &str,
+        button: Option<&str>,
+    ) {
         let mut slot = match renderer().lock() {
             Ok(g) => g,
             Err(_) => return,
@@ -1171,14 +1343,18 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             }
         }
         if let Some(r) = slot.as_ref() {
-            let geo = IslandGeometry::for_state(state);
-            if let Err(e) = r.draw(geo, text) {
-                eprintln!("[island] draw failed: {e}");
+            if r.glass {
+                let size = glass_size_for_state(state);
+                if let Err(e) = r.draw_glass_size(size, Some((title, cause)), button) {
+                    eprintln!("[island] draw failed: {e}");
+                }
+            } else {
+                let geo = IslandGeometry::for_state(state);
+                if let Err(e) = r.draw(geo, Some((title, cause))) {
+                    eprintln!("[island] draw failed: {e}");
+                }
             }
         }
-        // Settle the window (show/paint messages) before the
-        // caller blocks on the bus again; without a pump the
-        // boot frame can sit unpainted.
         pump_messages();
     }
 
@@ -1325,58 +1501,83 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
 
     pub fn run_glass_trial() -> i32 {
         use std::io::Write;
-        let phases: [(IslandState, &str, &str, u64); 3] = [
-            (IslandState::Resting, "BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل", 4000),
-            (IslandState::Working, "BIMO خدام", "خدمة جارية، والتنفيذ معطّل", 4000),
-            (IslandState::Alert, "اقتراح واجد لقرارك", "المراجعة سالات وبقى غير قرارك، والتنفيذ معطّل", 4000),
+        // Fusha inner text (Yassin order 2027-01-01), button names
+        // its action. No hold mode in v5: captures only, the island
+        // is never left live on his screen.
+        let phases: [(IslandState, &str, &str, Option<&str>, u64); 3] = [
+            (IslandState::Resting, "في الانتظار", "لا عمل جاريا الآن، والتنفيذ معطّل", None, 3000),
+            (IslandState::Working, "جار العمل", "عمل قيد التنفيذ، والتنفيذ معطّل", None, 3000),
+            (IslandState::Alert, "اقتراح جاهز لقرارك",
+             "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل",
+             Some("مراجعة الاقتراح"), 4000),
         ];
-        for (state, title, cause, ms) in phases {
+        for (state, title, cause, button, ms) in phases {
             println!("phase={state:?}");
             let _ = std::io::stdout().flush();
-            present_surface(state, title, cause);
+            present_surface_button(state, title, cause, button);
             std::thread::sleep(Duration::from_millis(ms));
         }
-        // Morph expand: fast entry, ease-out. Collapse: slow, accelerate.
-        let resting = IslandGeometry::for_state(IslandState::Resting);
-        let alert = IslandGeometry::for_state(IslandState::Alert);
-        for (name, from, to, ease_out) in [
-            ("morph_expand", resting, alert, true),
-            ("morph_collapse", alert, resting, false),
+        // Morph: expand fast then ease-out, collapse slow then
+        // accelerate. Paced by DwmFlush (compositor vsync), not a
+        // fixed sleep after the work (v4: sleep 16ms + resize +
+        // draw = 25-30fps, sometimes 5-10). Plain blur-behind
+        // during the resize, acrylic restored at rest: acrylic
+        // resize/drag lag is the documented predecessor failure,
+        // plain blur does not lag. Frame times instrumented.
+        let collapsed = glass_size_for_state(IslandState::Resting);
+        let expanded = glass_size_for_state(IslandState::Alert);
+        for (name, from, to, secs, ease_out) in [
+            ("morph_expand", collapsed, expanded, GLASS_MORPH_EXPAND_SECS, true),
+            ("morph_collapse", expanded, collapsed, GLASS_MORPH_COLLAPSE_SECS, false),
         ] {
             println!("phase={name}");
             let _ = std::io::stdout().flush();
+            set_accent_state(3); // ACCENT_ENABLE_BLURBEHIND
             let start = Instant::now();
+            let mut frame_ms: Vec<f64> = Vec::new();
+            let mut last = Instant::now();
             loop {
-                let u = (start.elapsed().as_secs_f32() / 1.2).min(1.0);
-                let t = if ease_out { 1.0 - (1.0 - u).powi(3) } else { u * u };
-                present_geo(IslandGeometry::lerp(from, to, t), Some(("BIMO", "التنفيذ معطّل")));
+                let u = (start.elapsed().as_secs_f32() / secs).min(1.0);
+                let t = if ease_out { 1.0 - (1.0 - u).powi(3) } else { u * u * u };
+                let size = glass_lerp_size(from, to, t);
+                present_glass_size(size,
+                    Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل")),
+                    Some("مراجعة الاقتراح"));
+                unsafe { let _ = DwmFlush(); }
+                let now = Instant::now();
+                frame_ms.push(now.duration_since(last).as_secs_f64() * 1000.0);
+                last = now;
                 if u >= 1.0 { break; }
-                std::thread::sleep(Duration::from_millis(16));
             }
+            set_accent_state(4); // back to acrylic at rest
+            // Final exact-size frame so the resting shape is clean.
+            present_glass_size(to,
+                Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل")),
+                Some("مراجعة الاقتراح"));
+            let st = frame_stats(&frame_ms[1.min(frame_ms.len())..]);
+            println!("phase={name}_done frames={} fps={:.1} p95_ms={:.1} max_ms={:.1} slow={}",
+                st.frames, st.fps, st.p95_ms, st.max_ms, st.slow_frames);
+            let _ = std::io::stdout().flush();
             std::thread::sleep(Duration::from_millis(1500));
         }
         println!("phase=idle");
         let _ = std::io::stdout().flush();
-        present_surface(IslandState::Resting, "BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل");
-        std::thread::sleep(Duration::from_secs(12));
-        // Hold mode: keep the island live top-centre for Yassin's
-        // eye verdict until the process is stopped externally.
-        if std::env::var("BIMO_GLASS_HOLD").ok().as_deref() == Some("1") {
-            println!("phase=hold");
-            let _ = std::io::stdout().flush();
-            loop {
-                for (state, title, cause, _) in phases {
-                    present_surface(state, title, cause);
-                    std::thread::sleep(Duration::from_secs(6));
-                }
-            }
-        }
+        present_surface(IslandState::Resting, "في الانتظار", "لا عمل جاريا الآن، والتنفيذ معطّل");
+        std::thread::sleep(Duration::from_secs(8));
         println!("phase=done");
         let _ = std::io::stdout().flush();
         0
     }
 
-    fn present_geo(geo: IslandGeometry, text: Option<(&str, &str)>) {
+    fn set_accent_state(state: i32) {
+        if let Ok(slot) = renderer().lock() {
+            if let Some(r) = slot.as_ref() {
+                if r.glass { apply_accent(r._hwnd, state); }
+            }
+        }
+    }
+
+    fn present_glass_size(size: (f32, f32), text: Option<(&str, &str)>, button: Option<&str>) {
         let mut slot = match renderer().lock() {
             Ok(g) => g,
             Err(_) => return,
@@ -1391,7 +1592,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             }
         }
         if let Some(r) = slot.as_ref() {
-            let _ = r.draw(geo, text);
+            let _ = r.draw_glass_size(size, text, button);
         }
         pump_messages();
     }
@@ -2128,5 +2329,52 @@ mod mailbox_island_tests {
         assert!(surf.cause.contains("التنفيذ معطّل"));
         assert!(!surf.title.contains("صندوق البريد"), "{}", surf.title);
         assert!(!surf.cause.contains("اقتراح"), "{}", surf.cause);
+    }
+}
+
+#[cfg(test)]
+mod glass_v5_tests {
+    use super::*;
+    /// v5 (Yassin verdict 2027-01-01 on v4: progress, not failure;
+    /// too big, square, floating, laggy, text unclear, Darija).
+    #[test]
+    fn glass_v5_smaller_flush_top_capsule_more_transparent() {
+        let (cw, ch) = glass_size_for_state(IslandState::Resting);
+        assert!(cw <= 260.0 && ch <= 44.0, "collapsed {cw}x{ch}");
+        let (aw, ah) = glass_size_for_state(IslandState::Alert);
+        assert!(aw <= 330.0 && aw < 380.0, "alert width {aw}");
+        assert!(ah >= 84.0 && ah <= 96.0, "alert height {ah} (button row)");
+        assert_eq!(GLASS_TOP_Y, 0, "flush with top edge");
+        // More transparent than v4 (gradient 0x1A, fill 0.07).
+        assert!(((GLASS_GRADIENT_ABGR >> 24) & 0xff) <= 0x14);
+        assert!(GLASS_TRIAL_FILL_RGBA.3 <= 0.05);
+        // Morph short enough not to read as lag.
+        assert!(GLASS_MORPH_EXPAND_SECS <= 0.5 && GLASS_MORPH_COLLAPSE_SECS <= 0.45);
+    }
+    #[test]
+    fn glass_v5_inner_text_is_fusha_and_button_names_action() {
+        let darija = ["كيتسنى", "خدام", "كيهضر", "سالات", "خاصك", "واجد", "شوف", "حتى حدث"];
+        for state in [IslandState::Resting, IslandState::Working, IslandState::Speaking,
+                      IslandState::Done, IslandState::Alert] {
+            let (t, c) = state_surface_text(state);
+            for d in darija { assert!(!t.contains(d) && !c.contains(d), "{t} / {c}"); }
+            assert!(c.contains("التنفيذ معطّل"));
+        }
+        let decide = mailbox_surface(MailboxState::AwaitingYassin { proposal_seq: 1 }, 2);
+        assert_eq!(decide.fix_button, "مراجعة الاقتراح");
+        for d in darija { assert!(!decide.title.contains(d) && !decide.cause.contains(d)); }
+    }
+    #[test]
+    fn glass_v5_frame_stats_reports_fps_p95_and_slow_frames() {
+        let frames = vec![16.7f64; 59];
+        let s = frame_stats(&frames);
+        assert!(s.fps > 59.0 && s.fps < 61.0, "fps {}", s.fps);
+        assert_eq!(s.slow_frames, 0);
+        let mut janky = vec![16.7f64; 50];
+        janky.extend([100.0, 200.0]);
+        let s2 = frame_stats(&janky);
+        assert_eq!(s2.slow_frames, 2);
+        assert!(s2.max_ms >= 200.0 && s2.p95_ms >= 16.7);
+        assert_eq!(frame_stats(&[]).frames, 0);
     }
 }
