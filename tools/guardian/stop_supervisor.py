@@ -296,8 +296,18 @@ def _validate_inputs(argv, timeout_s, grace_s):
 def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None,
                    windows_job_factory=None,
                    require_windows_containment=False,
-                   windows_waiter_factory=None):
+                   windows_waiter_factory=None, intent_fields=None):
     argv, timeout_s, grace_s = _validate_inputs(argv, timeout_s, grace_s)
+    if intent_fields is not None:
+        # Extra intent fields (e.g. card pin binding) must be plain
+        # strings and never shadow the supervisor's own intent keys.
+        if not isinstance(intent_fields, dict) or not all(
+                isinstance(k, str) and isinstance(v, str)
+                for k, v in intent_fields.items()) \
+                or {"event", "task", "argv0", "timeout_s"} \
+                & intent_fields.keys():
+            raise ValueError(
+                "intent_fields must be str->str, no supervisor keys")
     # Platform gate first, before any intent or child: a required
     # Windows containment off Windows refuses with zero effect.
     job = None
@@ -320,7 +330,8 @@ def run_supervised(ledger, task, argv, timeout_s, grace_s=2.0, on_record=None,
     try:
         return _run_supervised(ledger, task, argv, timeout_s, grace_s,
                                on_record, pre_children, containment, job,
-                               windows_waiter_factory, waiter_holder)
+                               windows_waiter_factory, waiter_holder,
+                               intent_fields)
     finally:
         waiter = waiter_holder.get("waiter")
         if waiter is not None:
@@ -382,10 +393,12 @@ def _sweep_adopted(pre_children, proc_pid, grace_s):
 
 def _run_supervised(ledger, task, argv, timeout_s, grace_s, on_record,
                     pre_children, containment, job=None,
-                    waiter_factory=None, waiter_holder=None):
+                    waiter_factory=None, waiter_holder=None,
+                    intent_fields=None):
     intent = ledger.append({"event": "intent", "task": task,
                             "argv0": os.path.basename(str(argv[0])),
-                            "timeout_s": timeout_s})
+                            "timeout_s": timeout_s,
+                            **(intent_fields or {})})
     gen = intent["seq"]
     if on_record:
         try:

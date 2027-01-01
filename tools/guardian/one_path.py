@@ -54,6 +54,8 @@ def _scan_semantics(records):
     raises LedgerCorrupt with nothing projected -- never a
     partial-good island."""
     open_gens = {}          # gen -> task name
+    started_gens = set()
+    stop_gens = set()
     latest_gen = None
     latest_task = None
     latest_status = None
@@ -64,23 +66,49 @@ def _scan_semantics(records):
         if event == "intent":
             if "gen" in rec:
                 raise LedgerCorrupt(f"seq {seq}: intent carries a gen")
-            open_gens[seq] = rec.get("task")
+            if not isinstance(rec.get("task"), str) \
+                    or not rec["task"].strip():
+                raise LedgerCorrupt(f"seq {seq}: intent without a task")
+            open_gens[seq] = rec["task"]
             latest_gen = seq
-            latest_task = rec.get("task")
+            latest_task = rec["task"]
             latest_status = "unknown"
             projections.append(rec)
             continue
         gen = rec.get("gen")
+        if gen is not None and type(gen) is not int:
+            # True == 1 would forge generation 1 membership.
+            raise LedgerCorrupt(f"seq {seq}: gen {gen!r} is not an int")
         if event in ("started", "stop_requested", "end"):
             if gen not in open_gens:
                 raise LedgerCorrupt(
                     f"seq {seq}: {event} for generation {gen!r} "
                     "that is not open")
-            if event == "end":
+            if "task" in rec and rec["task"] != open_gens[gen]:
+                raise LedgerCorrupt(
+                    f"seq {seq}: {event} task {rec['task']!r} does not "
+                    f"match intent task {open_gens[gen]!r}")
+            if event == "started":
+                if gen in started_gens:
+                    raise LedgerCorrupt(
+                        f"seq {seq}: duplicate started for gen {gen}")
+                started_gens.add(gen)
+            elif event == "stop_requested":
+                if gen not in started_gens or gen in stop_gens:
+                    raise LedgerCorrupt(
+                        f"seq {seq}: stop_requested without one start")
+                stop_gens.add(gen)
+            elif event == "end":
                 if rec.get("status") not in ("ok", "stopped", "error"):
                     raise LedgerCorrupt(
                         f"seq {seq}: end status {rec.get('status')!r} "
                         "is not a terminal status")
+                if rec["status"] in ("ok", "stopped") \
+                        and gen not in started_gens:
+                    # A child that never started cannot finish ok or
+                    # be stopped; error (launch failure) may.
+                    raise LedgerCorrupt(
+                        f"seq {seq}: end {rec['status']} without started")
                 del open_gens[gen]
                 if gen == latest_gen:
                     latest_status = rec["status"]
@@ -115,12 +143,28 @@ def replay(ledger_path, feed=None):
     feed = feed if feed is not None else IslandFeed()
     records = DurableLedger.read(ledger_path)
     projections, _task, _status, open_gens = _scan_semantics(records)
+    _project_replay(feed, projections, open_gens)
+    return feed
+
+
+def _project_replay(feed, projections, open_gens):
+    """Project proven history onto an idle island, aged stale.
+
+    Replaying into a live feed would repaint current truth with old
+    records, and stamping replay time would claim fresh for history:
+    both refuse/age instead. An unresolved older generation still
+    shows unknown -- it may be a lost child, never hidden by a
+    newer done."""
+    if feed.view()["state"] != "idle":
+        raise LedgerCorrupt(
+            "replay into a non-idle island refused; feed untouched")
     for rec in projections:
         project_record(feed, rec)
     if open_gens:
         unresolved = max(open_gens)
         feed.unknown(open_gens[unresolved])
-    return feed
+    if projections or open_gens:
+        feed.mark_replayed_stale()
 
 
 def rebuild_state(ledger_path, card=None, journal_path=None, feed=None):
@@ -143,13 +187,40 @@ def rebuild_state(ledger_path, card=None, journal_path=None, feed=None):
             raise LedgerCorrupt(
                 "card journal given without the pinned card")
         card_run = PinnedRun.restore(card, journal_path)
-    for rec in projections:
-        project_record(feed, rec)
-    if open_gens:
-        unresolved = max(open_gens)
-        feed.unknown(open_gens[unresolved])
+        _prove_journal_binding(records, card_run)
+    _project_replay(feed, projections, open_gens)
     return {"task": task, "task_status": status, "feed": feed,
-            "card_run": card_run, "records": len(records)}
+            "card_run": card_run, "records": len(records),
+            "unresolved_generations": sorted(open_gens)}
+
+
+def _prove_journal_binding(records, card_run):
+    """Journal and ledger must prove they belong to the same run.
+
+    Every intent written under a pinned card carries its pin (and
+    step); a journal swapped in from another run, or cleanly rolled
+    back past a step the ledger proves ran, refuses named instead
+    of resurrecting state. A journal with started steps but no
+    bound generation in the ledger is unproven, never partial."""
+    bound_steps = []
+    for rec in records:
+        if rec.get("event") != "intent" or "card_pin" not in rec:
+            continue
+        if rec["card_pin"] != card_run.pin:
+            raise LedgerCorrupt(
+                f"seq {rec['seq']}: intent card pin does not match "
+                "journal pin; journal/ledger mismatch refused")
+        if "card_step" in rec:
+            bound_steps.append(rec["card_step"])
+    for step in bound_steps:
+        if step not in card_run.started_steps:
+            raise LedgerCorrupt(
+                f"ledger proves step {step!r} ran under this pin but "
+                "journal lacks it; rolled-back journal refused")
+    if card_run.started_steps and not bound_steps:
+        raise LedgerCorrupt(
+            "journal has started steps but ledger holds no bound "
+            "generation; journal/ledger mismatch refused")
 
 
 def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
@@ -216,9 +287,17 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
     # before any intent is written (zero effect).
     if card_run is not None and card_step is not None:
         card_run.start_step(card_step, card_evidence, now=card_now)
+    intent_fields = None
+    if card_run is not None:
+        # Bind intent to the pinned card so rebuild can prove the
+        # journal and ledger belong to the same run.
+        intent_fields = {"card_pin": card_run.pin}
+        if card_step is not None:
+            intent_fields["card_step"] = str(card_step)
     with DurableLedger(ledger_path) as ledger:
         result = run_supervised(
             ledger, task, argv, timeout_s, grace_s=grace_s,
             on_record=lambda rec: project_record(feed, rec),
-            windows_job_factory=windows_job_factory)
+            windows_job_factory=windows_job_factory,
+            intent_fields=intent_fields)
     return result, feed

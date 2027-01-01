@@ -153,23 +153,46 @@ class PinnedRun:
             return CardRefused(f"card journal corrupt: {msg}")
         if not os.path.exists(journal_path):
             raise corrupt("journal missing")
-        with open(journal_path, encoding="utf-8") as f:
-            lines = [line for line in f if line.strip()]
-        if not lines:
+        with open(journal_path, "rb") as f:
+            raw = f.read()
+        if not raw:
             raise corrupt("journal empty")
+        if not raw.endswith(b"\n"):
+            raise corrupt("torn final record (no newline)")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise corrupt("journal not utf-8") from exc
+        lines = text.split("\n")[:-1]
+        if any(not line.strip() for line in lines):
+            raise corrupt("blank line in journal")
         records, prev = [], "GENESIS"
         for i, line in enumerate(lines, 1):
+            def _no_dupes(pairs):
+                keys = [k for k, _v in pairs]
+                if len(set(keys)) != len(keys):
+                    raise ValueError("duplicate keys")
+                return dict(pairs)
+            def _reject_constant(name):
+                raise ValueError(f"non-JSON constant {name}")
             try:
-                rec = json.loads(line)
+                rec = json.loads(line, object_pairs_hook=_no_dupes,
+                                 parse_constant=_reject_constant)
             except ValueError as exc:
                 raise corrupt(f"line {i} malformed") from exc
-            if not isinstance(rec, dict) or rec.get("seq") != i \
+            if not isinstance(rec, dict) \
+                    or type(rec.get("seq")) is not int \
+                    or rec.get("seq") != i \
                     or rec.get("prev") != prev \
                     or not isinstance(rec.get("hash"), str):
                 raise corrupt(f"line {i} chain broken")
             body = {k: v for k, v in rec.items() if k != "hash"}
-            canonical = json.dumps(body, sort_keys=True,
-                                   ensure_ascii=False, allow_nan=False)
+            try:
+                canonical = json.dumps(body, sort_keys=True,
+                                       ensure_ascii=False,
+                                       allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise corrupt(f"line {i} unhashable") from exc
             if hashlib.sha256(
                     (prev + canonical).encode("utf-8")).hexdigest() \
                     != rec["hash"]:
@@ -202,6 +225,9 @@ class PinnedRun:
                 step = rec.get("step")
                 if step not in steps or step in run.started_steps:
                     raise corrupt(f"step {step!r} not startable once")
+                if "evidence" in rec \
+                        and not isinstance(rec["evidence"], dict):
+                    raise corrupt("step evidence not a dict")
                 run.started_steps.append(step)
                 if isinstance(rec.get("evidence"), dict):
                     run.evidence.update(rec["evidence"])
@@ -216,16 +242,23 @@ class PinnedRun:
                     raise corrupt("conflict chain broken")
                 body = {k: v for k, v in record.items()
                         if k != "record_hash"}
-                canonical = json.dumps(body, sort_keys=True,
-                                       ensure_ascii=False,
-                                       allow_nan=False, default=str)
+                try:
+                    canonical = json.dumps(body, sort_keys=True,
+                                           ensure_ascii=False,
+                                           allow_nan=False, default=str)
+                    stored = json.dumps(record, sort_keys=True,
+                                        ensure_ascii=False,
+                                        allow_nan=False)
+                except (TypeError, ValueError) as exc:
+                    raise corrupt("conflict record unhashable") from exc
                 if hashlib.sha256(
                         canonical.encode("utf-8")).hexdigest() \
                         != record.get("record_hash"):
                     raise corrupt("conflict record tampered")
-                run._conflicts.append(json.dumps(
-                    record, sort_keys=True, ensure_ascii=False))
+                run._conflicts.append(stored)
             elif event == "verified":
+                if run.verified_by is not None:
+                    raise corrupt("second verified record")
                 if not isinstance(rec.get("verifier"), str) \
                         or not rec["verifier"].strip():
                     raise corrupt("verified without verifier")

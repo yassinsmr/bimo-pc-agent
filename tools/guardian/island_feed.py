@@ -83,6 +83,9 @@ class IslandFeed:
         return self.island.mark_unknown(
             _display(task) if task is not None else None)
 
+    def mark_replayed_stale(self):
+        return self.island.mark_stale()
+
     def stopping(self):
         if self.island.state not in ("running", "waiting_confirmation"):
             return False

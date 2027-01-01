@@ -117,6 +117,18 @@ class IslandState:
         self._last_beat = self._clock()
         return True
 
+    def mark_stale(self):
+        """Replayed history is not a live update: age it past the
+        stale bound so freshness never claims fresh for old records.
+        An unprovable clock ages to unknown, never fresh."""
+        try:
+            beat = self._clock() - self._stale_after - 1.0
+        except Exception:
+            beat = float("nan")
+        self._last_beat = beat if isinstance(beat, (int, float)) \
+            and math.isfinite(beat) else float("nan")
+        return True
+
     def tick(self):
         """Mark unknown when the heartbeat is stale or its age is
         unprovable. Silence never becomes done/failed. Returns state."""

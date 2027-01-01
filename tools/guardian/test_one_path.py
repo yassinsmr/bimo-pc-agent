@@ -126,8 +126,10 @@ def test_second_terminal_is_corrupt():
 def test_stale_generation_end_does_not_repaint_island():
     p = setup()
     craft(p, [{"event": "intent", "task": "old"},
+              {"event": "started", "task": "old", "gen": 1},
               {"event": "intent", "task": "new"},
-              {"event": "end", "task": "new", "gen": 2, "status": "ok"},
+              {"event": "started", "task": "new", "gen": 3},
+              {"event": "end", "task": "new", "gen": 3, "status": "ok"},
               {"event": "end", "task": "old", "gen": 1,
                "status": "error"}])
     view = replay(p).view()
@@ -137,7 +139,9 @@ def test_stale_generation_end_does_not_repaint_island():
 def test_older_open_generation_still_unknown_after_newer_done():
     p = setup()
     craft(p, [{"event": "intent", "task": "lost"},
+              {"event": "started", "task": "lost", "gen": 1},
               {"event": "intent", "task": "new"},
-              {"event": "end", "task": "new", "gen": 2, "status": "ok"}])
+              {"event": "started", "task": "new", "gen": 3},
+              {"event": "end", "task": "new", "gen": 3, "status": "ok"}])
     view = replay(p).view()
     assert view["state"] == "unknown" and view["task"] == "lost"
