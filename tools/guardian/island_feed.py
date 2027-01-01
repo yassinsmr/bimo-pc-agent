@@ -9,7 +9,16 @@ Read-only: the feed executes nothing and writes nothing; a
 confirmation press still only returns a decision record for the
 guardian. No PC entry, no UI.
 """
+import math
+
 from island_state import IslandState
+
+
+def _bounded_seconds(value, ceiling, name):
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or not 0 < value <= ceiling):
+        raise ValueError(f"{name} must be finite seconds in (0, {ceiling}]")
+    return float(value)
 
 
 def _display(text, limit=80):
@@ -22,7 +31,8 @@ def _display(text, limit=80):
 
 class IslandFeed:
     def __init__(self, stale_after_s=30.0, clock=None):
-        kwargs = {"stale_after_s": stale_after_s}
+        kwargs = {"stale_after_s": _bounded_seconds(stale_after_s, 3600.0,
+                                                    "stale_after_s")}
         if clock is not None:
             kwargs["clock"] = clock
         self.island = IslandState(**kwargs)
@@ -34,7 +44,10 @@ class IslandFeed:
 
     # -- guardian lifecycle ------------------------------------------
     def task_started(self, task):
-        return self._emit("start", task=_display(task))
+        task = _display(task)
+        if not task:
+            return False  # nameless start would fake "running"
+        return self._emit("start", task=task)
 
     def step(self, name):
         # A step only means something inside a running task: before a
@@ -49,6 +62,9 @@ class IslandFeed:
         return self._emit("step", step=name)
 
     def heartbeat(self):
+        if self.island.state not in ("running", "waiting_confirmation",
+                                     "stopping", "unknown"):
+            return False  # no live task: a beat would fake liveness
         return self._emit("heartbeat")
 
     def waiting(self):
@@ -89,7 +105,11 @@ class IslandFeed:
     def eye_events(self, events):
         """Project Eye change events as island steps, titles hidden."""
         shown = 0
-        for ev in events:
+        if not isinstance(events, (list, tuple)):
+            return 0  # malformed batch changes nothing, never crashes
+        for ev in events[:100]:
+            if not isinstance(ev, dict):
+                continue
             program = ev.get("to") or ev.get("program")
             if not program or not isinstance(program, str):
                 continue
@@ -108,6 +128,13 @@ class IslandFeed:
         # idle/done would let a press approve an action no task asked for.
         if self.island.state != "running":
             raise ValueError("confirmation needs a running task")
+        # Confirmation text is untrusted display text: a forged line
+        # could spoof the safe label under the user's press.
+        action = _display(action, limit=120)
+        consequence = _display(consequence, limit=200)
+        if not action or not consequence:
+            raise ValueError("confirmation needs action and consequence")
+        ttl_s = _bounded_seconds(ttl_s, 300.0, "ttl_s")
         return self.island.propose_confirmation(cid, action, consequence,
                                                 ttl_s=ttl_s)
 
