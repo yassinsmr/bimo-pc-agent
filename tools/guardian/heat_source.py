@@ -71,7 +71,11 @@ def fresh_heat_c(source, max_age_s=10.0, skew_s=1.0, clock=time.monotonic):
         raise HeatSourceRefused(
             f"heat reading {value_c}C implausible; refusing")
     taken_at = _valid_number("taken_at", taken_at)
-    now = _valid_number("clock", clock())
+    try:
+        now_raw = clock()
+    except Exception as exc:
+        raise HeatSourceRefused(f"heat clock failed: {exc!r}") from exc
+    now = _valid_number("clock", now_raw)
     age = now - taken_at
     if age < -skew_s:
         raise HeatSourceRefused(

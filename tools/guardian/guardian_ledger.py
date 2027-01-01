@@ -16,18 +16,25 @@ def _heat_ok(heat):
     nan/inf/string/bool readings are malformed, never treated as cool."""
     if heat is None: return {}
     if not isinstance(heat, dict): raise ScopeError(f"heat {heat!r} refused: not a dict")
+    out = {}
     for k in ("cpu_c", "gpu_c"):
         v = heat.get(k)
         if v is None: continue
         if isinstance(v, bool) or not isinstance(v, (int, float)) \
-                or not math.isfinite(v) or not -40 <= v <= 200:
+                or not math.isfinite(float(v)) \
+                or not -40 <= float(v) <= 200:
             raise ScopeError(f"heat {k}={v!r} refused: not a plausible reading")
-    return heat
+        # Plain float: a subclass must not lie at the threshold
+        # comparison or record a value different from the checked one.
+        out[k] = float(v)
+    if isinstance(heat.get("source"), str):
+        out["source"] = heat["source"][:128]
+    return out
 
 def _over_heat(heat):
     cpu, gpu = heat.get("cpu_c"), heat.get("gpu_c")
-    if cpu is not None and cpu >= CPU_STOP: return f"CPU {cpu}C >= {CPU_STOP}C"
-    if gpu is not None and gpu >= GPU_STOP: return f"GPU {gpu}C >= {GPU_STOP}C"
+    if cpu is not None and float(cpu) >= CPU_STOP: return f"CPU {cpu}C >= {CPU_STOP}C"
+    if gpu is not None and float(gpu) >= GPU_STOP: return f"GPU {gpu}C >= {GPU_STOP}C"
     return None
 
 def _round_trips(rec):

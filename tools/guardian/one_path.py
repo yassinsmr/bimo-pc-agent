@@ -148,6 +148,11 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
     if heat_limit_c > 90.0:
         raise HeatGateRefused(
             f"heat limit {heat_limit_c}C over 90C bound; refusing")
+    # 90C is the red stop line itself (>=90 stops everywhere else);
+    # equality with a 90 limit must not run on it.
+    if heat_c >= 90.0:
+        raise HeatGateRefused(
+            f"heat {heat_c}C at/over 90C red line; refusing")
     if heat_c > heat_limit_c:
         raise HeatGateRefused(
             f"heat {heat_c}C over limit {heat_limit_c}C; refusing")

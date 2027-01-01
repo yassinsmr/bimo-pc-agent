@@ -19,10 +19,32 @@ def _plausible(v):
     return not isinstance(v, bool) and isinstance(v, (int, float)) \
         and math.isfinite(v) and 10 <= v <= 150
 
+def snapshot_heat(heat):
+    """One plain-dict snapshot, each key read exactly once.
+
+    A mutating dict must not be checked cool and recorded hot, and a
+    float subclass must not lie at a threshold comparison: plausible
+    readings are stored as plain floats. Raises on a hostile .get;
+    callers name that as a heat source failure."""
+    if not isinstance(heat, dict):
+        return heat
+    out = {}
+    for key in ("cpu_c", "gpu_c"):
+        v = heat.get(key)
+        out[key] = float(v) if _plausible(v) else v
+    source = heat.get("source")
+    if isinstance(source, str) and len(source) <= 128:
+        out["source"] = source
+    return out
+
 def heat_problem(heat):
     """Name the first missing/blank/implausible reading, or None."""
     if not isinstance(heat, dict):
         return f"heat provider returned {heat!r}, not a reading dict"
+    try:
+        heat = snapshot_heat(heat)
+    except Exception as e:
+        return f"heat reading unreadable: {type(e).__name__}: {e}"
     for key, label in (("cpu_c", "CPU"), ("gpu_c", "GPU")):
         v = heat.get(key)
         if v is None or (isinstance(v, str) and not v.strip()):
@@ -34,12 +56,14 @@ def heat_problem(heat):
 def clean_heat(heat):
     """Only plausible readings reach the ledger; a blank/nan sensor
     value must not crash finish() and mask the terminal record."""
+    try:
+        heat = snapshot_heat(heat)
+    except Exception:
+        return {}
     if not isinstance(heat, dict):
         return {}
-    out = {k: heat[k] for k in ("cpu_c", "gpu_c") if _plausible(heat.get(k))}
-    if isinstance(heat.get("source"), str):
-        out["source"] = heat["source"]
-    return out
+    return {k: v for k, v in heat.items()
+            if k == "source" or _plausible(v)}
 
 def run_guarded(ledger_path, task, actor, fn, heat_provider=None, require_heat=False):
     ledger = GuardianLedger(ledger_path)
@@ -56,18 +80,25 @@ def run_guarded(ledger_path, task, actor, fn, heat_provider=None, require_heat=F
         if problem:
             raise HeatUnavailable(
                 f"heat source failure: {problem}; measurement refused")
-        return h
+        return snapshot_heat(h)
+    def finish_heat():
+        # A sensor dying on the error path must not mask the task
+        # error or eat the terminal record.
+        try:
+            return clean_heat(heat())
+        except Exception:
+            return {}
     h0 = required_heat() if require_heat else heat()
     ledger.start(task, actor=actor, scope="read-only", heat=clean_heat(h0))
     t0 = time.monotonic()
     try:
         result = fn()
     except HeatStop as e:
-        ledger.finish(None, heat=clean_heat(heat()), stopped=str(e),
+        ledger.finish(None, heat=finish_heat(), stopped=str(e),
                       duration_ms=round((time.monotonic()-t0)*1000))
         raise
     except Exception as e:
-        ledger.finish(None, heat=clean_heat(heat()), error=f"{type(e).__name__}: {e}",
+        ledger.finish(None, heat=finish_heat(), error=f"{type(e).__name__}: {e}",
                       duration_ms=round((time.monotonic()-t0)*1000))
         raise
     if require_heat:
@@ -80,7 +111,10 @@ def run_guarded(ledger_path, task, actor, fn, heat_provider=None, require_heat=F
                           duration_ms=round((time.monotonic()-t0)*1000))
             raise
     else:
-        h1 = heat()
+        try:
+            h1 = snapshot_heat(heat())
+        except Exception:
+            h1 = {}
     if isinstance(h1, dict) and (
             h1.get("cpu_c") is not None and _plausible(h1["cpu_c"]) and h1["cpu_c"] >= 90 or
             h1.get("gpu_c") is not None and _plausible(h1["gpu_c"]) and h1["gpu_c"] >= 83):

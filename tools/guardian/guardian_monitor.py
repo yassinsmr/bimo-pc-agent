@@ -10,9 +10,10 @@ ctx.checkpoint() (one long blocking call) cannot be preempted by this loop;
 it is only caught when it returns or checkpoints. Tasks must checkpoint
 between steps. Heat still comes from a caller-supplied provider.
 """
-import threading, time
+import math, threading, time
 from guardian_ledger import GuardianLedger, HeatStop, CPU_STOP, GPU_STOP
-from guardian_task import HeatUnavailable, clean_heat, heat_problem
+from guardian_task import (HeatUnavailable, _plausible, clean_heat,
+                           heat_problem, snapshot_heat)
 
 MAX_DURATION_S = 20 * 60  # Branch B binding stop condition
 
@@ -48,7 +49,16 @@ def _violation(heat, elapsed, max_duration_s, scope_check,
             return f"heat source failure: {problem}"
     if not isinstance(heat, dict):
         heat = {}
+    try:
+        heat = snapshot_heat(heat)
+    except Exception as e:
+        return f"heat source failure: reading unreadable: {e}"
     cpu, gpu = heat.get("cpu_c"), heat.get("gpu_c")
+    # Present-but-garbage is a dead source even without require_heat;
+    # absent stays allowed (partial-heat contract).
+    for v, label in ((cpu, "CPU"), (gpu, "GPU")):
+        if v is not None and not _plausible(v):
+            return f"heat source failure: {label} reading {v!r} implausible"
     if cpu is not None and cpu >= CPU_STOP:
         return f"heat: CPU {cpu}C >= {CPU_STOP}C"
     if gpu is not None and gpu >= GPU_STOP:
@@ -64,6 +74,15 @@ def _violation(heat, elapsed, max_duration_s, scope_check,
 def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
                   require_heat=False, poll_s=1.0,
                   max_duration_s=MAX_DURATION_S, scope_check=None):
+    # Binding bounds: an unbounded poll or duration silently
+    # disables the stop this loop exists to enforce.
+    for name, v, cap in (("poll_s", poll_s, 5.0),
+                         ("max_duration_s", max_duration_s,
+                          MAX_DURATION_S)):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) \
+                or not math.isfinite(v) or v <= 0 or v > cap:
+            raise ValueError(
+                f"{name} {v!r} refused: must be finite, > 0, <= {cap}")
     ledger = GuardianLedger(ledger_path)
     def heat():
         return heat_provider() if heat_provider else {}
@@ -78,8 +97,12 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
         if problem:
             raise HeatUnavailable(
                 f"heat source failure: {problem}; measurement refused")
+        h0 = snapshot_heat(h0)
     else:
-        h0 = heat()
+        try:
+            h0 = snapshot_heat(heat())
+        except Exception:
+            h0 = {}
     ledger.start(task, actor=actor, scope="read-only", heat=clean_heat(h0))
     t0 = time.monotonic()
     stop_event = threading.Event()
@@ -90,7 +113,7 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
     def monitor():
         while not done.wait(poll_s):
             try:
-                h = heat()
+                h = snapshot_heat(heat())
                 last_heat[0] = h
                 reason = _violation(h, time.monotonic() - t0,
                                     max_duration_s, scope_check,
@@ -125,5 +148,23 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
     if stop_event.is_set():  # violation landed just as task returned
         finish(result=result, stopped=reason_box[0])
         raise GuardianStop(reason_box[0])
+    if require_heat:
+        # Source may have died after the last poll (or before the
+        # first): never finish ok blind.
+        try:
+            h1 = snapshot_heat(heat())
+            problem = heat_problem(h1)
+        except Exception as e:
+            h1, problem = {}, f"provider raised {type(e).__name__}: {e}"
+        if problem:
+            reason = f"heat source failure: {problem}"
+            finish(result=result, heat=clean_heat(h1), stopped=reason)
+            raise HeatUnavailable(reason)
+        last_heat[0] = h1
+        over = _violation(h1, 0, max_duration_s, None,
+                          require_heat=True)
+        if over:
+            finish(result=result, stopped=over)
+            raise GuardianStop(over)
     finish(result=result)
     return result
