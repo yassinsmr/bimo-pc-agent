@@ -256,7 +256,47 @@ pub fn glass_flare_radius(h: f32) -> (f32, f32) {
 /// window's alpha mask is the same outline shape.
 pub fn glass_acrylic_rect(w: f32, h: f32) -> (f32, f32, f32, f32) {
     let (flare, r) = glass_flare_radius(h);
-    (flare, 0.0, (w - 2.0 * flare).max(1.0), (h - r).max(1.0))
+    // v10 spill-zero margin: 2 DIP inside the inscribed rect on
+    // sides/bottom so rounding at any scale can never cross the
+    // white outline; edge fade hides the cutoff (pink haze fix).
+    (flare + 2.0, 0.0, (w - 2.0 * flare - 4.0).max(1.0), (h - r - 2.0).max(1.0))
+}
+/// v10 (Ganter v9 council): readable type, roomy unclipped
+/// button, exact centre, side edge fade over acrylic cutoff.
+pub const GLASS_TITLE_FONT_DIP: f32 = 16.0;
+pub const GLASS_CAUSE_FONT_DIP: f32 = 13.5;
+pub const GLASS_EDGE_FADE_ALPHA: f32 = 0.36;
+pub fn glass_alert_layout(w: f32, h: f32) -> (f32, f32, f32, (f32, f32, f32, f32)) {
+    let title_h = 28.0;
+    let cause_y = title_h;
+    let cause_h = 22.0;
+    let bw = 176.0f32.min(w - 56.0);
+    let bh = 28.0;
+    let bx = (w - bw) / 2.0;
+    let by = h - 10.0 - bh;
+    (title_h, cause_y, cause_h, (bx, by, bx + bw, by + bh))
+}
+pub fn glass_centre_x_px(screen_px: i32, win_px: i32) -> i32 {
+    (screen_px - win_px) / 2
+}
+pub fn glass_centre_dst_dip(screen_px: i32, win_px: i32, scale: f32) -> i32 {
+    // ULW dst AND size are DIP-virtualized on this device while
+    // the bitmap is physical px: displayed width in DIP space
+    // equals win_px, screen width in DIP space is screen_px /
+    // scale. v10 capture measured centre 808 vs 768 (+40)
+    // with the naive physical-centre/scale formula.
+    (((screen_px as f32 / scale) - win_px as f32) / 2.0).round() as i32
+}
+/// Back acrylic window placement in DIP coordinates: on this
+/// device window coordinates are DIP-virtualized (front ULW dst
+/// proved it v9; v10 full capture showed the acrylic rect
+/// extending 160px beyond the right outline when placed in
+/// physical px — the pink haze). DIP placement scales with the
+/// front mask, spill zero.
+pub fn glass_acrylic_window_dip(screen_px: i32, win_px: i32, scale: f32, w: f32, h: f32) -> (i32, i32, i32, i32) {
+    let (ax, _ay, aw, ah) = glass_acrylic_rect(w, h);
+    (glass_centre_dst_dip(screen_px, win_px, scale) + ax.round() as i32,
+     GLASS_TOP_Y, aw.round() as i32, ah.round() as i32)
 }
 /// Fill gradient alphas: light at top (blur shows), stronger
 /// at bottom edge so the acrylic cutoff line at h-r and the
@@ -269,23 +309,23 @@ pub fn glass_outline_points(w: f32, h: f32) -> Vec<(f32, f32)> {
     let mut pts = vec![(0.0, 0.0), (w, 0.0)];
     // Right concave fillet: circular arc radius=flare centred
     // (w-flare,0), same radius as bottom curve (harmony).
-    for i in 1..=8 {
-        let a = (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+    for i in 1..=24 {
+        let a = (i as f32 / 24.0) * std::f32::consts::FRAC_PI_2;
         pts.push((w - flare + flare * a.cos(), flare * a.sin()));
     }
     pts.push((w - flare, h - r));
-    for i in 1..=8 { // bottom-right arc
-        let a = (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+    for i in 1..=24 { // bottom-right arc
+        let a = (i as f32 / 24.0) * std::f32::consts::FRAC_PI_2;
         pts.push((w - flare - r + r * a.cos(), h - r + r * a.sin()));
     }
     pts.push((flare + r, h));
-    for i in 1..=8 { // bottom-left arc
-        let a = std::f32::consts::FRAC_PI_2 + (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+    for i in 1..=24 { // bottom-left arc
+        let a = std::f32::consts::FRAC_PI_2 + (i as f32 / 24.0) * std::f32::consts::FRAC_PI_2;
         pts.push((flare + r + r * a.cos(), h - r + r * a.sin()));
     }
     pts.push((flare, flare));
-    for i in 1..=8 { // left concave fillet, arc centre (flare,0)
-        let a = std::f32::consts::FRAC_PI_2 + (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+    for i in 1..=24 { // left concave fillet, arc centre (flare,0)
+        let a = std::f32::consts::FRAC_PI_2 + (i as f32 / 24.0) * std::f32::consts::FRAC_PI_2;
         pts.push((flare + flare * a.cos(), flare * a.sin().abs()));
     }
     pts
@@ -898,6 +938,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         edge_brush: ID2D1SolidColorBrush,
         glow_brush: ID2D1SolidColorBrush,
         fill_gradient: ID2D1LinearGradientBrush,
+        edge_fade: ID2D1LinearGradientBrush,
         avatar_brush: ID2D1SolidColorBrush,
         text_brush: ID2D1SolidColorBrush,
         shadow_brush: ID2D1SolidColorBrush,
@@ -977,6 +1018,24 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         endPoint: windows_numerics::Vector2 { X: 0.0, Y: 92.0 },
                     }, None, &stop_coll)
                     .map_err(|e| format!("fill gradient: {e}"))?;
+                // v10 side edge fade: darkens outline sides so the
+                // acrylic side cutoff (pink haze right, Ganter v9)
+                // never reads as a haze rectangle.
+                let fa = crate::GLASS_EDGE_FADE_ALPHA;
+                let fstops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 0.08, g: 0.10, b: 0.15, a: fa } },
+                    D2D1_GRADIENT_STOP { position: 0.14, color: D2D1_COLOR_F { r: 0.08, g: 0.10, b: 0.15, a: 0.0 } },
+                    D2D1_GRADIENT_STOP { position: 0.86, color: D2D1_COLOR_F { r: 0.08, g: 0.10, b: 0.15, a: 0.0 } },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 0.08, g: 0.10, b: 0.15, a: fa } },
+                ];
+                let fcoll = target.CreateGradientStopCollection(&fstops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                    .map_err(|e| format!("edge fade stops: {e}"))?;
+                let edge_fade = target.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: windows_numerics::Vector2 { X: 0.0, Y: 0.0 },
+                        endPoint: windows_numerics::Vector2 { X: 328.0, Y: 0.0 },
+                    }, None, &fcoll)
+                    .map_err(|e| format!("edge fade: {e}"))?;
                 let avatar_brush = target
                     .CreateSolidColorBrush(
                         &D2D1_COLOR_F { r: 0.25, g: 0.55, b: 1.0, a: 1.0 },
@@ -1008,8 +1067,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 // pass (v4 four offsets read as blur), grayscale AA
                 // (ClearType needs an opaque surface; on transparent
                 // glass Direct2D falls back anyway - say so plainly).
-                let title_format = text_format(&dw_factory, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
-                let cause_format = text_format(&dw_factory, 12.0, DWRITE_FONT_WEIGHT_NORMAL)?;
+                let title_format = text_format(&dw_factory, crate::GLASS_TITLE_FONT_DIP, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
+                let cause_format = text_format(&dw_factory, crate::GLASS_CAUSE_FONT_DIP, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
                 let button_format = text_format(&dw_factory, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
                 Ok(CapsulePainter {
                     fill_brush,
@@ -1017,6 +1076,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     edge_brush,
                     glow_brush,
                     fill_gradient,
+                    edge_fade,
                     avatar_brush,
                     text_brush,
                     shadow_brush,
@@ -1094,6 +1154,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                             let _ = sink.Close();
                             self.fill_gradient.SetEndPoint(windows_numerics::Vector2 { X: 0.0, Y: win_h });
                             target.FillGeometry(&geo, &self.fill_gradient, None);
+                            self.edge_fade.SetEndPoint(windows_numerics::Vector2 { X: win_w, Y: 0.0 });
+                            target.FillGeometry(&geo, &self.edge_fade, None);
                             // v8: solid outline sides+bottom only,
                             // no white line at ceiling.
                             if let Ok(sgeo) = self.d2d_factory.CreatePathGeometry() {
@@ -1121,7 +1183,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 let d = if glass { 24.0 } else { geo.avatar_diameter.min(36.0) };
                 let mut avatar = D2D1_ELLIPSE::default();
                 if glass {
-                    avatar.point.X = right - 40.0;
+                    avatar.point.X = right - 44.0;
                     avatar.point.Y = (win_h / 2.0).min(24.0);
                 } else {
                     avatar.point.X = win_w / 2.0;
@@ -1137,7 +1199,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     let vis_top = if glass { 0.0 } else { top };
                     let show_cause = !glass || win_h >= 48.0;
                     let show_button = glass && button.is_some() && win_h >= 80.0;
-                    let title_h = if show_button { 30.0 } else if show_cause { vis_h * 0.54 } else { vis_h };
+                    let (lay_title_h, lay_cause_y, lay_cause_h, lay_btn) = crate::glass_alert_layout(win_w, win_h);
+                    let title_h = if show_button { lay_title_h } else if show_cause { vis_h * 0.54 } else { vis_h };
                     let draw_line = |txt: &str, fmt: &IDWriteTextFormat, rect: D2D_RECT_F| {
                         let w: Vec<u16> = txt.encode_utf16().collect();
                         if self.glass {
@@ -1153,22 +1216,19 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         top: vis_top, bottom: vis_top + title_h,
                     });
                     if show_cause {
-                        let cause_h = if show_button { 24.0 } else { vis_h - title_h };
+                        let cause_h = if show_button { lay_cause_h } else { vis_h - title_h };
                         draw_line(cause, &self.cause_format, D2D_RECT_F {
                             left: text_left, right: text_right,
-                            top: vis_top + title_h, bottom: vis_top + title_h + cause_h,
+                            top: vis_top + if show_button { lay_cause_y } else { title_h }, bottom: vis_top + if show_button { lay_cause_y } else { title_h } + cause_h,
                         });
                     }
                     if show_button {
                         if let Some(label) = button {
                             // Confirmation button names its action in
                             // Fusha, never a bare approve word.
-                            let bw = 168.0f32.min(pill_w - 28.0);
-                            let bx = left + (pill_w - bw) / 2.0;
-                            let by = win_h - 34.0;
                             let btn = D2D1_ROUNDED_RECT {
-                                rect: D2D_RECT_F { left: bx, top: by, right: bx + bw, bottom: by + 26.0 },
-                                radiusX: 13.0, radiusY: 13.0,
+                                rect: D2D_RECT_F { left: lay_btn.0, top: lay_btn.1, right: lay_btn.2, bottom: lay_btn.3 },
+                                radiusX: 14.0, radiusY: 14.0,
                             };
                             target.FillRoundedRectangle(&btn, &self.button_brush);
                             target.DrawRoundedRectangle(&btn, &self.rim_brush, 1.0, None);
@@ -1340,7 +1400,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 let win_w = (dip_w * scale).round() as i32;
                 let win_h = (dip_h * scale).round() as i32;
                 let screen_w = GetSystemMetrics(SM_CXSCREEN);
-                let x = (screen_w - win_w) / 2;
+                let x = crate::glass_centre_x_px(screen_w, win_w);
                 let y = if glass { GLASS_TOP_Y } else { 12 };
                 let hwnd = CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
@@ -1375,12 +1435,11 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     // to the inscribed rect; front window is a
                     // layered alpha mask of the same outline.
                     // Probe A/B: acrylic ignores region+alpha.
-                    let (ax, _ay, aw, ah) = glass_acrylic_rect(dip_w, dip_h);
+                    let (bx, by, bw, bh) = crate::glass_acrylic_window_dip(screen_w, win_w, scale, dip_w, dip_h);
                     let back = CreateWindowExW(
                         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                         CLASS_NAME, w!("BIMO"), WS_POPUP,
-                        x + (ax * scale).round() as i32, GLASS_TOP_Y,
-                        (aw * scale).round() as i32, (ah * scale).round() as i32,
+                        bx, by, bw, bh,
                         None, None, Some(hinstance), None,
                     ).map_err(|e| format!("back CreateWindowExW: {e}"))?;
                     let ok = apply_accent_acrylic(back);
@@ -1518,16 +1577,14 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             let w = (size_dip.0 * self.scale).round() as i32;
             let h = (size_dip.1 * self.scale).round() as i32;
             let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-            let x = (screen_w - w) / 2;
+            let x = crate::glass_centre_x_px(screen_w, w);
             unsafe {
                 // Back acrylic rect: inscribed, never spills.
                 if let Some(back) = self.back_hwnd {
-                    let (ax, _ay, aw, ah) = glass_acrylic_rect(size_dip.0, size_dip.1);
+                    let (bx, by, bw, bh) = crate::glass_acrylic_window_dip(screen_w, w, self.scale, size_dip.0, size_dip.1);
                     let _ = SetWindowPos(
                         back, Some(self._hwnd),
-                        x + (ax * self.scale).round() as i32, GLASS_TOP_Y,
-                        (aw * self.scale).round() as i32,
-                        (ah * self.scale).round() as i32,
+                        bx, by, bw, bh,
                         SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW | SWP_DEFERERASE,
                     );
                 }
@@ -1574,7 +1631,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 // island left edge at screen centre). Bitmap
                 // stays physical px; system maps DIP->physical.
                 let dst = windows::Win32::Foundation::POINT {
-                    x: (x as f32 / self.scale).round() as i32, y: GLASS_TOP_Y };
+                    x: crate::glass_centre_dst_dip(screen_w, w, self.scale), y: GLASS_TOP_Y };
                 // Size is source bitmap px (DIP size cropped
                 // avatar/button in second v9 capture).
                 let size = windows::Win32::Foundation::SIZE { cx: w, cy: h };
@@ -2811,6 +2868,35 @@ mod glass_v6_tests {
         // edge than top, still translucent (crystal, not black).
         assert!(GLASS_FILL_ALPHA_BOTTOM > GLASS_FILL_ALPHA_TOP + 0.15);
         assert!(GLASS_FILL_ALPHA_BOTTOM < 0.65 && GLASS_FILL_ALPHA_TOP > 0.05);
+    }
+    #[test]
+    fn glass_v10_button_text_centre_spill() {
+        // Ganter v9 council: button clipped in capture, pink haze
+        // right (acrylic side cutoff), second text small/thin,
+        // centre exact, spill zero.
+        let (title_h, cause_y, cause_h, btn) = glass_alert_layout(328.0, 92.0);
+        assert!(btn.3 <= 92.0 - 10.0, "button bottom margin {btn:?}");
+        assert!(btn.1 >= cause_y + cause_h + 2.0, "button below cause");
+        assert!(btn.2 - btn.0 >= 170.0 && btn.3 - btn.1 >= 28.0, "button roomy {btn:?}");
+        assert!(((btn.0 + btn.2) / 2.0 - 164.0).abs() < 0.01, "button centred");
+        assert!(title_h >= 28.0);
+        assert!(GLASS_CAUSE_FONT_DIP >= 13.5, "cause readable");
+        assert!(GLASS_TITLE_FONT_DIP >= 16.0);
+        assert!(GLASS_EDGE_FADE_ALPHA >= 0.3, "side cutoff hidden");
+        // Centre: physical centre exact, DIP dst nearest to it.
+        assert_eq!(glass_centre_x_px(1536, 410), 563);
+        // Device capture v10: ULW size is DIP-virtualized, so
+        // displayed width = bitmap px (410) in DIP space, screen
+        // DIP = 1920/1.25 = 1536. Island measured left 603,
+        // right 1013, centre 808 vs screen 768: +40px offset.
+        let dst = glass_centre_dst_dip(1920, 410, 1.25);
+        assert_eq!(dst, 563);
+        assert_eq!(dst + 410 / 2, 768, "centre delta 0");
+        // Spill zero margin: acrylic strictly inside inscribed rect.
+        let (x, y, rw, rh) = glass_acrylic_rect(328.0, 92.0);
+        let (flare, r) = glass_flare_radius(92.0);
+        assert!(x > flare && x + rw < 328.0 - flare, "side margin");
+        assert!(y + rh < 92.0 - r, "bottom margin");
     }
     #[test]
     fn glass_v6_edge_light_profile() {
