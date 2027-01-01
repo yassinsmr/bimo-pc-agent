@@ -264,8 +264,18 @@ pub fn glass_acrylic_rect(w: f32, h: f32) -> (f32, f32, f32, f32) {
 /// v10 (Ganter v9 council): readable type, roomy unclipped
 /// button, exact centre, side edge fade over acrylic cutoff.
 pub const GLASS_TITLE_FONT_DIP: f32 = 16.0;
-pub const GLASS_CAUSE_FONT_DIP: f32 = 13.5;
+pub const GLASS_CAUSE_FONT_DIP: f32 = 14.0;
 pub const GLASS_EDGE_FADE_ALPHA: f32 = 0.36;
+/// v11 (Ganter v10 council): status dot small and fully inside
+/// the body edge (was 24 DIP, clipped by outline in captures),
+/// button fill and text shadow stronger (were faint).
+pub const GLASS_DOT_DIAMETER_DIP: f32 = 14.0;
+pub const GLASS_BUTTON_FILL_ALPHA: f32 = 0.34;
+pub const GLASS_TEXT_SHADOW_ALPHA: f32 = 0.72;
+pub fn glass_dot_centre(w: f32, h: f32) -> (f32, f32) {
+    let (flare, _) = glass_flare_radius(h);
+    (w - flare - 16.0, (h / 2.0).min(20.0).max(14.0))
+}
 pub fn glass_alert_layout(w: f32, h: f32) -> (f32, f32, f32, (f32, f32, f32, f32)) {
     let title_h = 28.0;
     let cause_y = title_h;
@@ -1050,7 +1060,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 // over bright blurred backdrops, fill stays light.
                 let shadow_brush = target
                     .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.05, a: 0.55 },
+                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.05, a: crate::GLASS_TEXT_SHADOW_ALPHA },
                         None,
                     )
                     .map_err(|e| format!("shadow brush: {e}"))?;
@@ -1059,7 +1069,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         .map_err(|e| format!("DWrite factory: {e}"))?;
                 let button_brush = target
                     .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.20 },
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: crate::GLASS_BUTTON_FILL_ALPHA },
                         None,
                     )
                     .map_err(|e| format!("button brush: {e}"))?;
@@ -1180,11 +1190,12 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 }
                 // Avatar: small, inside the capsule at the right
                 // (RTL start), vertically centred on the title row.
-                let d = if glass { 24.0 } else { geo.avatar_diameter.min(36.0) };
+                let d = if glass { crate::GLASS_DOT_DIAMETER_DIP } else { geo.avatar_diameter.min(36.0) };
                 let mut avatar = D2D1_ELLIPSE::default();
                 if glass {
-                    avatar.point.X = right - 44.0;
-                    avatar.point.Y = (win_h / 2.0).min(24.0);
+                    let (dcx, dcy) = crate::glass_dot_centre(win_w, win_h);
+                    avatar.point.X = dcx;
+                    avatar.point.Y = dcy;
                 } else {
                     avatar.point.X = win_w / 2.0;
                     avatar.point.Y = d / 2.0 + 6.0;
@@ -1193,7 +1204,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 avatar.radiusY = d / 2.0;
                 target.FillEllipse(&avatar, &self.avatar_brush);
                 if let Some((title, cause)) = text {
-                    let text_right = if glass { right - 60.0 } else { left + pill_w - 16.0 };
+                    let text_right = if glass { right - 52.0 } else { left + pill_w - 16.0 };
                     let text_left = if glass { left + 36.0 } else { left + 10.0 };
                     let vis_h = if glass { win_h } else { pill_h };
                     let vis_top = if glass { 0.0 } else { top };
@@ -2897,6 +2908,20 @@ mod glass_v6_tests {
         let (flare, r) = glass_flare_radius(92.0);
         assert!(x > flare && x + rw < 328.0 - flare, "side margin");
         assert!(y + rh < 92.0 - r, "bottom margin");
+    }
+    #[test]
+    fn glass_v11_dot_button_text_quality() {
+        // Ganter v10 council: blue dot big/meaningless, text and
+        // button faint. Dot small status marker fully inside
+        // outline, button fill and text shadow strong enough.
+        assert!(GLASS_DOT_DIAMETER_DIP <= 14.0 && GLASS_DOT_DIAMETER_DIP >= 10.0);
+        let (cx, cy) = glass_dot_centre(328.0, 92.0);
+        let (flare, _) = glass_flare_radius(92.0);
+        assert!(cx + GLASS_DOT_DIAMETER_DIP / 2.0 < 328.0 - flare, "dot inside body edge");
+        assert!(cy - GLASS_DOT_DIAMETER_DIP / 2.0 > 4.0, "dot below ceiling");
+        assert!(GLASS_BUTTON_FILL_ALPHA >= 0.32, "button not faint");
+        assert!(GLASS_TEXT_SHADOW_ALPHA >= 0.68, "text contrast");
+        assert!(GLASS_CAUSE_FONT_DIP >= 14.0, "cause bigger");
     }
     #[test]
     fn glass_v6_edge_light_profile() {
