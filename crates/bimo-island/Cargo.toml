@@ -10,6 +10,7 @@ bimo-core = { path = "../bimo-core" }
 # Windows-only rendering stack (Direct2D via windows-rs).
 # Kept behind cfg(windows) so the core builds and is measured on Linux.
 [target.'cfg(windows)'.dependencies]
+windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",

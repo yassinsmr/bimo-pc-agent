@@ -150,7 +150,7 @@ pub const GLASS_BACKDROP_TYPE: i32 = 3;
 /// 35% stacked on dark fill 22%). v4: light tint only, alpha
 /// 0.07, blurred backdrop colours/shapes show through; white
 /// text stays readable via a dark text shadow, not dark fill.
-pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 0.04);
+pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (0.10, 0.13, 0.18, 0.22); // v7 contrast, not faint washed
 /// Accent acrylic gradient, ABGR byte order: alpha 0x1A (10%),
 /// white tint. Acrylic misbehaves at alpha 0 (predecessors raise
 /// it to 1); 10% keeps the blur visible without a grey wash.
@@ -195,7 +195,13 @@ pub fn glass_lerp_size(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
 /// the eye reads as a stop). Morph frames are paced to a 60 Hz
 /// grid so resize steps are even — uneven frame intervals read
 /// as stutter even at high average fps.
-pub const GLASS_FRAME_PACING_MS: f64 = 16.7;
+// v7: Yassin eye read v6 as ~40fps though loop measured 59.9.
+// Loop fps = submission, not presentation: per-frame window
+// resize + region + D2D resize makes DWM present a subset.
+// Pace 120Hz: half-size steps, each vsync shows latest, and
+// spin-wait the tail (Windows sleep granularity ~15.6ms
+// quantised v6 pacing). Perceived smoothness is the metric.
+pub const GLASS_FRAME_PACING_MS: f64 = 8.33;
 pub fn glass_spring_ease(u: f32) -> f32 {
     let u = u.clamp(0.0, 1.0);
     if u >= 1.0 { return 1.0; }
@@ -212,6 +218,57 @@ pub fn glass_spring_ease(u: f32) -> f32 {
 /// sampling (next stage); edge light is what separates glass
 /// from flat crystal at a glance.
 pub const GLASS_EDGE_LIGHT_ALPHA: f32 = 0.9;
+/// v7 shape (Yassin eye): top corners CURVE — v5/v6 pushed the
+/// pill up by its radius so the top read square. Pill now sits
+/// flush at y=0 with full rounded top corners; centre attaches
+/// to the top edge, corners curve away from it.
+pub fn glass_pill_rect(win_w: f32, win_h: f32) -> (f32, f32, f32, f32, f32) {
+    let radius = (win_h / 2.0).min(30.0);
+    (0.5, 0.5, win_w - 0.5, win_h - 0.5, radius)
+}
+/// v7 outline clip: window region (physical px, exclusive
+/// right/bottom) inset 1px INSIDE the painted white outline,
+/// so acrylic backdrop can never spill beyond the white line.
+pub fn glass_region_rect(w: i32, h: i32, scale: f32) -> (i32, i32, i32, i32, i32) {
+    let radius = ((h as f32 / 2.0).min(30.0 * scale)).round() as i32;
+    (1, 1, w - 1, h - 1, radius)
+}
+/// v7 shape spec (Yassin): top curves concave OUTWARD (inverse
+/// fillet flaring to the ceiling), flush attached to top edge,
+/// no gap, no square top. One point outline drives BOTH the
+/// painted path and the window region, so nothing shows beyond
+/// the white outline. Flare 18 DIP, bottom radius 26 DIP.
+pub const GLASS_FLARE_DIP: f32 = 18.0;
+pub fn glass_outline_points(w: f32, h: f32) -> Vec<(f32, f32)> {
+    let flare = GLASS_FLARE_DIP.min(h * 0.4);
+    let r = 26.0f32.min((h - flare) / 2.0).max(6.0);
+    let mut pts = vec![(0.0, 0.0), (w, 0.0)];
+    // Right concave fillet: quadratic (w,0)->ctrl(w-flare,0)->(w-flare,flare)
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        let x = (1.0-t)*(1.0-t)*w + 2.0*(1.0-t)*t*(w-flare) + t*t*(w-flare);
+        let y = t*t*flare;
+        pts.push((x, y));
+    }
+    pts.push((w - flare, h - r));
+    for i in 1..=8 { // bottom-right arc
+        let a = (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+        pts.push((w - flare - r + r * a.cos(), h - r + r * a.sin()));
+    }
+    pts.push((flare + r, h));
+    for i in 1..=8 { // bottom-left arc
+        let a = std::f32::consts::FRAC_PI_2 + (i as f32 / 8.0) * std::f32::consts::FRAC_PI_2;
+        pts.push((flare + r + r * a.cos(), h - r + r * a.sin()));
+    }
+    pts.push((flare, flare));
+    for i in 1..=8 { // left concave fillet up to ceiling
+        let t = i as f32 / 8.0;
+        let x = (1.0-t)*(1.0-t)*flare + 2.0*(1.0-t)*t*flare;
+        let y = (1.0-t)*(1.0-t)*flare;
+        pts.push((x, y));
+    }
+    pts
+}
 pub const GLASS_INNER_GLOW_ALPHA: f32 = 0.14;
 
 /// Frame-time instrumentation for the morph: fps from mean frame
@@ -219,21 +276,23 @@ pub const GLASS_INNER_GLOW_ALPHA: f32 = 0.14;
 /// stutter at 60 Hz). Printed by the trial so smoothness is a
 /// number, not an impression.
 #[derive(Debug, Clone, Copy)]
-pub struct FrameStats { pub frames: usize, pub fps: f64, pub p95_ms: f64, pub max_ms: f64, pub slow_frames: usize }
+pub struct FrameStats { pub frames: usize, pub fps: f64, pub p50_ms: f64, pub p95_ms: f64, pub p99_ms: f64, pub max_ms: f64, pub slow_frames: usize }
 pub fn frame_stats(frame_ms: &[f64]) -> FrameStats {
     if frame_ms.is_empty() {
-        return FrameStats { frames: 0, fps: 0.0, p95_ms: 0.0, max_ms: 0.0, slow_frames: 0 };
+        return FrameStats { frames: 0, fps: 0.0, p50_ms: 0.0, p95_ms: 0.0, p99_ms: 0.0, max_ms: 0.0, slow_frames: 0 };
     }
     let mut sorted = frame_ms.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let mean = frame_ms.iter().sum::<f64>() / frame_ms.len() as f64;
-    let p95_idx = ((sorted.len() as f64 * 0.95).ceil() as usize).saturating_sub(1).min(sorted.len() - 1);
+    let pct = |q: f64| sorted[((sorted.len() as f64 * q).ceil() as usize).saturating_sub(1).min(sorted.len() - 1)];
     FrameStats {
         frames: frame_ms.len(),
         fps: if mean > 0.0 { 1000.0 / mean } else { 0.0 },
-        p95_ms: sorted[p95_idx],
+        p50_ms: pct(0.50),
+        p95_ms: pct(0.95),
+        p99_ms: pct(0.99),
         max_ms: sorted[sorted.len() - 1],
-        slow_frames: frame_ms.iter().filter(|&&ms| ms > 25.0).count(),
+        slow_frames: frame_ms.iter().filter(|&&ms| ms > 12.5).count(),
     }
 }
 
@@ -265,8 +324,8 @@ pub const MAILBOX_ISLAND_SCOPE: &str =
 /// Display only; execution stays disabled and the cause says so.
 pub fn state_surface_text(state: IslandState) -> (&'static str, &'static str) {
     match state {
-        IslandState::Resting => ("في الانتظار", "لا عمل جاريا الآن، والتنفيذ معطّل"),
-        IslandState::Working => ("جار العمل", "عمل قيد التنفيذ، والتنفيذ معطّل"),
+        IslandState::Resting => ("في الانتظار", "لا عمل الآن، والتنفيذ معطّل"),
+        IslandState::Working => ("جار العمل", "قيد التنفيذ، والتنفيذ معطّل"),
         IslandState::Speaking => ("جار التحدث", "الصوت قيد التشغيل، والتنفيذ معطّل"),
         IslandState::Done => ("اكتمل العمل", "انتهى الحدث، والتنفيذ معطّل"),
         IslandState::Alert => ("تنبيه", "يلزمك الاطلاع على ما حدث، والتنفيذ معطّل"),
@@ -293,7 +352,7 @@ pub fn mailbox_surface(state: MailboxState, seq: u64) -> NeighbourSurface {
         MailboxState::AwaitingYassin { .. } => (
             IslandState::Alert,
             "اقتراح جاهز لقرارك",
-            "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل",
+            "اكتملت المراجعة، والتنفيذ معطّل",
             "مراجعة الاقتراح",
         ),
     };
@@ -746,7 +805,9 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 #[cfg(windows)]
 mod windows_impl {
     use super::{
-        frame_stats, glass_lerp_size, glass_size_for_state, glass_spring_ease, glass_trial_enabled,
+        frame_stats, glass_lerp_size, glass_outline_points, glass_pill_rect, glass_region_rect,
+        glass_size_for_state,
+        glass_spring_ease, glass_trial_enabled,
         pill_rect, GLASS_EDGE_LIGHT_ALPHA, GLASS_FRAME_PACING_MS, GLASS_INNER_GLOW_ALPHA,
         GlassSpec, IslandGeometry, IslandState, GLASS_MORPH_COLLAPSE_SECS,
         GLASS_MORPH_EXPAND_SECS, GLASS_TOP_Y, GLASS_TRIAL_FILL_RGBA, ISLAND_FILL_RGBA,
@@ -764,8 +825,7 @@ mod windows_impl {
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     };
     use windows::Win32::Graphics::Gdi::{
-        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, HRGN,
-        RGN_OR,
+        CreatePolygonRgn, DeleteObject, SetWindowRgn, WINDING,
     };
     use windows::Win32::UI::HiDpi::{
         GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -812,6 +872,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         title_format: IDWriteTextFormat,
         cause_format: IDWriteTextFormat,
         button_format: IDWriteTextFormat,
+        d2d_factory: ID2D1Factory,
     }
 
     fn text_format(
@@ -839,7 +900,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
     }
 
     impl CapsulePainter {
-        fn new(target: &ID2D1RenderTarget, spec: &GlassSpec, glass: bool) -> Result<Self, String> {
+        fn new(target: &ID2D1RenderTarget, spec: &GlassSpec, glass: bool, d2d_factory: ID2D1Factory) -> Result<Self, String> {
             unsafe {
                 // Default: black-island fallback, opaque fill
                 // (translucent tint was unreadable witnessed
@@ -851,7 +912,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     .map_err(|e| format!("fill brush: {e}"))?;
                 let rim_brush = target
                     .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: if glass { 0.85 } else { spec.rim_brightness * 0.6 } },
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: if glass { 1.0 } else { spec.rim_brightness * 0.6 } },
                         None,
                     )
                     .map_err(|e| format!("rim brush: {e}"))?;
@@ -914,6 +975,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     title_format,
                     cause_format,
                     button_format,
+                    d2d_factory,
                 })
             }
         }
@@ -955,8 +1017,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 // the top is clipped square by the screen edge and
                 // only the free bottom edge is a full capsule arc.
                 let (left, top, right, bottom, radius) = if glass {
-                    let radius = (win_h / 2.0).min(30.0);
-                    (0.5, -radius + 0.5, win_w - 0.5, win_h - 0.5, radius)
+                    glass_pill_rect(win_w, win_h)
                 } else {
                     let (l, t, r, b) = pill_rect(geo, win_w, win_h);
                     (l, t, r, b, (b - t) / 2.0)
@@ -968,37 +1029,32 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     radiusX: radius,
                     radiusY: radius,
                 };
-                target.FillRoundedRectangle(&pill, &self.fill_brush);
                 if glass {
-                    // v6 edge light: bright specular rim on the
-                    // free edge + soft inner glow fading inward.
-                    // Three inset strokes, alpha falling off, read
-                    // as light catching a glass edge; flat single
-                    // rim read as crystal (Yassin verdict).
-                    for (inset, alpha) in [(0.5f32, 1.0f32), (1.5, 0.45), (2.5, 0.18)] {
-                        self.edge_brush.SetOpacity(alpha);
-                        let e = D2D1_ROUNDED_RECT {
-                            rect: D2D_RECT_F {
-                                left: left + inset, top: top + inset,
-                                right: right - inset, bottom: bottom - inset,
-                            },
-                            radiusX: (radius - inset).max(1.0),
-                            radiusY: (radius - inset).max(1.0),
-                        };
-                        target.DrawRoundedRectangle(&e, &self.edge_brush, 1.0, None);
+                    // v7: concave-flare outline path, solid crisp
+                    // white line 2.5px alpha 1 (v6 1px faint inset
+                    // strokes read dashed/broken to Yassin eye).
+                    let pts = glass_outline_points(win_w, win_h);
+                    if let Ok(geo) = self.d2d_factory.CreatePathGeometry() {
+                        if let Ok(sink) = geo.Open() {
+                            let v: Vec<windows_numerics::Vector2> = pts.iter()
+                                .map(|&(x, y)| windows_numerics::Vector2 { X: x, Y: y }).collect();
+                            sink.BeginFigure(v[0], D2D1_FIGURE_BEGIN_FILLED);
+                            sink.AddLines(&v[1..]);
+                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                            let _ = sink.Close();
+                            target.FillGeometry(&geo, &self.fill_brush, None);
+                            target.DrawGeometry(&geo, &self.edge_brush, 2.5, None);
+                        }
                     }
-                    self.edge_brush.SetOpacity(1.0);
-                    // Inner glow fading downward in bands (single
-                    // band showed a hard horizontal edge on device
-                    // capture v6 first run).
+                    // Inner glow fading downward in bands.
                     let glow_h = (pill_h * 0.5).max(10.0);
                     for i in 0..6 {
                         let f = i as f32 / 6.0;
                         self.glow_brush.SetOpacity(1.0 - f);
                         let band = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
-                                left: left + 3.0, top: top + 2.0 + glow_h * f,
-                                right: right - 3.0,
+                                left: left + 21.0, top: top + 2.0 + glow_h * f,
+                                right: right - 21.0,
                                 bottom: top + 2.0 + glow_h * (f + 1.0 / 6.0) + 1.0,
                             },
                             radiusX: radius, radiusY: radius,
@@ -1014,7 +1070,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 let d = if glass { 24.0 } else { geo.avatar_diameter.min(36.0) };
                 let mut avatar = D2D1_ELLIPSE::default();
                 if glass {
-                    avatar.point.X = right - 22.0;
+                    avatar.point.X = right - 40.0;
                     avatar.point.Y = (win_h / 2.0).min(24.0);
                 } else {
                     avatar.point.X = win_w / 2.0;
@@ -1024,8 +1080,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 avatar.radiusY = d / 2.0;
                 target.FillEllipse(&avatar, &self.avatar_brush);
                 if let Some((title, cause)) = text {
-                    let text_right = if glass { right - 42.0 } else { left + pill_w - 16.0 };
-                    let text_left = left + 14.0;
+                    let text_right = if glass { right - 60.0 } else { left + pill_w - 16.0 };
+                    let text_left = if glass { left + 28.0 } else { left + 10.0 };
                     let vis_h = if glass { win_h } else { pill_h };
                     let vis_top = if glass { 0.0 } else { top };
                     let show_cause = !glass || win_h >= 48.0;
@@ -1174,15 +1230,19 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
     /// arc behind the island. Region coords are physical pixels.
     fn apply_capsule_region(hwnd: HWND, w: i32, h: i32, scale: f32) {
         unsafe {
-            let radius = ((h as f32 / 2.0).min(30.0 * scale)).round() as i32;
-            let top_rect = CreateRectRgn(0, 0, w, radius);
-            let body = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
-            let combined: HRGN = CreateRectRgn(0, 0, 0, 0);
-            CombineRgn(Some(combined), Some(top_rect), Some(body), RGN_OR);
-            let _ = DeleteObject(top_rect.into());
-            let _ = DeleteObject(body.into());
+            // v7: region = same concave outline as painted path,
+            // inset 1px inside white line, top flush ceiling.
+            let dip_w = w as f32 / scale; let dip_h = h as f32 / scale;
+            let pts: Vec<windows::Win32::Foundation::POINT> = glass_outline_points(dip_w, dip_h)
+                .iter().map(|&(x, y)| windows::Win32::Foundation::POINT {
+                    x: ((x * scale).round() as i32).clamp(1, w - 1),
+                    y: ((y * scale).round() as i32).clamp(0, h - 1),
+                }).collect();
+            let combined = CreatePolygonRgn(&pts, WINDING);
             // System owns the combined region after this call.
-            SetWindowRgn(hwnd, Some(combined), true);
+            // redraw=false: true forced a full repaint per morph
+            // frame, a presented-frame drop source (v7).
+            SetWindowRgn(hwnd, Some(combined), false);
         }
     }
 
@@ -1307,7 +1367,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 target.SetDpi(dpi as f32, dpi as f32);
 
                 let spec = GlassSpec::default();
-                let painter = CapsulePainter::new(&target, &spec, glass)?;
+                let painter = CapsulePainter::new(&target, &spec, glass, factory.clone())?;
 
                 Ok(Renderer {
                     _hwnd: hwnd, target, painter, dwm_glass, glass,
@@ -1487,7 +1547,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 .map_err(|e| format!("WIC render target: {e}"))?;
             wic_target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let spec = GlassSpec::default();
-            let painter = CapsulePainter::new(&wic_target, &spec, false)?;
+            let painter = CapsulePainter::new(&wic_target, &spec, false, factory.clone())?;
             // Dark slate backdrop (phone-wallpaper stand-in) so the
             // glass capsule is visible in the PNG on its own.
             painter.draw(
@@ -1587,10 +1647,10 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         // its action. No hold mode in v5: captures only, the island
         // is never left live on his screen.
         let phases: [(IslandState, &str, &str, Option<&str>, u64); 3] = [
-            (IslandState::Resting, "في الانتظار", "لا عمل جاريا الآن، والتنفيذ معطّل", None, 3000),
-            (IslandState::Working, "جار العمل", "عمل قيد التنفيذ، والتنفيذ معطّل", None, 3000),
+            (IslandState::Resting, "في الانتظار", "لا عمل الآن، والتنفيذ معطّل", None, 3000),
+            (IslandState::Working, "جار العمل", "قيد التنفيذ، والتنفيذ معطّل", None, 3000),
             (IslandState::Alert, "اقتراح جاهز لقرارك",
-             "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل",
+             "اكتملت المراجعة، والتنفيذ معطّل",
              Some("مراجعة الاقتراح"), 4000),
         ];
         for (state, title, cause, button, ms) in phases {
@@ -1623,7 +1683,7 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 let t = if ease_out { glass_spring_ease(u) } else { 1.0 - glass_spring_ease(1.0 - u) };
                 let size = glass_lerp_size(from, to, t);
                 present_glass_size(size,
-                    Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل")),
+                    Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة، والتنفيذ معطّل")),
                     Some("مراجعة الاقتراح"));
                 unsafe { let _ = DwmFlush(); }
                 // Pace to the 60 Hz grid: DwmFlush does not block
@@ -1632,8 +1692,16 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 // smooth to the eye.
                 let target = start + Duration::from_secs_f64(
                     (frame_ms.len() + 1) as f64 * GLASS_FRAME_PACING_MS / 1000.0);
-                let now0 = Instant::now();
-                if target > now0 { std::thread::sleep(target - now0); }
+                // Sleep only the coarse part, spin the last 2ms:
+                // plain sleep quantises to ~15.6ms timer ticks.
+                loop {
+                    let now0 = Instant::now();
+                    if now0 >= target { break; }
+                    let remain = target - now0;
+                    if remain > Duration::from_millis(3) {
+                        std::thread::sleep(remain - Duration::from_millis(2));
+                    } else { std::hint::spin_loop(); }
+                }
                 let now = Instant::now();
                 frame_ms.push(now.duration_since(last).as_secs_f64() * 1000.0);
                 last = now;
@@ -1642,17 +1710,17 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             set_accent_state(4); // back to acrylic at rest
             // Final exact-size frame so the resting shape is clean.
             present_glass_size(to,
-                Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل")),
+                Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة، والتنفيذ معطّل")),
                 Some("مراجعة الاقتراح"));
             let st = frame_stats(&frame_ms[1.min(frame_ms.len())..]);
-            println!("phase={name}_done frames={} fps={:.1} p95_ms={:.1} max_ms={:.1} slow={}",
-                st.frames, st.fps, st.p95_ms, st.max_ms, st.slow_frames);
+            println!("phase={name}_done frames={} fps={:.1} p50_ms={:.2} p95_ms={:.2} p99_ms={:.2} max_ms={:.2} slow={}",
+                st.frames, st.fps, st.p50_ms, st.p95_ms, st.p99_ms, st.max_ms, st.slow_frames);
             let _ = std::io::stdout().flush();
             std::thread::sleep(Duration::from_millis(1500));
         }
         println!("phase=idle");
         let _ = std::io::stdout().flush();
-        present_surface(IslandState::Resting, "في الانتظار", "لا عمل جاريا الآن، والتنفيذ معطّل");
+        present_surface(IslandState::Resting, "في الانتظار", "لا عمل الآن، والتنفيذ معطّل");
         std::thread::sleep(Duration::from_secs(8));
         println!("phase=done");
         let _ = std::io::stdout().flush();
@@ -2368,8 +2436,10 @@ mod mailbox_island_tests {
         // blurred backdrop colours/shapes show through; text
         // readability comes from a text shadow, not a dark fill.
         let (r, g, b, a) = GLASS_TRIAL_FILL_RGBA;
-        assert!(a > 0.0 && a <= 0.10, "alpha {a}");
-        assert!(r > 0.8 && g > 0.8 && b > 0.8, "light tint {r} {g} {b}");
+        // v7 (Yassin quality verdict: faint washed): contrast
+        // tint alpha 0.15-0.30, backdrop still shows through.
+        assert!(a >= 0.15 && a <= 0.30, "alpha {a}");
+        assert!(r < 0.3 && g < 0.3 && b < 0.3, "contrast tint {r} {g} {b}");
         // Accent gradient ABGR: alpha byte <= 0x26 (15%), light
         // tint, never the v3 dark 0x59 stack that read black.
         let grad_alpha = (GLASS_GRADIENT_ABGR >> 24) & 0xff;
@@ -2437,7 +2507,7 @@ mod glass_v5_tests {
         assert_eq!(GLASS_TOP_Y, 0, "flush with top edge");
         // More transparent than v4 (gradient 0x1A, fill 0.07).
         assert!(((GLASS_GRADIENT_ABGR >> 24) & 0xff) <= 0x14);
-        assert!(GLASS_TRIAL_FILL_RGBA.3 <= 0.05);
+        assert!(GLASS_TRIAL_FILL_RGBA.3 >= 0.15 && GLASS_TRIAL_FILL_RGBA.3 <= 0.30);
         // Morph short enough not to read as lag.
         assert!(GLASS_MORPH_EXPAND_SECS <= 0.5 && GLASS_MORPH_COLLAPSE_SECS <= 0.45);
     }
@@ -2456,15 +2526,15 @@ mod glass_v5_tests {
     }
     #[test]
     fn glass_v5_frame_stats_reports_fps_p95_and_slow_frames() {
-        let frames = vec![16.7f64; 59];
+        let frames = vec![8.33f64; 119];
         let s = frame_stats(&frames);
-        assert!(s.fps > 59.0 && s.fps < 61.0, "fps {}", s.fps);
+        assert!(s.fps > 115.0 && s.fps < 125.0, "fps {}", s.fps);
         assert_eq!(s.slow_frames, 0);
-        let mut janky = vec![16.7f64; 50];
+        let mut janky = vec![8.33f64; 100];
         janky.extend([100.0, 200.0]);
         let s2 = frame_stats(&janky);
         assert_eq!(s2.slow_frames, 2);
-        assert!(s2.max_ms >= 200.0 && s2.p95_ms >= 16.7);
+        assert!(s2.max_ms >= 200.0 && s2.p95_ms >= 8.33);
         assert_eq!(frame_stats(&[]).frames, 0);
     }
 }
@@ -2494,9 +2564,46 @@ mod glass_v6_tests {
         assert!(glass_spring_ease(0.9) > 0.97);
     }
     #[test]
+    fn glass_v7_pacing_above_60hz_and_percentiles() {
+        // Yassin eye v6: ~40fps perceived despite 59.9 loop fps.
+        // Loop fps measured submission, not presentation; resize+
+        // region+D2D-resize per frame drops presented frames.
+        // v7 paces at 120Hz so each vsync gets a half-size step.
+        assert!(GLASS_FRAME_PACING_MS <= 8.4, "pacing {}", GLASS_FRAME_PACING_MS);
+        let s = frame_stats(&vec![8.33f64; 119]);
+        assert!(s.fps > 115.0, "fps {}", s.fps);
+        assert!(s.p50_ms > 8.0 && s.p50_ms < 8.7);
+        assert!(s.p99_ms > 8.0 && s.p99_ms < 8.7);
+    }
+    #[test]
+    fn glass_v7_top_curves_and_outline_clip() {
+        // Yassin eye: top curves missing, square at top; nothing
+        // may show beyond the white outline.
+        let (l, t, r, b, rad) = glass_pill_rect(328.0, 92.0);
+        assert!(t >= 0.0 && t < 2.0, "top flush {t}");
+        assert!(rad >= 24.0, "top corners curve radius {rad}");
+        assert!(l >= 0.0 && r <= 328.0 && b <= 92.0);
+        // Region inset inside painted outline (physical px).
+        let (x0, y0, x1, y1, rr) = glass_region_rect(410, 115, 1.25);
+        assert!(x0 >= 1 && y0 >= 1 && x1 <= 409 && y1 <= 114, "inset {x0},{y0},{x1},{y1}");
+        assert!(rr >= 30, "region radius {rr}");
+    }
+    #[test]
+    fn glass_v7_concave_top_flare_attached_ceiling() {
+        // Yassin: الانحناءات لفوق لبرا ماشي لداخل، لاصقة مع السقف
+        let pts = glass_outline_points(328.0, 92.0);
+        assert_eq!(pts[0], (0.0, 0.0));
+        assert!(pts.iter().any(|&(x, y)| x == 328.0 && y == 0.0), "top flush full width");
+        // At mid-flare height the right edge is OUTSIDE body edge
+        // (concave inverse fillet), body right = 328-18=310.
+        let mid: Vec<_> = pts.iter().filter(|&&(_, y)| y > 6.0 && y < 12.0).collect();
+        assert!(mid.iter().any(|&&(x, _)| x > 311.0), "flare outward {mid:?}");
+        assert!(pts.iter().all(|&(x, y)| x >= 0.0 && x <= 328.0 && y >= 0.0 && y <= 92.0));
+    }
+    #[test]
     fn glass_v6_edge_light_profile() {
         assert!(GLASS_EDGE_LIGHT_ALPHA > 0.5, "rim light visible");
         assert!(GLASS_INNER_GLOW_ALPHA > 0.05 && GLASS_INNER_GLOW_ALPHA < GLASS_EDGE_LIGHT_ALPHA);
-        assert!(GLASS_FRAME_PACING_MS >= 16.0 && GLASS_FRAME_PACING_MS <= 17.0);
+        assert!(GLASS_FRAME_PACING_MS <= 8.4);
     }
 }
