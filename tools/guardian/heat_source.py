@@ -65,6 +65,11 @@ def fresh_heat_c(source, max_age_s=10.0, skew_s=1.0, clock=time.monotonic):
         # A running machine never reads exactly 0C; that is a dead
         # sensor sentinel, not a cool reading.
         raise HeatSourceRefused("heat reading 0C is a dead sensor; refusing")
+    if not 10.0 <= value_c <= 150.0:
+        # Below ambient or above any silicon limit is sensor garbage
+        # (blank field parsed as a number), never a cool/hot machine.
+        raise HeatSourceRefused(
+            f"heat reading {value_c}C implausible; refusing")
     taken_at = _valid_number("taken_at", taken_at)
     now = _valid_number("clock", clock())
     age = now - taken_at

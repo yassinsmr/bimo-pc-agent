@@ -140,6 +140,9 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
     if heat_c == 0.0:
         raise HeatGateRefused(
             "heat reading 0C is a dead sensor; refusing to start")
+    if not 10.0 <= heat_c <= 150.0:
+        raise HeatGateRefused(
+            f"heat reading {heat_c}C implausible; refusing to start")
     # The adopted red threshold is 90C CPU; a limit above it
     # disables the gate, so it refuses instead of running hot.
     if heat_limit_c > 90.0:

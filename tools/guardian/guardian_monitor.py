@@ -12,7 +12,7 @@ between steps. Heat still comes from a caller-supplied provider.
 """
 import threading, time
 from guardian_ledger import GuardianLedger, HeatStop, CPU_STOP, GPU_STOP
-from guardian_task import HeatUnavailable
+from guardian_task import HeatUnavailable, clean_heat, heat_problem
 
 MAX_DURATION_S = 20 * 60  # Branch B binding stop condition
 
@@ -38,7 +38,16 @@ class MonitorContext:
     def stop_requested(self):
         return self._stop.is_set()
 
-def _violation(heat, elapsed, max_duration_s, scope_check):
+def _violation(heat, elapsed, max_duration_s, scope_check,
+               require_heat=False):
+    if require_heat:
+        # Blank/implausible mid-task is a dead source, not a cool
+        # machine: stop and name it (GPU blank at idle, 2027-01-01).
+        problem = heat_problem(heat)
+        if problem:
+            return f"heat source failure: {problem}"
+    if not isinstance(heat, dict):
+        heat = {}
     cpu, gpu = heat.get("cpu_c"), heat.get("gpu_c")
     if cpu is not None and cpu >= CPU_STOP:
         return f"heat: CPU {cpu}C >= {CPU_STOP}C"
@@ -58,10 +67,20 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
     ledger = GuardianLedger(ledger_path)
     def heat():
         return heat_provider() if heat_provider else {}
-    h0 = heat()
-    if require_heat and h0.get("cpu_c") is None:
-        raise HeatUnavailable("no CPU heat reading: measurement refused")
-    ledger.start(task, actor=actor, scope="read-only", heat=h0)
+    if require_heat:
+        try:
+            h0 = heat()
+        except Exception as e:
+            raise HeatUnavailable(
+                f"heat source failure: provider raised "
+                f"{type(e).__name__}: {e}; measurement refused") from e
+        problem = heat_problem(h0)
+        if problem:
+            raise HeatUnavailable(
+                f"heat source failure: {problem}; measurement refused")
+    else:
+        h0 = heat()
+    ledger.start(task, actor=actor, scope="read-only", heat=clean_heat(h0))
     t0 = time.monotonic()
     stop_event = threading.Event()
     reason_box = [None]
@@ -74,7 +93,8 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
                 h = heat()
                 last_heat[0] = h
                 reason = _violation(h, time.monotonic() - t0,
-                                    max_duration_s, scope_check)
+                                    max_duration_s, scope_check,
+                                    require_heat=require_heat)
             except Exception as e:  # fail closed: broken sensor stops task
                 reason = f"monitor error: {type(e).__name__}: {e}"
             if reason:
@@ -88,7 +108,7 @@ def run_monitored(ledger_path, task, actor, fn, heat_provider=None,
     ctx = MonitorContext(stop_event, reason_box, t0, max_duration_s)
     def finish(**kw):
         done.set(); thread.join(timeout=poll_s + 1)
-        kw.setdefault("heat", last_heat[0])
+        kw.setdefault("heat", clean_heat(last_heat[0]))
         kw.setdefault("duration_ms", round((time.monotonic() - t0) * 1000))
         return ledger.finish(**kw)
     try:
