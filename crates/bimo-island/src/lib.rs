@@ -140,7 +140,7 @@ pub const GLASS_TRIAL_ENV: &str = "BIMO_GLASS_TRIAL";
 /// DWM_SYSTEMBACKDROP_TYPE value: DWMSBT_TRANSIENTWINDOW = 3.
 pub const GLASS_BACKDROP_TYPE: i32 = 3;
 /// Dim layer over the acrylic blur (never opaque, never clear).
-pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (0.04, 0.04, 0.06, 0.42);
+pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (0.04, 0.04, 0.06, 0.22);
 
 pub fn glass_trial_enabled_from(value: Option<&str>) -> bool {
     value == Some("1")
@@ -670,8 +670,8 @@ mod windows_impl {
     use windows::Win32::Graphics::Direct2D::*;
     use windows::Win32::Graphics::DirectWrite::*;
     use windows::Win32::Graphics::Dwm::{
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMSBT_TRANSIENTWINDOW,
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN};
 use windows::Win32::Graphics::Gdi::UpdateWindow;
@@ -919,6 +919,46 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         }
     }
 
+
+    #[repr(C)]
+    struct AccentPolicy { state: i32, flags: i32, gradient: u32, animation: i32 }
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: i32,
+        pv_data: *mut core::ffi::c_void,
+        cb_data: usize,
+    }
+
+    fn apply_accent_acrylic(hwnd: HWND) -> bool {
+        use windows::core::s;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+        unsafe {
+            let Ok(user32) = LoadLibraryA(s!("user32.dll")) else { return false };
+            let Some(proc) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else {
+                return false;
+            };
+            let set_attr: unsafe extern "system" fn(
+                HWND,
+                *mut WindowCompositionAttribData,
+            ) -> i32 = std::mem::transmute(proc);
+            // ACCENT_ENABLE_ACRYLICBLURBEHIND=4, WCA_ACCENT_POLICY=19,
+            // gradient ARGB dark at ~35% so blurred detail shows and
+            // white text survives bright backdrops.
+            let mut policy = AccentPolicy {
+                state: 4,
+                flags: 2,
+                gradient: 0x590A0A10,
+                animation: 0,
+            };
+            let mut data = WindowCompositionAttribData {
+                attrib: 19,
+                pv_data: &mut policy as *mut _ as *mut core::ffi::c_void,
+                cb_data: std::mem::size_of::<AccentPolicy>(),
+            };
+            set_attr(hwnd, &mut data) != 0
+        }
+    }
+
     impl Renderer {
         fn create() -> Result<Renderer, String> {
             unsafe {
@@ -965,17 +1005,13 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 };
                 let mut dwm_glass = DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
                 if glass {
-                    // Documented Desktop Acrylic backdrop behind the
-                    // whole window; the capsule region below clips
-                    // it to the pill + avatar shape.
-                    let backdrop = DWMSBT_TRANSIENTWINDOW;
-                    let ok = DwmSetWindowAttribute(
-                        hwnd,
-                        DWMWA_SYSTEMBACKDROP_TYPE,
-                        &backdrop as *const _ as *const core::ffi::c_void,
-                        std::mem::size_of_val(&backdrop) as u32,
-                    )
-                    .is_ok();
+                    // Overlay predecessors (WinIsland/HyperLand class):
+                    // documented Desktop Acrylic (transient backdrop)
+                    // witnessed flat bright grey on this device, detail
+                    // behind invisible. The shaped-overlay route is the
+                    // accent acrylic blur-behind with a dark gradient:
+                    // real compositor blur, focus-independent.
+                    let ok = apply_accent_acrylic(hwnd);
                     let corner = DWMWCP_ROUND;
                     let _ = DwmSetWindowAttribute(
                         hwnd,
@@ -986,7 +1022,6 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     dwm_glass = dwm_glass && ok;
                     eprintln!("[island] glass trial backdrop ok={ok}");
                 }
-
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let _ = UpdateWindow(hwnd);
 
@@ -1971,7 +2006,7 @@ mod mailbox_island_tests {
         // strictly between clear and opaque so blurred backdrop
         // detail shows through, dark enough for white text.
         let (r, g, b, a) = GLASS_TRIAL_FILL_RGBA;
-        assert!(a > 0.25 && a < 0.65, "alpha {a}");
+        assert!(a > 0.12 && a < 0.45, "alpha {a}");
         assert!(r < 0.15 && g < 0.15 && b < 0.2);
         // Documented DWM backdrop: transient window = Desktop Acrylic.
         assert_eq!(GLASS_BACKDROP_TYPE, 3);
