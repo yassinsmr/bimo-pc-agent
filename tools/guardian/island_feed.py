@@ -80,12 +80,8 @@ class IslandFeed:
         # claim the ledger cannot prove. Show unknown, name the task,
         # and drop any confirmation that belonged to the lost run.
         self._seq += 1
-        self.island.state = "unknown"
-        if task is not None:
-            self.island.task = _display(task)
-        self.island.step = None
-        self.island._confirmation = None
-        return True
+        return self.island.mark_unknown(
+            _display(task) if task is not None else None)
 
     def stopping(self):
         if self.island.state not in ("running", "waiting_confirmation"):

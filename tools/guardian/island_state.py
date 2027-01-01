@@ -10,8 +10,16 @@ malformed events rejected, stale heartbeat => unknown, confirmation
 bound to id + action fingerprint, shown once, expires, is consumed
 outside the island, and a press executes nothing here — it only
 returns a decision record for the guardian. No PC entry, no UI.
+
+Freshness is explicit and separate from state (Jake verification,
+2027-01-01): view carries last_update (clock time of the last
+accepted data update), age_s and freshness (none/fresh/stale/
+unknown) derived from it. Silence never manufactures success or
+failure: a live claim expires to unknown, a terminal conclusion
+stays a conclusion but ages to stale. progress_percent is None
+until a real measurement exists — never invented from age or steps.
 """
-import hashlib, json, time
+import hashlib, json, math, time
 
 STATES = {"idle", "running", "stopping", "waiting_confirmation",
           "stopped", "failed", "done", "unknown"}
@@ -29,6 +37,10 @@ def _fingerprint(action, consequence):
 
 class IslandState:
     def __init__(self, stale_after_s=30.0, clock=time.monotonic):
+        if (isinstance(stale_after_s, bool)
+                or not isinstance(stale_after_s, (int, float))
+                or not math.isfinite(stale_after_s) or stale_after_s <= 0):
+            raise IslandError("stale_after_s must be finite and > 0")
         self.state = "idle"
         self.task = None
         self.step = None
@@ -73,12 +85,46 @@ class IslandState:
             self._confirmation = None  # newer event cancels shown confirmation
         return True
 
+    def _age_s(self):
+        """Seconds since last accepted update, or None when there is
+        none or the clock cannot prove it (backwards/non-finite)."""
+        if self._last_beat is None:
+            return None
+        try:
+            age = self._clock() - self._last_beat
+        except Exception:
+            return None
+        if not isinstance(age, (int, float)) or not math.isfinite(age) \
+                or age < 0:
+            return None
+        return float(age)
+
+    def _freshness(self, age):
+        if self._last_beat is None:
+            return "none"
+        if age is None:
+            return "unknown"  # unprovable age is never fresh
+        return "fresh" if age <= self._stale_after else "stale"
+
+    def mark_unknown(self, task=None):
+        """Replay found no terminal record: show unknown, stamped as
+        the update it is, confirmation of the lost run dropped."""
+        self.state = "unknown"
+        if task is not None:
+            self.task = task
+        self.step = None
+        self._confirmation = None
+        self._last_beat = self._clock()
+        return True
+
     def tick(self):
-        """Mark unknown when the heartbeat is stale. Returns state."""
-        if (self.state in ("running", "stopping", "waiting_confirmation")
-                and self._last_beat is not None
-                and self._clock() - self._last_beat > self._stale_after):
-            self.state = "unknown"
+        """Mark unknown when the heartbeat is stale or its age is
+        unprovable. Silence never becomes done/failed. Returns state."""
+        if self.state in ("running", "stopping", "waiting_confirmation") \
+                and self._last_beat is not None:
+            age = self._age_s()
+            if age is None or age > self._stale_after:
+                self.state = "unknown"
         return self.state
 
     # -- confirmation ----------------------------------------------
@@ -112,7 +158,8 @@ class IslandState:
         c = self._confirmation
         if c is None or cid != c["id"]:
             return None
-        if self._clock() > c["expires"]:
+        if not math.isfinite(self._clock()) \
+                or self._clock() > c["expires"]:
             self._confirmation = None
             if self.state == "waiting_confirmation":
                 self.state = "running" if self.task else "idle"
@@ -147,11 +194,16 @@ class IslandState:
     def view(self):
         self.tick()
         c = self._confirmation
-        if c and self._clock() > c["expires"]:
+        if c and (not math.isfinite(self._clock())
+                  or self._clock() > c["expires"]):
             self._confirmation = c = None
             if self.state == "waiting_confirmation":
                 self.state = "running" if self.task else "idle"
+        age = self._age_s()
         return {"state": self.state, "task": self.task, "step": self.step,
+                "last_update": self._last_beat, "age_s": age,
+                "freshness": self._freshness(age),
+                "progress_percent": None,  # no measurement, no percentage
                 "confirmation": ({"id": c["id"], "action": c["action"],
                                   "consequence": c["consequence"],
                                   "safe_label": c["safe_label"]}
