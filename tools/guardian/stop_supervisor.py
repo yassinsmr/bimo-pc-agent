@@ -131,8 +131,13 @@ def _pid_alive(pid):
 
 
 def _reap(pid):
+    # WNOHANG does not exist on Windows (waitpid there is a different
+    # contract): no flag, no reap attempt, never a crash.
+    wnohang = getattr(os, "WNOHANG", None)
+    if wnohang is None:
+        return
     try:
-        os.waitpid(pid, os.WNOHANG)
+        os.waitpid(pid, wnohang)
     except (ChildProcessError, OSError):
         pass
 
@@ -333,7 +338,12 @@ def _adopted(pre_children, proc_pid):
     runs in its own session and its escapees keep that session or take
     their own, so a process in our session is a concurrent host child,
     never an adopted orphan, and must never be signalled."""
-    own_session = os.getsid(0)
+    getsid = getattr(os, "getsid", None)  # POSIX only; absent Windows
+    if getsid is None:
+        # No sessions, no /proc, no subreaper adoption on Windows:
+        # the job object's KILL_ON_JOB_CLOSE is the orphan sweep.
+        return []
+    own_session = getsid(0)
     found = []
     for p in _my_children():
         if p in pre_children or p == proc_pid:
@@ -346,7 +356,13 @@ def _adopted(pre_children, proc_pid):
 
 def _sweep_adopted(pre_children, proc_pid, grace_s):
     """Kill adopted leftovers, reap them, return pids still alive.
-    Every signal is identity-verified: a reused pid is never killed."""
+    Every signal is identity-verified: a reused pid is never killed.
+    None where enumeration cannot run (Windows: no getsid//proc;
+    device retest 2027-01-01 crashed here after completion and ate
+    the terminal record): survivors unknown, the job object's
+    KILL_ON_JOB_CLOSE is the sweep, never a claimed []."""
+    if getattr(os, "getsid", None) is None:
+        return None
     leftovers = [(p, s) for p, s in _adopted(pre_children, proc_pid)
                  if _pid_alive(p)]
     for pid, start in leftovers:

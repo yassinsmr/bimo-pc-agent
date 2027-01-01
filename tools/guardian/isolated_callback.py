@@ -19,6 +19,7 @@ import os
 import pickle
 import select
 import signal
+import sys
 import time
 
 from contained_run import _alive, _children_map, _descendants, _prctl
@@ -202,6 +203,14 @@ def run_isolated(fn, args=(), kwargs=None, timeout_s=1.0, breaker=None):
     callback outlives the call.
     """
     kwargs = kwargs or {}
+    if sys.platform == "win32" or not hasattr(os, "fork"):
+        # Zero effect: fn never runs. Warden is fork/subreaper/
+        # setsid/killpg (all POSIX-only); Windows isolation is the
+        # job-object route, not this warden. Same gate as
+        # contained_run; ungated it crashed mid-call on device.
+        raise CallbackFailed(
+            "isolated_callback is Linux-only (os.fork/subreaper); "
+            "on Windows use windows_containment job objects")
     if breaker is not None and not breaker.allow():
         raise CircuitOpen("circuit open; callback not run")
     ctx = mp.get_context("fork")
