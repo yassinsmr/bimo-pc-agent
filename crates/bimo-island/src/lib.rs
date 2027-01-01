@@ -139,8 +139,17 @@ pub const ISLAND_MIN_PILL_H: f32 = 56.0;
 pub const GLASS_TRIAL_ENV: &str = "BIMO_GLASS_TRIAL";
 /// DWM_SYSTEMBACKDROP_TYPE value: DWMSBT_TRANSIENTWINDOW = 3.
 pub const GLASS_BACKDROP_TYPE: i32 = 3;
-/// Dim layer over the acrylic blur (never opaque, never clear).
-pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (0.04, 0.04, 0.06, 0.22);
+/// v4 light tint over the acrylic blur. Yassin verdict
+/// 2027-01-01 on v3: glass means transparent see-through, the
+/// island read black and the glass did not show (dark gradient
+/// 35% stacked on dark fill 22%). v4: light tint only, alpha
+/// 0.07, blurred backdrop colours/shapes show through; white
+/// text stays readable via a dark text shadow, not dark fill.
+pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 0.07);
+/// Accent acrylic gradient, ABGR byte order: alpha 0x1A (10%),
+/// white tint. Acrylic misbehaves at alpha 0 (predecessors raise
+/// it to 1); 10% keeps the blur visible without a grey wash.
+pub const GLASS_GRADIENT_ABGR: u32 = 0x1AFF_FFFF;
 
 pub fn glass_trial_enabled_from(value: Option<&str>) -> bool {
     value == Some("1")
@@ -706,6 +715,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         rim_brush: ID2D1SolidColorBrush,
         avatar_brush: ID2D1SolidColorBrush,
         text_brush: ID2D1SolidColorBrush,
+        shadow_brush: ID2D1SolidColorBrush,
+        glass: bool,
         title_format: IDWriteTextFormat,
         cause_format: IDWriteTextFormat,
     }
@@ -761,6 +772,14 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 let text_brush = target
                     .CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None)
                     .map_err(|e| format!("text brush: {e}"))?;
+                // v4 glass: dark text shadow carries readability
+                // over bright blurred backdrops, fill stays light.
+                let shadow_brush = target
+                    .CreateSolidColorBrush(
+                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.05, a: 0.65 },
+                        None,
+                    )
+                    .map_err(|e| format!("shadow brush: {e}"))?;
                 let dw_factory: IDWriteFactory =
                     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
                         .map_err(|e| format!("DWrite factory: {e}"))?;
@@ -771,6 +790,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     rim_brush,
                     avatar_brush,
                     text_brush,
+                    shadow_brush,
+                    glass,
                     title_format,
                     cause_format,
                 })
@@ -846,6 +867,24 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         bottom: top + pill_h * 0.55,
                     };
                     let title_w: Vec<u16> = title.encode_utf16().collect();
+                    if self.glass {
+                        for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                            let shadow_rect = D2D_RECT_F {
+                                left: title_rect.left + dx,
+                                right: title_rect.right + dx,
+                                top: title_rect.top + dy,
+                                bottom: title_rect.bottom + dy,
+                            };
+                            target.DrawText(
+                                &title_w,
+                                &self.title_format,
+                                &shadow_rect,
+                                &self.shadow_brush,
+                                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                DWRITE_MEASURING_MODE_NATURAL,
+                            );
+                        }
+                    }
                     target.DrawText(
                         &title_w,
                         &self.title_format,
@@ -861,6 +900,24 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         bottom: top + pill_h,
                     };
                     let cause_w: Vec<u16> = cause.encode_utf16().collect();
+                    if self.glass {
+                        for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                            let shadow_rect = D2D_RECT_F {
+                                left: cause_rect.left + dx,
+                                right: cause_rect.right + dx,
+                                top: cause_rect.top + dy,
+                                bottom: cause_rect.bottom + dy,
+                            };
+                            target.DrawText(
+                                &cause_w,
+                                &self.cause_format,
+                                &shadow_rect,
+                                &self.shadow_brush,
+                                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                DWRITE_MEASURING_MODE_NATURAL,
+                            );
+                        }
+                    }
                     target.DrawText(
                         &cause_w,
                         &self.cause_format,
@@ -941,13 +998,14 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 HWND,
                 *mut WindowCompositionAttribData,
             ) -> i32 = std::mem::transmute(proc);
-            // ACCENT_ENABLE_ACRYLICBLURBEHIND=4, WCA_ACCENT_POLICY=19,
-            // gradient ARGB dark at ~35% so blurred detail shows and
-            // white text survives bright backdrops.
+            // ACCENT_ENABLE_ACRYLICBLURBEHIND=4, WCA_ACCENT_POLICY=19.
+            // v4: light gradient at 10% alpha (ABGR) so blurred
+            // backdrop detail shows through as real glass; flags 0
+            // for acrylic (window-vibrancy predecessor fix).
             let mut policy = AccentPolicy {
                 state: 4,
-                flags: 2,
-                gradient: 0x590A0A10,
+                flags: 0,
+                gradient: crate::GLASS_GRADIENT_ABGR,
                 animation: 0,
             };
             let mut data = WindowCompositionAttribData {
@@ -1301,6 +1359,18 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
         let _ = std::io::stdout().flush();
         present_surface(IslandState::Resting, "BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل");
         std::thread::sleep(Duration::from_secs(12));
+        // Hold mode: keep the island live top-centre for Yassin's
+        // eye verdict until the process is stopped externally.
+        if std::env::var("BIMO_GLASS_HOLD").ok().as_deref() == Some("1") {
+            println!("phase=hold");
+            let _ = std::io::stdout().flush();
+            loop {
+                for (state, title, cause, _) in phases {
+                    present_surface(state, title, cause);
+                    std::thread::sleep(Duration::from_secs(6));
+                }
+            }
+        }
         println!("phase=done");
         let _ = std::io::stdout().flush();
         0
@@ -2002,12 +2072,18 @@ mod mailbox_island_tests {
         assert!(!glass_trial_enabled_from(Some("0")));
         assert!(!glass_trial_enabled_from(Some("true")));
         assert!(glass_trial_enabled_from(Some("1")));
-        // Trial fill is a dim layer over compositor acrylic: alpha
-        // strictly between clear and opaque so blurred backdrop
-        // detail shows through, dark enough for white text.
+        // v4 (Yassin verdict 2027-01-01: v3 read black, glass did
+        // not show): fill is a LIGHT tint only, alpha <= 0.10, so
+        // blurred backdrop colours/shapes show through; text
+        // readability comes from a text shadow, not a dark fill.
         let (r, g, b, a) = GLASS_TRIAL_FILL_RGBA;
-        assert!(a > 0.12 && a < 0.45, "alpha {a}");
-        assert!(r < 0.15 && g < 0.15 && b < 0.2);
+        assert!(a > 0.0 && a <= 0.10, "alpha {a}");
+        assert!(r > 0.8 && g > 0.8 && b > 0.8, "light tint {r} {g} {b}");
+        // Accent gradient ABGR: alpha byte <= 0x26 (15%), light
+        // tint, never the v3 dark 0x59 stack that read black.
+        let grad_alpha = (GLASS_GRADIENT_ABGR >> 24) & 0xff;
+        assert!(grad_alpha >= 1 && grad_alpha <= 0x26, "grad alpha {grad_alpha:#x}");
+        assert_eq!(GLASS_GRADIENT_ABGR & 0x00ff_ffff, 0x00ff_ffff);
         // Documented DWM backdrop: transient window = Desktop Acrylic.
         assert_eq!(GLASS_BACKDROP_TYPE, 3);
         assert_eq!(GLASS_TRIAL_ENV, "BIMO_GLASS_TRIAL");
