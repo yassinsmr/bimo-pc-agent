@@ -144,6 +144,24 @@ class BundleHolesTest(unittest.TestCase):
         os.makedirs(os.path.join(self.dest, "one_path.py"))
         self.refused("NOT_REGULAR", bundle.verify_bundle, self.dest)
 
+    def test_dir_open_permission_error_named_refusal(self):
+        # Windows: os.open on a directory raises PermissionError
+        # instead of returning an fd fstat can reject (device
+        # 2027-01-01: 164 run, this 1 error unnamed).
+        from unittest import mock
+        os.remove(os.path.join(self.dest, "one_path.py"))
+        os.makedirs(os.path.join(self.dest, "one_path.py"))
+        real_open = os.open
+
+        def windows_open(path, flags, *a, **kw):
+            if os.path.isdir(path):
+                raise PermissionError(13, "Permission denied", path)
+            return real_open(path, flags, *a, **kw)
+
+        with mock.patch.object(bundle.os, "open", windows_open):
+            self.refused("NOT_REGULAR", bundle.verify_bundle,
+                         self.dest)
+
     # -- manifest shape / self-reference --------------------------------
     def test_manifest_extra_key_refused(self):
         man = self.manifest()

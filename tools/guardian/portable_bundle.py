@@ -51,7 +51,18 @@ def _sha256_file(path):
     if os.path.islink(path):
         raise BundleRefused(f"SYMLINK: {os.path.basename(path)}")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        # Windows refuses os.open on a directory with
+        # PermissionError instead of returning an fd fstat can
+        # reject; a vanished/unreadable file is likewise a named
+        # refusal, never a raw crash.
+        if not os.path.isfile(path):
+            raise BundleRefused(
+                f"NOT_REGULAR: {os.path.basename(path)}")
+        raise BundleRefused(
+            f"UNREADABLE: {os.path.basename(path)}: {exc}")
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise BundleRefused(
@@ -63,8 +74,18 @@ def _sha256_file(path):
                 break
             digest.update(chunk)
         return digest.hexdigest()
+    except OSError as exc:
+        raise BundleRefused(
+            f"UNREADABLE: {os.path.basename(path)}: {exc}")
     finally:
         os.close(fd)
+
+
+def _listdir(path):
+    try:
+        return os.listdir(path)
+    except OSError as exc:
+        raise BundleRefused(f"UNREADABLE: {path}: {exc}")
 
 
 def _check_name(name):
@@ -99,7 +120,7 @@ def _check_head(head):
 
 def _guardian_files(src):
     names = []
-    for name in sorted(os.listdir(src)):
+    for name in sorted(_listdir(src)):
         if not name.lower().endswith(".py"):
             continue
         path = os.path.join(src, name)
@@ -126,7 +147,7 @@ def build_bundle(src, dest, head):
         raise BundleRefused("DEST_INSIDE_SOURCE: dest inside source")
     if os.path.islink(dest):
         raise BundleRefused("SYMLINK: destination is a link")
-    if os.path.isdir(dest) and os.listdir(dest):
+    if os.path.isdir(dest) and _listdir(dest):
         raise BundleRefused("DEST_NOT_EMPTY: destination not empty")
     names = _guardian_files(src_real)
     files = {name: _sha256_file(os.path.join(src_real, name))
@@ -135,7 +156,11 @@ def build_bundle(src, dest, head):
                 "bundle_hash": bundle_hash(head, files)}
     # Preflight done; only now create and fill the destination.
     parent = os.path.dirname(dest_real) or "."
-    staging = tempfile.mkdtemp(prefix=".bundle-staging-", dir=parent)
+    try:
+        staging = tempfile.mkdtemp(prefix=".bundle-staging-",
+                                   dir=parent)
+    except OSError as exc:
+        raise BundleRefused(f"BUILD_FAILED: {exc}")
     try:
         for name in names:
             shutil.copyfile(os.path.join(src_real, name),
@@ -151,6 +176,12 @@ def build_bundle(src, dest, head):
         if os.path.isdir(dest_real):
             os.rmdir(dest_real)
         os.rename(staging, dest_real)
+    except BundleRefused:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    except OSError as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise BundleRefused(f"BUILD_FAILED: {exc}")
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -173,7 +204,11 @@ def _load_manifest(folder):
         raise BundleRefused("SYMLINK: manifest is a link")
     if not os.path.isfile(path):
         raise BundleRefused("MANIFEST_MISSING: no manifest.json")
-    if os.path.getsize(path) > MAX_MANIFEST_BYTES:
+    try:
+        size = os.path.getsize(path)
+    except OSError as exc:
+        raise BundleRefused(f"MANIFEST_MALFORMED: {exc}")
+    if size > MAX_MANIFEST_BYTES:
         raise BundleRefused("MANIFEST_TOO_LARGE: manifest over 1MiB")
     try:
         with open(path) as fh:
@@ -220,7 +255,7 @@ def verify_bundle(folder, expected_bundle_hash=None, expected_head=None):
         raise BundleRefused(
             "BUNDLE_HASH_MISMATCH: differs from reference hash")
     present = set()
-    for name in sorted(os.listdir(folder)):
+    for name in sorted(_listdir(folder)):
         if name == MANIFEST_NAME:
             continue
         path = os.path.join(folder, name)
