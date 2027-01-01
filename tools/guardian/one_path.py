@@ -101,7 +101,9 @@ def replay(ledger_path, feed=None):
 
 def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
                  heat_limit_c=85.0, feed=None, grace_s=2.0, card_run=None,
-                 card_action=None, heat_source=None, heat_max_age_s=10.0):
+                 card_action=None, heat_source=None, heat_max_age_s=10.0,
+                 card_step=None, card_evidence=None, card_now=None,
+                 windows_job_factory=None):
     """Run argv through ledger + supervisor + island, or refuse.
 
     Returns (SupervisedResult, feed). Raises HeatGateRefused before
@@ -156,8 +158,14 @@ def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
     if heat_c > heat_limit_c:
         raise HeatGateRefused(
             f"heat {heat_c}C over limit {heat_limit_c}C; refusing")
+    # Step gate last, after scope and heat: a heat refusal must not
+    # consume the pinned step, and a duplicate/unknown step refuses
+    # before any intent is written (zero effect).
+    if card_run is not None and card_step is not None:
+        card_run.start_step(card_step, card_evidence, now=card_now)
     with DurableLedger(ledger_path) as ledger:
         result = run_supervised(
             ledger, task, argv, timeout_s, grace_s=grace_s,
-            on_record=lambda rec: project_record(feed, rec))
+            on_record=lambda rec: project_record(feed, rec),
+            windows_job_factory=windows_job_factory)
     return result, feed
