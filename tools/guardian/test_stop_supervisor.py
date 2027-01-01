@@ -51,7 +51,10 @@ def test_sigterm_ignoring_task_killed():
     with DurableLedger(p) as led:
         r = run_supervised(led, "stubborn", [PY, "-c", code],
                            timeout_s=0.5, grace_s=0.5)
-    assert r.status == "stopped" and r.returncode == -9
+    assert r.status == "stopped"
+    # POSIX escalation is SIGKILL (-9); Windows job terminate
+    # reports its exit code (1), never a signal number.
+    assert r.returncode == (1 if sys.platform == "win32" else -9)
     assert not os.path.exists(effect)
 
 def test_spawn_failure_recorded():
@@ -66,16 +69,32 @@ def test_spawn_failure_recorded():
     assert events(p) == [("intent", None), ("end", "error")]
 
 def _alive(pid):
+    if sys.platform == "win32":
+        from windows_containment import ProcessWaiter
+        try:
+            waiter = ProcessWaiter(pid)
+        except Exception:
+            return False
+        try:
+            return waiter.poll() is None
+        finally:
+            waiter.close()
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
+    except PermissionError:
+        return True
     return True
+
 
 def test_setsid_grandchild_stopped_too():
     d, p = setup()
     pidfile = os.path.join(d, "grandchild.pid")
-    grandchild = ("import os, time; os.setsid(); "
+    # POSIX escape is setsid; on Windows the grandchild simply
+    # spawns inside the job and TerminateJobObject must sweep it.
+    escape = "" if sys.platform == "win32" else "os.setsid(); "
+    grandchild = ("import os, time; " + escape +
                   f"open({pidfile!r}, 'w').write(str(os.getpid())); "
                   "time.sleep(30)")
     code = (f"import subprocess, sys, time; "
@@ -92,7 +111,9 @@ def test_setsid_grandchild_stopped_too():
         time.sleep(0.1)
     assert not _alive(gpid), "setsid grandchild survived the stop"
     end = DurableLedger.read(p)[-1]
-    assert end["group_survivors"] is False
+    # No process groups on Windows: unknown (None), never False.
+    assert end["group_survivors"] is (
+        None if sys.platform == "win32" else False)
 
 def test_supervisor_death_kills_child():
     import signal, subprocess
@@ -118,7 +139,13 @@ def test_supervisor_death_kills_child():
             time.sleep(0.1)
         cpid = int(open(pidfile).read())
         assert _alive(cpid)
-        sup.send_signal(signal.SIGKILL)  # supervisor dies hard
+        # Supervisor dies hard: SIGKILL on POSIX (PDEATHSIG kills
+        # the child), TerminateProcess on Windows (job handle
+        # closes with the process, KILL_ON_JOB_CLOSE sweeps).
+        if sys.platform == "win32":
+            sup.kill()
+        else:
+            sup.send_signal(signal.SIGKILL)
         sup.wait()
         for _ in range(50):
             if not _alive(cpid):
@@ -166,6 +193,14 @@ def test_started_record_binds_pid_identity():
     started = [r for r in recs if r["event"] == "started"][0]
     assert started["gen"] == recs[0]["seq"]
     assert isinstance(started["pid"], int)
+    if sys.platform == "win32":
+        # No /proc identity on Windows: recorded honestly as None,
+        # and identity matching never claims a bare pid.
+        assert started["pid_start_time"] is None
+        assert _proc_start_time(os.getpid()) is None
+        assert not _identity_matches(os.getpid(), 12345)
+        assert not _identity_matches(os.getpid(), None)
+        return
     assert isinstance(started["pid_start_time"], int)
     # identity check: own pid matches its real start time, not a fake one
     assert _identity_matches(os.getpid(), _proc_start_time(os.getpid()))

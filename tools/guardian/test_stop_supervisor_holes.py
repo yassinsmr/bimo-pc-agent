@@ -40,6 +40,16 @@ def events(p):
 
 
 def _alive(pid):
+    if sys.platform == "win32":
+        from windows_containment import ProcessWaiter
+        try:
+            waiter = ProcessWaiter(pid)
+        except Exception:
+            return False
+        try:
+            return waiter.poll() is None
+        finally:
+            waiter.close()
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -47,6 +57,7 @@ def _alive(pid):
     except PermissionError:
         return True
     return True
+
 
 
 def test_bad_timeout_refused_zero_effect():
@@ -139,7 +150,7 @@ def test_group_survivors_permission_error_is_not_clear():
     class FakeProc:
         pid = 999999
 
-    orig = os.killpg
+    orig = getattr(os, "killpg", None)  # absent on Windows
 
     def deny(pid, sig):
         raise PermissionError("group exists, not ours")
@@ -148,7 +159,10 @@ def test_group_survivors_permission_error_is_not_clear():
     try:
         assert _group_survivors(FakeProc(), 0.1) is True
     finally:
-        os.killpg = orig
+        if orig is None:
+            del os.killpg
+        else:
+            os.killpg = orig
 
 
 if __name__ == "__main__":

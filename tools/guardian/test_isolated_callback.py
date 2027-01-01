@@ -1,5 +1,6 @@
 """Tests for isolated_callback: blocking neighbour cannot stall caller."""
 import os
+import sys
 import time
 
 from isolated_callback import (CallbackFailed, CircuitBreaker, CircuitOpen,
@@ -106,6 +107,19 @@ def test_half_open_trial_failure_reopens():
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        # Fork warden refuses zero-effect on Windows; every call
+        # below would be that same refusal, so prove it once here
+        # (job-object isolation is covered by the windows tests).
+        ran = []
+        try:
+            run_isolated(lambda: ran.append(1), timeout_s=1.0)
+            raise AssertionError("win32 warden ran the callback")
+        except CallbackFailed:
+            pass
+        assert ran == []
+        print("isolated_callback win32 refusal 1/1")
+        raise SystemExit(0)
     test_fast_returns_value()
     test_blocking_is_cut_and_caller_continues()
     test_throwing_is_recorded_failure_not_crash()

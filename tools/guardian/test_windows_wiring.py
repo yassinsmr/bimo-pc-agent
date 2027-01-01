@@ -123,12 +123,15 @@ def _main():
         assert records[-1]["status"] == "error"
         assert "assign failed" in records[-1]["error"]
     n += 1
-    # 6. Linux path unchanged: no job, containment stays subreaper or
-    #    unavailable, clean run still ok.
+    # 6. No factory: platform path unchanged -- subreaper/unavailable
+    #    on Linux, the real windows-job on Windows; clean run ok.
     with tempfile.TemporaryDirectory() as tmp:
         result, records, _ = run(tmp, [PY, "-c", "pass"], 5)
         assert result.status == "ok"
-        assert result.containment in ("subreaper", "unavailable")
+        if sys.platform == "win32":
+            assert result.containment == "windows-job", result
+        else:
+            assert result.containment in ("subreaper", "unavailable")
     n += 1
     print(f"windows_wiring {n}/{n}")
 

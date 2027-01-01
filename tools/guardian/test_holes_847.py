@@ -96,11 +96,31 @@ def test_invalid_heat_refuses_before_intent():
 
 
 def test_callback_grandchild_swept_on_return():
+    if sys.platform == "win32":
+        # Windows equivalent: the fork warden refuses zero-effect
+        # (job objects are the Windows route), callback never runs.
+        ran = []
+        try:
+            run_isolated(lambda: ran.append(1), timeout_s=5.0)
+            raise AssertionError("win32 warden ran the callback")
+        except CallbackFailed:
+            pass
+        assert ran == []
+        return
     pid = run_isolated(spawn_grandchild_and_return, timeout_s=5.0)
     assert _wait_dead(pid), f"grandchild {pid} survived callback return"
 
 
 def test_callback_grandchild_swept_on_timeout():
+    if sys.platform == "win32":
+        ran = []
+        try:
+            run_isolated(lambda: ran.append(1), timeout_s=0.5)
+            raise AssertionError("win32 warden ran the callback")
+        except CallbackFailed:
+            pass
+        assert ran == []
+        return
     with tempfile.TemporaryDirectory() as tmp:
         pid_file = os.path.join(tmp, "pid")
         os.environ["GRANDCHILD_PID_FILE"] = pid_file

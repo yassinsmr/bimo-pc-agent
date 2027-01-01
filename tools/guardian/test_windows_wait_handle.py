@@ -85,7 +85,10 @@ class _WaitpidWaiter:
         pass
 
 
-@unittest.skipUnless(hasattr(os, "waitpid"), "POSIX simulation host")
+# POSIX: waitpid stand-in waiter. Windows: the real ProcessWaiter
+# (os.waitpid exists there but WNOHANG/SIGKILL do not, so the
+# stand-in itself was the device failure; fake job + suspended
+# child + real resume/waiter is the Windows equivalent proof).
 class ClobberedWaitTest(unittest.TestCase):
     def setUp(self):
         subprocess.Popen = _ClobberedHandlePopen
@@ -103,7 +106,9 @@ class ClobberedWaitTest(unittest.TestCase):
                 result = run_supervised(
                     ledger, "t", argv, timeout_s,
                     windows_job_factory=lambda: WindowsJob(k32=fake),
-                    windows_waiter_factory=_WaitpidWaiter, **kw)
+                    windows_waiter_factory=(
+                        None if sys.platform == "win32"
+                        else _WaitpidWaiter), **kw)
             return result, DurableLedger.read(path)
 
     def test_real_exit_code_despite_winerror6_wait(self):

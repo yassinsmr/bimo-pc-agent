@@ -30,11 +30,11 @@ class NoGetsidSweep(unittest.TestCase):
         return DurableLedger(self._path)
 
     def test_adopted_no_getsid_returns_empty_not_crash(self):
-        with mock.patch.object(os, "getsid", None):
+        with mock.patch.object(os, "getsid", None, create=True):
             self.assertEqual(stop_supervisor._adopted(set(), 999999), [])
 
     def test_sweep_no_getsid_survivors_unknown_none(self):
-        with mock.patch.object(os, "getsid", None):
+        with mock.patch.object(os, "getsid", None, create=True):
             self.assertIsNone(
                 stop_supervisor._sweep_adopted(set(), 999999, 0.1))
 
@@ -44,7 +44,7 @@ class NoGetsidSweep(unittest.TestCase):
 
     def test_clean_exit_no_getsid_terminal_record_lands(self):
         ledger = self._ledger()
-        with mock.patch.object(os, "getsid", None):
+        with mock.patch.object(os, "getsid", None, create=True):
             result = run_supervised(
                 ledger, "t", [PY, "-c", "pass"], timeout_s=10)
         self.assertEqual(result.status, "ok")
@@ -54,7 +54,7 @@ class NoGetsidSweep(unittest.TestCase):
 
     def test_timeout_no_getsid_terminal_record_lands(self):
         ledger = self._ledger()
-        with mock.patch.object(os, "getsid", None):
+        with mock.patch.object(os, "getsid", None, create=True):
             result = run_supervised(
                 ledger, "t",
                 [PY, "-c", "import time; time.sleep(30)"],
