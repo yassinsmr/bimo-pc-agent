@@ -19,13 +19,22 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 
 MANIFEST_NAME = "manifest.json"
 FORMAT = "bimo-portable-bundle/1"
-_HEAD_RE = re.compile(r"^[0-9a-f]{40}$")
-_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_HEAD_RE = re.compile(r"[0-9a-f]{40}")
+_HASH_RE = re.compile(r"[0-9a-f]{64}")
+# Visible plain filenames only: no drive/colon/ADS, no newline or
+# space (bundle-hash line forgery), no hidden leading dot, no
+# trailing dot/space Windows would strip.
+_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.py")
+_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{p}{n}" for p in ("COM", "LPT") for n in range(1, 10)}
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_FILES = 10000
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -37,11 +46,42 @@ class BundleRefused(Exception):
 
 
 def _sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
+    # Hash-time check, not just list-time: a file swapped for a
+    # symlink/directory between listing and hashing refuses named.
+    if os.path.islink(path):
+        raise BundleRefused(f"SYMLINK: {os.path.basename(path)}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise BundleRefused(
+                f"NOT_REGULAR: {os.path.basename(path)}")
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
             digest.update(chunk)
-    return digest.hexdigest()
+        return digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def _check_name(name):
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name) \
+            or name.split(".")[0].upper() in _RESERVED:
+        raise BundleRefused(f"PATH_ESCAPE: {name!r}")
+
+
+def _check_case_collisions(names):
+    seen = {}
+    for name in names:
+        folded = name.casefold()
+        if folded in seen:
+            raise BundleRefused(
+                f"CASE_COLLISION: {seen[folded]} vs {name} "
+                "(same file on Windows)")
+        seen[folded] = name
 
 
 def bundle_hash(head, files):
@@ -52,7 +92,7 @@ def bundle_hash(head, files):
 
 
 def _check_head(head):
-    if not isinstance(head, str) or not _HEAD_RE.match(head):
+    if not isinstance(head, str) or not _HEAD_RE.fullmatch(head):
         raise BundleRefused(
             "BAD_HEAD: head fingerprint must be 40 lowercase hex")
 
@@ -60,13 +100,16 @@ def _check_head(head):
 def _guardian_files(src):
     names = []
     for name in sorted(os.listdir(src)):
-        if not name.endswith(".py"):
+        if not name.lower().endswith(".py"):
             continue
         path = os.path.join(src, name)
+        _check_name(name)
         if os.path.islink(path):
             raise BundleRefused(f"SYMLINK: {name} in source")
-        if os.path.isfile(path):
-            names.append(name)
+        if not os.path.isfile(path):
+            raise BundleRefused(f"NOT_REGULAR: {name} in source")
+        names.append(name)
+    _check_case_collisions(names)
     if not names:
         raise BundleRefused("EMPTY_SOURCE: no .py files in source")
     return names
@@ -130,6 +173,8 @@ def _load_manifest(folder):
         raise BundleRefused("SYMLINK: manifest is a link")
     if not os.path.isfile(path):
         raise BundleRefused("MANIFEST_MISSING: no manifest.json")
+    if os.path.getsize(path) > MAX_MANIFEST_BYTES:
+        raise BundleRefused("MANIFEST_TOO_LARGE: manifest over 1MiB")
     try:
         with open(path) as fh:
             manifest = json.load(
@@ -139,17 +184,19 @@ def _load_manifest(folder):
     except (ValueError, OSError) as exc:
         raise BundleRefused(f"MANIFEST_MALFORMED: {exc}")
     if not isinstance(manifest, dict) \
+            or set(manifest) != {"format", "head", "files",
+                                 "bundle_hash"} \
             or manifest.get("format") != FORMAT \
             or not isinstance(manifest.get("files"), dict) \
-            or not manifest["files"]:
+            or not manifest["files"] \
+            or len(manifest["files"]) > MAX_FILES:
         raise BundleRefused("MANIFEST_MALFORMED: bad shape")
+    _check_case_collisions(manifest["files"])
     _check_head(manifest.get("head"))
     for name, digest in manifest["files"].items():
-        if not isinstance(name, str) or not name.endswith(".py") \
-                or name != os.path.basename(name) \
-                or "/" in name or "\\" in name or name in (".", ".."):
-            raise BundleRefused(f"PATH_ESCAPE: {name!r} in manifest")
-        if not isinstance(digest, str) or not _HASH_RE.match(digest):
+        _check_name(name)
+        if not isinstance(digest, str) \
+                or not _HASH_RE.fullmatch(digest):
             raise BundleRefused(
                 f"MANIFEST_MALFORMED: bad hash for {name}")
     if manifest.get("bundle_hash") != bundle_hash(
@@ -160,6 +207,8 @@ def _load_manifest(folder):
 
 
 def verify_bundle(folder, expected_bundle_hash=None, expected_head=None):
+    if os.path.islink(folder):
+        raise BundleRefused("SYMLINK: bundle folder is a link")
     if not os.path.isdir(folder):
         raise BundleRefused("FOLDER_MISSING: not a folder")
     manifest = _load_manifest(folder)
