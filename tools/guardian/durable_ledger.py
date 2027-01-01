@@ -30,8 +30,10 @@ Guarantees, each covered by test_durable_ledger.py:
   refused. The fence is rebuilt from the chain on open, so it survives
   a restart. "gen" is a reserved key: plain append() cannot forge it.
 """
+import copy
 import hashlib
 import json
+import math
 import os
 import time
 
@@ -53,12 +55,55 @@ class LedgerCorrupt(Exception):
 
 def _canonical(rec):
     return json.dumps(rec, sort_keys=True, ensure_ascii=False,
-                      separators=(",", ":")).encode("utf-8")
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _validate_value(v):
+    if v is None or isinstance(v, (bool, str)):
+        return
+    if isinstance(v, int):
+        return
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError("non-finite float in event")
+        return
+    if isinstance(v, list):
+        for item in v:
+            _validate_value(item)
+        return
+    if isinstance(v, dict):
+        for k, item in v.items():
+            if not isinstance(k, str):
+                raise ValueError("event keys must be strings")
+            _validate_value(item)
+        return
+    raise ValueError(f"event value of type {type(v).__name__} "
+                     "does not round-trip exactly")
+
+
+def _validate_event(event):
+    """Non-empty dict, string keys, values that reload identically.
+
+    Without this, nan/inf wrote non-JSON tokens, tuples reloaded as
+    lists and int keys as strings -- the stored record silently
+    differed from the appended one while the hash still verified.
+    """
+    if not isinstance(event, dict) or not event:
+        raise ValueError("event must be a non-empty dict")
+    clash = _RESERVED & event.keys()
+    if clash:
+        raise ValueError(f"reserved keys in event: {sorted(clash)}")
+    _validate_value(event)
+    return copy.deepcopy(event)
 
 
 def _digest(prev, rec_without_hash):
     return hashlib.sha256(prev.encode("utf-8") + b"\n"
                           + _canonical(rec_without_hash)).hexdigest()
+
+
+def _reject_constant(name):
+    raise ValueError(f"non-JSON constant {name} in record")
 
 
 def _scan(path):
@@ -81,14 +126,21 @@ def _scan(path):
         chunk = raw[offset:end]
         is_last = end == len(raw)
         try:
-            rec = json.loads(chunk.decode("utf-8"))
+            def _no_dupes(pairs):
+                keys = [k for k, _v in pairs]
+                if len(set(keys)) != len(keys):
+                    raise ValueError("duplicate keys in record")
+                return dict(pairs)
+            rec = json.loads(chunk.decode("utf-8"),
+                             object_pairs_hook=_no_dupes,
+                             parse_constant=_reject_constant)
             if not isinstance(rec, dict):
                 raise ValueError("record is not an object")
             h = rec["hash"]
             body = {k: v for k, v in rec.items() if k != "hash"}
-            if rec["seq"] != len(records) + 1:
+            if type(rec["seq"]) is not int or rec["seq"] != len(records) + 1:
                 raise ValueError(f"seq {rec['seq']} != {len(records) + 1}")
-            if rec["prev"] != prev:
+            if not isinstance(rec["prev"], str) or rec["prev"] != prev:
                 raise ValueError("prev does not match previous hash")
             if _digest(prev, body) != h:
                 raise ValueError("hash mismatch")
@@ -116,6 +168,7 @@ def _pid_alive(pid):
 
 class DurableLedger:
     def __init__(self, path):
+        self._closed = False
         self.path = path
         self._lock_path = path + ".lock"
         self._stale_pid = self._acquire_lock()
@@ -168,6 +221,8 @@ class DurableLedger:
             except FileNotFoundError:
                 continue  # released between checks; retry creation
             pid = int(raw) if raw.isdigit() else None
+            if pid is not None and not 1 <= pid <= 4194304:
+                pid = None  # implausible: unreadable, never kill() it
             if pid is not None and _pid_alive(pid):
                 raise LedgerLocked(
                     f"writer pid {pid} holds {self._lock_path}; refusing")
@@ -185,12 +240,22 @@ class DurableLedger:
     # -- lifecycle -----------------------------------------------------
     def _release_lock(self):
         try:
-            os.unlink(self._lock_path)
+            # Only remove our own lock: if a successor took over, its
+            # lock must survive our close.
+            if open(self._lock_path).read().strip() == str(os.getpid()):
+                os.unlink(self._lock_path)
         except FileNotFoundError:
             pass
 
     def close(self):
+        self._closed = True
         self._release_lock()
+
+    def _require_open(self):
+        if self._closed:
+            raise ValueError(
+                "ledger is closed; refusing write that could "
+                "interleave with the next writer")
 
     def __enter__(self):
         return self
@@ -221,15 +286,11 @@ class DurableLedger:
 
     # -- writing -------------------------------------------------------
     def append(self, event):
+        self._require_open()
         if self._tail:
             raise LedgerCorrupt(
                 "torn tail present; call recover_tail() before appending")
-        if not isinstance(event, dict) or not event:
-            raise ValueError("event must be a non-empty dict")
-        clash = _RESERVED & event.keys()
-        if clash:
-            raise ValueError(f"reserved keys in event: {sorted(clash)}")
-        rec = dict(event)
+        rec = _validate_event(event)
         rec["seq"] = len(self._records) + 1
         rec["prev"] = self._prev
         rec["hash"] = _digest(self._prev, rec)
@@ -252,20 +313,26 @@ class DurableLedger:
         from an earlier run cannot write into a finished task, and a
         task gets exactly one terminal ("end") record.
         """
-        if gen not in self._open_gens:
+        self._require_open()
+        if type(gen) is not int or gen not in self._open_gens:
             raise GenerationClosed(
-                f"generation {gen} is not open; refusing append")
-        rec_event = dict(event)
+                f"generation {gen!r} is not open; refusing append")
+        if type(terminal) is not bool:
+            raise ValueError("terminal must be a bool")
+        rec_event = _validate_event(event)
+        name = rec_event.get("event")
+        if terminal and name != "end":
+            # The rebuilt fence only closes on "end"; a terminal under
+            # another name reopened after restart (second terminal).
+            raise ValueError("terminal record must be event 'end'")
+        if not terminal and name in ("end", "intent"):
+            raise ValueError(
+                f"non-terminal generation record cannot be {name!r}")
         rec_event["gen"] = gen
-        # append() would reject the reserved key; write via the same
-        # path with the fence key already vetted here.
-        clash = (_RESERVED - {"gen"}) & rec_event.keys()
-        if clash:
-            raise ValueError(f"reserved keys in event: {sorted(clash)}")
         if self._tail:
             raise LedgerCorrupt(
                 "torn tail present; call recover_tail() before appending")
-        rec = dict(rec_event)
+        rec = rec_event
         rec["seq"] = len(self._records) + 1
         rec["prev"] = self._prev
         rec["hash"] = _digest(self._prev, rec)
@@ -287,6 +354,7 @@ class DurableLedger:
         Returns the quarantine path. The recovery itself is appended as a
         normal record, so the repair is part of the chain, not silent.
         """
+        self._require_open()
         if not self._tail:
             raise LedgerCorrupt("no torn tail to recover")
         quarantine = None
