@@ -15,6 +15,9 @@ fn main() {
     // Windows proof gate: --gate [--gate-out path]
     // Runs the draw experiment on a real Windows host and exits with
     // the gate verdict (0 pass / 1 fail / 2 could not run).
+    if args.iter().any(|a| a == "--glass-trial") {
+        std::process::exit(bimo_island::run_glass_trial());
+    }
     if args.iter().any(|a| a == "--gate") {
         let out = args
             .windows(2)

@@ -126,6 +126,42 @@ pub const ISLAND_TEXT_RGBA: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 1.0);
 pub const ISLAND_MIN_PILL_W: f32 = 360.0;
 pub const ISLAND_MIN_PILL_H: f32 = 56.0;
 
+/// Glass trial (Yassin order 2027-01-01: start the glass trial now).
+/// Opt-in only: the black island stays the default until his blind
+/// eye verdict on real captures (Council 128). Predecessors: the
+/// documented Windows 11 route is DWM system backdrop
+/// DWMSBT_TRANSIENTWINDOW (Desktop Acrylic, real compositor
+/// blur-behind) + frame extended into the client area + a
+/// translucent dim fill so white text survives bright backdrops;
+/// undocumented SetWindowCompositionAttribute acrylic is declined.
+/// Mica is wallpaper-tinted and opaque-ish, wrong for an overlay
+/// that must blur what is actually behind it.
+pub const GLASS_TRIAL_ENV: &str = "BIMO_GLASS_TRIAL";
+/// DWM_SYSTEMBACKDROP_TYPE value: DWMSBT_TRANSIENTWINDOW = 3.
+pub const GLASS_BACKDROP_TYPE: i32 = 3;
+/// Dim layer over the acrylic blur (never opaque, never clear).
+pub const GLASS_TRIAL_FILL_RGBA: (f32, f32, f32, f32) = (0.04, 0.04, 0.06, 0.42);
+
+pub fn glass_trial_enabled_from(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+pub fn glass_trial_enabled() -> bool {
+    glass_trial_enabled_from(std::env::var(GLASS_TRIAL_ENV).ok().as_deref())
+}
+
+/// Painted pill rectangle (left, top, right, bottom) inside the
+/// window: single geometry shared by the Direct2D draw and the
+/// window region that clips the acrylic backdrop to the capsule,
+/// so blur never shows as a rectangle around the island.
+pub fn pill_rect(geo: IslandGeometry, win_w: f32, win_h: f32) -> (f32, f32, f32, f32) {
+    let pill_w = geo.width.max(ISLAND_MIN_PILL_W).min(win_w);
+    let pill_h = geo.height.max(ISLAND_MIN_PILL_H).min(win_h - 10.0);
+    let left = (win_w - pill_w) / 2.0;
+    let top = win_h - 10.0 - pill_h;
+    (left, top, left + pill_w, top + pill_h)
+}
+
 /// Monday-entry step 2 (cycle 545): honest island surface derived
 /// ONLY from the in-PC mailbox ledger state. No fabricated content:
 /// Idle rests, an unreviewed proposal shows Working (the other
@@ -598,6 +634,22 @@ pub fn run_gate(out_path: Option<&str>) -> i32 {
     windows_impl::run_gate(out_path)
 }
 
+/// Glass trial sequence for the capture set: collapsed, expanded,
+/// alert, expand morph (fast then ease-out), collapse morph (slow
+/// then accelerate), idle hold. Prints one phase line per phase so
+/// the capture script can sync full-screen shots. Display only;
+/// execution stays disabled. Non-Windows: refuses named.
+#[cfg(not(windows))]
+pub fn run_glass_trial() -> i32 {
+    eprintln!("glass trial requires a real Windows host");
+    3
+}
+
+#[cfg(windows)]
+pub fn run_glass_trial() -> i32 {
+    windows_impl::run_glass_trial()
+}
+
 #[cfg(not(windows))]
 pub fn run_gate(_out_path: Option<&str>) -> i32 {
     eprintln!("gate requires a real Windows host (use the GitHub Actions workflow)");
@@ -607,8 +659,8 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 #[cfg(windows)]
 mod windows_impl {
     use super::{
-        GlassSpec, IslandGeometry, IslandState, ISLAND_FILL_RGBA, ISLAND_MIN_PILL_H,
-        ISLAND_MIN_PILL_W, ISLAND_TEXT_RGBA,
+        glass_trial_enabled, pill_rect, GlassSpec, IslandGeometry, IslandState,
+        GLASS_TRIAL_FILL_RGBA, ISLAND_FILL_RGBA, ISLAND_TEXT_RGBA,
     };
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
@@ -617,9 +669,14 @@ mod windows_impl {
     use windows::Win32::Graphics::Direct2D::Common::*;
     use windows::Win32::Graphics::Direct2D::*;
     use windows::Win32::Graphics::DirectWrite::*;
-    use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows::Win32::Graphics::Dwm::{
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMSBT_TRANSIENTWINDOW,
+    };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN};
-    use windows::Win32::Graphics::Gdi::UpdateWindow;
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateEllipticRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, UpdateWindow, RGN_OR,
+    };
     use windows::Win32::Graphics::Imaging::*;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -680,18 +737,19 @@ mod windows_impl {
     }
 
     impl CapsulePainter {
-        fn new(target: &ID2D1RenderTarget, spec: &GlassSpec) -> Result<Self, String> {
+        fn new(target: &ID2D1RenderTarget, spec: &GlassSpec, glass: bool) -> Result<Self, String> {
             unsafe {
-                // Black-island fallback: opaque fill, never the
-                // translucent glass tint (unreadable when witnessed
-                // on a light backdrop, 2026-12-21).
-                let (r, g, b, a) = ISLAND_FILL_RGBA;
+                // Default: black-island fallback, opaque fill
+                // (translucent tint was unreadable witnessed
+                // 2026-12-21). Glass trial only: dim layer over
+                // the compositor acrylic blur-behind.
+                let (r, g, b, a) = if glass { GLASS_TRIAL_FILL_RGBA } else { ISLAND_FILL_RGBA };
                 let fill_brush = target
                     .CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None)
                     .map_err(|e| format!("fill brush: {e}"))?;
                 let rim_brush = target
                     .CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: spec.rim_brightness * 0.6 },
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: if glass { 0.85 } else { spec.rim_brightness * 0.6 } },
                         None,
                     )
                     .map_err(|e| format!("rim brush: {e}"))?;
@@ -739,17 +797,11 @@ mod windows_impl {
                 // Pill: bottom-anchored, centered, capsule radius.
                 // Painted at least ISLAND_MIN_PILL_* so the text
                 // stays readable in the small Resting geometry.
-                let pill_w = geo.width.max(ISLAND_MIN_PILL_W);
-                let pill_h = geo.height.max(ISLAND_MIN_PILL_H);
-                let left = (WIN_W as f32 - pill_w) / 2.0;
-                let top = WIN_H as f32 - 10.0 - pill_h;
+                let (left, top, right, bottom) = pill_rect(geo, WIN_W as f32, WIN_H as f32);
+                let pill_w = right - left;
+                let pill_h = bottom - top;
                 let pill = D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F {
-                        left,
-                        top,
-                        right: left + pill_w,
-                        bottom: top + pill_h,
-                    },
+                    rect: D2D_RECT_F { left, top, right, bottom },
                     radiusX: pill_h / 2.0,
                     radiusY: pill_h / 2.0,
                 };
@@ -813,6 +865,7 @@ mod windows_impl {
         target: ID2D1HwndRenderTarget,
         painter: CapsulePainter,
         dwm_glass: bool,
+        glass: bool,
     }
 
     static RENDERER: OnceLock<Mutex<Option<Renderer>>> = OnceLock::new();
@@ -886,7 +939,30 @@ mod windows_impl {
                     cyTopHeight: -1,
                     cyBottomHeight: -1,
                 };
-                let dwm_glass = DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
+                let glass = glass_trial_enabled();
+                let mut dwm_glass = DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
+                if glass {
+                    // Documented Desktop Acrylic backdrop behind the
+                    // whole window; the capsule region below clips
+                    // it to the pill + avatar shape.
+                    let backdrop = DWMSBT_TRANSIENTWINDOW;
+                    let ok = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_SYSTEMBACKDROP_TYPE,
+                        &backdrop as *const _ as *const core::ffi::c_void,
+                        std::mem::size_of_val(&backdrop) as u32,
+                    )
+                    .is_ok();
+                    let corner = DWMWCP_ROUND;
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner as *const _ as *const core::ffi::c_void,
+                        std::mem::size_of_val(&corner) as u32,
+                    );
+                    dwm_glass = dwm_glass && ok;
+                    eprintln!("[island] glass trial backdrop ok={ok}");
+                }
 
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let _ = UpdateWindow(hwnd);
@@ -918,9 +994,38 @@ mod windows_impl {
                 target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
                 let spec = GlassSpec::default();
-                let painter = CapsulePainter::new(&target, &spec)?;
+                let painter = CapsulePainter::new(&target, &spec, glass)?;
 
-                Ok(Renderer { _hwnd: hwnd, target, painter, dwm_glass })
+                Ok(Renderer { _hwnd: hwnd, target, painter, dwm_glass, glass })
+            }
+        }
+
+        fn apply_region(&self, geo: IslandGeometry) {
+            if !self.glass {
+                return;
+            }
+            unsafe {
+                let (l, t, r, b) = pill_rect(geo, WIN_W as f32, WIN_H as f32);
+                let d = (b - t) as i32;
+                let pill = CreateRoundRectRgn(l as i32, t as i32, r as i32 + 1, b as i32 + 1, d, d);
+                let ad = geo.avatar_diameter.min(36.0);
+                let cx = WIN_W / 2;
+                let avatar = CreateEllipticRgn(
+                    cx - (ad / 2.0) as i32,
+                    6,
+                    cx + (ad / 2.0) as i32 + 1,
+                    6 + ad as i32 + 1,
+                );
+                if !pill.is_invalid() && !avatar.is_invalid() {
+                    CombineRgn(Some(pill), Some(pill), Some(avatar), RGN_OR);
+                    // SetWindowRgn takes ownership of pill on success.
+                    if SetWindowRgn(self._hwnd, Some(pill), true) == 0 {
+                        let _ = DeleteObject(pill.into());
+                    }
+                }
+                if !avatar.is_invalid() {
+                    let _ = DeleteObject(avatar.into());
+                }
             }
         }
 
@@ -929,6 +1034,7 @@ mod windows_impl {
             geo: IslandGeometry,
             text: Option<(&str, &str)>,
         ) -> Result<(), String> {
+            self.apply_region(geo);
             self.painter.draw(&self.target, geo, None, text)
         }
     }
@@ -1014,7 +1120,7 @@ mod windows_impl {
                 .map_err(|e| format!("WIC render target: {e}"))?;
             wic_target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let spec = GlassSpec::default();
-            let painter = CapsulePainter::new(&wic_target, &spec)?;
+            let painter = CapsulePainter::new(&wic_target, &spec, false)?;
             // Dark slate backdrop (phone-wallpaper stand-in) so the
             // glass capsule is visible in the PNG on its own.
             painter.draw(
@@ -1106,6 +1212,67 @@ mod windows_impl {
         let delta_100ns = cpu1.saturating_sub(cpu0) as f64;
         let wall_100ns = wall.as_secs_f64() * 10_000_000.0;
         delta_100ns / wall_100ns * 100.0
+    }
+
+    pub fn run_glass_trial() -> i32 {
+        use std::io::Write;
+        let phases: [(IslandState, &str, &str, u64); 3] = [
+            (IslandState::Resting, "BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل", 4000),
+            (IslandState::Working, "BIMO خدام", "خدمة جارية، والتنفيذ معطّل", 4000),
+            (IslandState::Alert, "اقتراح واجد لقرارك", "المراجعة سالات وبقى غير قرارك، والتنفيذ معطّل", 4000),
+        ];
+        for (state, title, cause, ms) in phases {
+            println!("phase={state:?}");
+            let _ = std::io::stdout().flush();
+            present_surface(state, title, cause);
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+        // Morph expand: fast entry, ease-out. Collapse: slow, accelerate.
+        let resting = IslandGeometry::for_state(IslandState::Resting);
+        let alert = IslandGeometry::for_state(IslandState::Alert);
+        for (name, from, to, ease_out) in [
+            ("morph_expand", resting, alert, true),
+            ("morph_collapse", alert, resting, false),
+        ] {
+            println!("phase={name}");
+            let _ = std::io::stdout().flush();
+            let start = Instant::now();
+            loop {
+                let u = (start.elapsed().as_secs_f32() / 1.2).min(1.0);
+                let t = if ease_out { 1.0 - (1.0 - u).powi(3) } else { u * u };
+                present_geo(IslandGeometry::lerp(from, to, t), Some(("BIMO", "التنفيذ معطّل")));
+                if u >= 1.0 { break; }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        println!("phase=idle");
+        let _ = std::io::stdout().flush();
+        present_surface(IslandState::Resting, "BIMO كيتسنى", "حتى حدث ما خدام، والتنفيذ معطّل");
+        std::thread::sleep(Duration::from_secs(12));
+        println!("phase=done");
+        let _ = std::io::stdout().flush();
+        0
+    }
+
+    fn present_geo(geo: IslandGeometry, text: Option<(&str, &str)>) {
+        let mut slot = match renderer().lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        if slot.is_none() {
+            match Renderer::create() {
+                Ok(r) => *slot = Some(r),
+                Err(e) => {
+                    eprintln!("[island] renderer unavailable: {e}");
+                    return;
+                }
+            }
+        }
+        if let Some(r) = slot.as_ref() {
+            let _ = r.draw(geo, text);
+        }
+        pump_messages();
     }
 
     /// The gate experiment. Prints the JSON report to stdout.
@@ -1774,6 +1941,34 @@ mod mailbox_island_tests {
         assert!(r < 0.1 && g < 0.1 && b < 0.1);
         assert_eq!(ISLAND_TEXT_RGBA, (1.0, 1.0, 1.0, 1.0));
         assert!(ISLAND_MIN_PILL_W >= 320.0 && ISLAND_MIN_PILL_H >= 52.0);
+    }
+
+
+    #[test]
+    fn glass_trial_is_opt_in_only_and_fill_is_real_dim_not_opaque() {
+        // Council 128: black stays default until Yassin blind verdict.
+        assert!(!glass_trial_enabled_from(None));
+        assert!(!glass_trial_enabled_from(Some("0")));
+        assert!(!glass_trial_enabled_from(Some("true")));
+        assert!(glass_trial_enabled_from(Some("1")));
+        // Trial fill is a dim layer over compositor acrylic: alpha
+        // strictly between clear and opaque so blurred backdrop
+        // detail shows through, dark enough for white text.
+        let (r, g, b, a) = GLASS_TRIAL_FILL_RGBA;
+        assert!(a > 0.25 && a < 0.65, "alpha {a}");
+        assert!(r < 0.15 && g < 0.15 && b < 0.2);
+        // Documented DWM backdrop: transient window = Desktop Acrylic.
+        assert_eq!(GLASS_BACKDROP_TYPE, 3);
+        assert_eq!(GLASS_TRIAL_ENV, "BIMO_GLASS_TRIAL");
+    }
+
+    #[test]
+    fn pill_rect_is_shared_geometry_inside_window() {
+        let geo = IslandGeometry::for_state(IslandState::Alert);
+        let (l, t, r, b) = pill_rect(geo, 400.0, 120.0);
+        assert!(l >= 0.0 && r <= 400.0 && t >= 0.0 && b <= 120.0);
+        assert!(r - l >= ISLAND_MIN_PILL_W && b - t >= ISLAND_MIN_PILL_H);
+        assert!(((l + r) / 2.0 - 200.0).abs() < 0.01);
     }
 
     #[test]
