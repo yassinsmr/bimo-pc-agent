@@ -674,9 +674,7 @@ mod windows_impl {
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMSBT_TRANSIENTWINDOW,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN};
-    use windows::Win32::Graphics::Gdi::{
-        CombineRgn, CreateEllipticRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, UpdateWindow, RGN_OR,
-    };
+use windows::Win32::Graphics::Gdi::UpdateWindow;
     use windows::Win32::Graphics::Imaging::*;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -786,6 +784,19 @@ mod windows_impl {
             bg: Option<D2D1_COLOR_F>,
             text: Option<(&str, &str)>,
         ) -> Result<(), String> {
+            self.draw_sized(target, geo, bg, text, WIN_W as f32, WIN_H as f32, false)
+        }
+
+        fn draw_sized(
+            &self,
+            target: &ID2D1RenderTarget,
+            geo: IslandGeometry,
+            bg: Option<D2D1_COLOR_F>,
+            text: Option<(&str, &str)>,
+            win_w: f32,
+            win_h: f32,
+            glass: bool,
+        ) -> Result<(), String> {
             unsafe {
                 target.BeginDraw();
                 match bg {
@@ -797,7 +808,11 @@ mod windows_impl {
                 // Pill: bottom-anchored, centered, capsule radius.
                 // Painted at least ISLAND_MIN_PILL_* so the text
                 // stays readable in the small Resting geometry.
-                let (left, top, right, bottom) = pill_rect(geo, WIN_W as f32, WIN_H as f32);
+                let (left, top, right, bottom) = if glass {
+                    (1.0, 1.0, win_w - 1.0, win_h - 1.0)
+                } else {
+                    pill_rect(geo, win_w, win_h)
+                };
                 let pill_w = right - left;
                 let pill_h = bottom - top;
                 let pill = D2D1_ROUNDED_RECT {
@@ -809,10 +824,15 @@ mod windows_impl {
                 target.DrawRoundedRectangle(&pill, &self.rim_brush, 1.0, None);
                 // Avatar circle above the pill (reference screenshot),
                 // capped so it never covers the text lines.
-                let d = geo.avatar_diameter.min(36.0);
+                let d = if glass { 34.0 } else { geo.avatar_diameter.min(36.0) };
                 let mut avatar = D2D1_ELLIPSE::default();
-                avatar.point.X = WIN_W as f32 / 2.0;
-                avatar.point.Y = d / 2.0 + 6.0;
+                if glass {
+                    avatar.point.X = right - 30.0;
+                    avatar.point.Y = top + pill_h / 2.0;
+                } else {
+                    avatar.point.X = win_w / 2.0;
+                    avatar.point.Y = d / 2.0 + 6.0;
+                }
                 avatar.radiusX = d / 2.0;
                 avatar.radiusY = d / 2.0;
                 target.FillEllipse(&avatar, &self.avatar_brush);
@@ -821,8 +841,8 @@ mod windows_impl {
                 if let Some((title, cause)) = text {
                     let title_rect = D2D_RECT_F {
                         left: left + 16.0,
+                        right: if glass { right - 56.0 } else { left + pill_w - 16.0 },
                         top,
-                        right: left + pill_w - 16.0,
                         bottom: top + pill_h * 0.55,
                     };
                     let title_w: Vec<u16> = title.encode_utf16().collect();
@@ -837,7 +857,7 @@ mod windows_impl {
                     let cause_rect = D2D_RECT_F {
                         left: left + 16.0,
                         top: top + pill_h * 0.52,
-                        right: left + pill_w - 16.0,
+                        right: if glass { right - 56.0 } else { left + pill_w - 16.0 },
                         bottom: top + pill_h,
                     };
                     let cause_w: Vec<u16> = cause.encode_utf16().collect();
@@ -866,6 +886,8 @@ mod windows_impl {
         painter: CapsulePainter,
         dwm_glass: bool,
         glass: bool,
+        win_w: i32,
+        win_h: i32,
     }
 
     static RENDERER: OnceLock<Mutex<Option<Renderer>>> = OnceLock::new();
@@ -913,8 +935,10 @@ mod windows_impl {
                 if RegisterClassW(&wc) == 0 {
                     return Err("RegisterClassW failed".into());
                 }
+                let glass = glass_trial_enabled();
+                let (win_w, win_h) = if glass { (380, 84) } else { (WIN_W, WIN_H) };
                 let screen_w = GetSystemMetrics(SM_CXSCREEN);
-                let x = (screen_w - WIN_W) / 2;
+                let x = (screen_w - win_w) / 2;
                 let hwnd = CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                     CLASS_NAME,
@@ -922,8 +946,8 @@ mod windows_impl {
                     WS_POPUP,
                     x,
                     12,
-                    WIN_W,
-                    WIN_H,
+                    win_w,
+                    win_h,
                     None,
                     None,
                     Some(hinstance),
@@ -939,7 +963,6 @@ mod windows_impl {
                     cyTopHeight: -1,
                     cyBottomHeight: -1,
                 };
-                let glass = glass_trial_enabled();
                 let mut dwm_glass = DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
                 if glass {
                     // Documented Desktop Acrylic backdrop behind the
@@ -985,7 +1008,7 @@ mod windows_impl {
                 };
                 let hwnd_props = D2D1_HWND_RENDER_TARGET_PROPERTIES {
                     hwnd,
-                    pixelSize: D2D_SIZE_U { width: WIN_W as u32, height: WIN_H as u32 },
+                    pixelSize: D2D_SIZE_U { width: win_w as u32, height: win_h as u32 },
                     presentOptions: D2D1_PRESENT_OPTIONS_NONE,
                 };
                 let target = factory
@@ -996,36 +1019,7 @@ mod windows_impl {
                 let spec = GlassSpec::default();
                 let painter = CapsulePainter::new(&target, &spec, glass)?;
 
-                Ok(Renderer { _hwnd: hwnd, target, painter, dwm_glass, glass })
-            }
-        }
-
-        fn apply_region(&self, geo: IslandGeometry) {
-            if !self.glass {
-                return;
-            }
-            unsafe {
-                let (l, t, r, b) = pill_rect(geo, WIN_W as f32, WIN_H as f32);
-                let d = (b - t) as i32;
-                let pill = CreateRoundRectRgn(l as i32, t as i32, r as i32 + 1, b as i32 + 1, d, d);
-                let ad = geo.avatar_diameter.min(36.0);
-                let cx = WIN_W / 2;
-                let avatar = CreateEllipticRgn(
-                    cx - (ad / 2.0) as i32,
-                    6,
-                    cx + (ad / 2.0) as i32 + 1,
-                    6 + ad as i32 + 1,
-                );
-                if !pill.is_invalid() && !avatar.is_invalid() {
-                    CombineRgn(Some(pill), Some(pill), Some(avatar), RGN_OR);
-                    // SetWindowRgn takes ownership of pill on success.
-                    if SetWindowRgn(self._hwnd, Some(pill), true) == 0 {
-                        let _ = DeleteObject(pill.into());
-                    }
-                }
-                if !avatar.is_invalid() {
-                    let _ = DeleteObject(avatar.into());
-                }
+                Ok(Renderer { _hwnd: hwnd, target, painter, dwm_glass, glass, win_w, win_h })
             }
         }
 
@@ -1034,7 +1028,29 @@ mod windows_impl {
             geo: IslandGeometry,
             text: Option<(&str, &str)>,
         ) -> Result<(), String> {
-            self.apply_region(geo);
+            if self.glass {
+                // Window IS the capsule: DWM backdrop fills window
+                // bounds and ignores region clipping (witnessed in
+                // first capture set), so size the window to the pill.
+                let w = (geo.width.max(360.0) + 20.0) as i32;
+                let h = (geo.height.max(56.0) + 28.0) as i32;
+                unsafe {
+                    let screen_w = GetSystemMetrics(SM_CXSCREEN);
+                    let _ = SetWindowPos(
+                        self._hwnd,
+                        Some(HWND_TOPMOST),
+                        (screen_w - w) / 2,
+                        12,
+                        w,
+                        h,
+                        SWP_NOACTIVATE,
+                    );
+                    let _ = self.target.Resize(&D2D_SIZE_U { width: w as u32, height: h as u32 });
+                }
+                return self.painter.draw_sized(
+                    &self.target, geo, None, text, w as f32, h as f32, true,
+                );
+            }
             self.painter.draw(&self.target, geo, None, text)
         }
     }
