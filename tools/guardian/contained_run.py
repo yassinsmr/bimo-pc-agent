@@ -19,6 +19,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 
 _PR_SET_PDEATHSIG = 1
@@ -137,9 +138,19 @@ def _warden(argv, timeout_s, grace_s, write_fd):
     os._exit(0)
 
 
+class ContainmentRefused(Exception):
+    pass
+
+
 def run_contained(argv, timeout_s, grace_s=1.0):
     if not argv:
         raise ValueError("argv must be non-empty")
+    if sys.platform == "win32" or not hasattr(os, "fork"):
+        # Zero effect: nothing started. Windows containment is the
+        # job-object route in windows_containment, not this warden.
+        raise ContainmentRefused(
+            "contained_run is Linux-only (os.fork/subreaper); "
+            "on Windows use windows_containment job objects")
     read_fd, write_fd = os.pipe()
     warden_pid = os.fork()
     if warden_pid == 0:  # warden

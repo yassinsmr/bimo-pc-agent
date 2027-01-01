@@ -9,6 +9,7 @@ and the effect callback runs only after a successful consume.
 """
 import hashlib
 import os
+import sys
 
 
 class PermissionRefused(Exception):
@@ -16,6 +17,12 @@ class PermissionRefused(Exception):
 
 
 def _fsync_dir(path):
+    if sys.platform == "win32":
+        # Windows refuses os.open(dir, O_RDONLY) (PermissionError,
+        # device evidence 2027-01-01) and has no directory fsync;
+        # NTFS journals the metadata change, and the marker file
+        # itself is fsynced before close by the caller.
+        return
     fd = os.open(path, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -43,6 +50,7 @@ class AtomicPermission:
             fd = os.open(issued, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
             raise PermissionRefused("already issued")
+        os.fsync(fd)
         os.close(fd)
         _fsync_dir(self.dir)
 
@@ -59,6 +67,7 @@ class AtomicPermission:
             os.close(fd)
             os.unlink(consumed)
             raise PermissionRefused("never issued")
+        os.fsync(fd)
         os.close(fd)
         try:
             os.unlink(issued)

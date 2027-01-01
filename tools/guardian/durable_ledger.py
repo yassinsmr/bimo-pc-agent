@@ -35,6 +35,7 @@ import hashlib
 import json
 import math
 import os
+import sys
 import time
 
 GENESIS = "GENESIS"
@@ -264,6 +265,12 @@ class DurableLedger:
         self.close()
 
     def _fsync_dir(self):
+        if sys.platform == "win32":
+            # Windows refuses os.open(dir, O_RDONLY) (PermissionError,
+            # device evidence 2027-01-01) and has no directory fsync;
+            # NTFS journals the metadata change and every record file
+            # write is fsynced before append returns.
+            return
         d = os.path.dirname(os.path.abspath(self.path))
         fd = os.open(d, os.O_RDONLY)
         try:
