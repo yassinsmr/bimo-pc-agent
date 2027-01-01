@@ -24,6 +24,7 @@ evidence is never consulted by resume -- it cannot fake a pin match.
 import hashlib
 import json
 import math
+import os
 
 
 class CardRefused(Exception):
@@ -94,7 +95,7 @@ def _finite_number(value) -> bool:
 
 
 class PinnedRun:
-    def __init__(self, card: dict):
+    def __init__(self, card: dict, journal_path: str | None = None):
         _validate_card(card)
         # Deep-copy at pin time so later edits to the caller's dict
         # cannot reach into the running execution.
@@ -105,6 +106,133 @@ class PinnedRun:
         self.verified_by = None
         # Conflict evidence, canonical JSON strings, hash-chained.
         self._conflicts = []
+        # Durable journal (rebuild slice): pin, started steps,
+        # conflicts and verification append to a hash-chained file
+        # so state rebuilds from records alone after a restart.
+        # Refusals stay zero-effect on the task ledger; the journal
+        # is the card's own evidence chain, never execution.
+        self._journal_path = journal_path
+        self._journal_seq = 0
+        self._journal_prev = "GENESIS"
+        if journal_path is not None:
+            if os.path.exists(journal_path) \
+                    and os.path.getsize(journal_path) > 0:
+                raise CardRefused(
+                    "card journal already exists; restore from it "
+                    "instead of pinning over it")
+            self._journal({"event": "pinned", "pin": self.pin,
+                           "card": self._card})
+
+    def _journal(self, event: dict) -> None:
+        if self._journal_path is None:
+            return
+        self._journal_seq += 1
+        record = {"seq": self._journal_seq, "prev": self._journal_prev,
+                  **event}
+        canonical = json.dumps(record, sort_keys=True,
+                               ensure_ascii=False, allow_nan=False)
+        record["hash"] = hashlib.sha256(
+            (self._journal_prev + canonical).encode("utf-8")).hexdigest()
+        with open(self._journal_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, sort_keys=True,
+                               ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        self._journal_prev = record["hash"]
+
+    @classmethod
+    def restore(cls, card: dict, journal_path: str) -> "PinnedRun":
+        """Rebuild a pinned run from its journal alone.
+
+        Every line's seq/prev/hash, the pinned card fingerprint,
+        step membership/no-duplicates and the conflict hash chain
+        are re-proven; any break refuses named and nothing partial
+        is returned.
+        """
+        def corrupt(msg):
+            return CardRefused(f"card journal corrupt: {msg}")
+        if not os.path.exists(journal_path):
+            raise corrupt("journal missing")
+        with open(journal_path, encoding="utf-8") as f:
+            lines = [line for line in f if line.strip()]
+        if not lines:
+            raise corrupt("journal empty")
+        records, prev = [], "GENESIS"
+        for i, line in enumerate(lines, 1):
+            try:
+                rec = json.loads(line)
+            except ValueError as exc:
+                raise corrupt(f"line {i} malformed") from exc
+            if not isinstance(rec, dict) or rec.get("seq") != i \
+                    or rec.get("prev") != prev \
+                    or not isinstance(rec.get("hash"), str):
+                raise corrupt(f"line {i} chain broken")
+            body = {k: v for k, v in rec.items() if k != "hash"}
+            canonical = json.dumps(body, sort_keys=True,
+                                   ensure_ascii=False, allow_nan=False)
+            if hashlib.sha256(
+                    (prev + canonical).encode("utf-8")).hexdigest() \
+                    != rec["hash"]:
+                raise corrupt(f"line {i} tampered")
+            records.append(rec)
+            prev = rec["hash"]
+        head = records[0]
+        if head.get("event") != "pinned":
+            raise corrupt("first record is not the pin")
+        run = cls.__new__(cls)
+        _validate_card(card)
+        run._card = json.loads(json.dumps(card, ensure_ascii=False))
+        run.pin = fingerprint(run._card)
+        if head.get("pin") != run.pin \
+                or fingerprint(head.get("card") or {}) != run.pin:
+            raise CardRefused(
+                "card journal pin does not match presented card; "
+                "restore refused, zero effect")
+        run.started_steps = []
+        run.evidence = {}
+        run.verified_by = None
+        run._conflicts = []
+        run._journal_path = journal_path
+        run._journal_seq = len(records)
+        run._journal_prev = prev
+        steps = run._card.get("steps", {})
+        for rec in records[1:]:
+            event = rec.get("event")
+            if event == "step_started":
+                step = rec.get("step")
+                if step not in steps or step in run.started_steps:
+                    raise corrupt(f"step {step!r} not startable once")
+                run.started_steps.append(step)
+                if isinstance(rec.get("evidence"), dict):
+                    run.evidence.update(rec["evidence"])
+            elif event == "conflict":
+                record = rec.get("record")
+                if not isinstance(record, dict) \
+                        or record.get("pin") != run.pin:
+                    raise corrupt("conflict record pin mismatch")
+                expect_prev = (json.loads(run._conflicts[-1])["record_hash"]
+                               if run._conflicts else None)
+                if record.get("prev_hash") != expect_prev:
+                    raise corrupt("conflict chain broken")
+                body = {k: v for k, v in record.items()
+                        if k != "record_hash"}
+                canonical = json.dumps(body, sort_keys=True,
+                                       ensure_ascii=False,
+                                       allow_nan=False, default=str)
+                if hashlib.sha256(
+                        canonical.encode("utf-8")).hexdigest() \
+                        != record.get("record_hash"):
+                    raise corrupt("conflict record tampered")
+                run._conflicts.append(json.dumps(
+                    record, sort_keys=True, ensure_ascii=False))
+            elif event == "verified":
+                if not isinstance(rec.get("verifier"), str) \
+                        or not rec["verifier"].strip():
+                    raise corrupt("verified without verifier")
+                run.verified_by = rec["verifier"]
+            else:
+                raise corrupt(f"unknown journal event {event!r}")
+        return run
 
     @property
     def card(self) -> dict:
@@ -126,6 +254,7 @@ class PinnedRun:
             canonical.encode("utf-8")).hexdigest()
         self._conflicts.append(json.dumps(
             record, sort_keys=True, ensure_ascii=False, allow_nan=False))
+        self._journal({"event": "conflict", "record": record})
 
     def resume(self, card: dict) -> None:
         try:
@@ -172,6 +301,8 @@ class PinnedRun:
                     raise CardRefused(
                         f"step {step} refused: stale evidence of {required}")
         self.started_steps.append(step)
+        self._journal({"event": "step_started", "step": step,
+                       "evidence": evidence or {}})
         if evidence:
             # Deep-copy: later caller edits must not rewrite the record.
             self.evidence.update(
@@ -191,6 +322,8 @@ class PinnedRun:
         if not (isinstance(evidence, str) and evidence.strip()):
             raise CardRefused("verification refused: no evidence cited")
         self.verified_by = verifier.strip()
+        self._journal({"event": "verified",
+                       "verifier": self.verified_by})
 
     def accept_permission(self, source: str) -> None:
         # Permission only ever comes from the owner, never from a document.

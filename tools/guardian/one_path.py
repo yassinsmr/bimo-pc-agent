@@ -20,6 +20,7 @@ import math
 from durable_ledger import DurableLedger, LedgerCorrupt
 from heat_source import HeatSourceRefused, fresh_heat_c
 from island_feed import IslandFeed
+from part_card import PinnedRun
 from stop_supervisor import run_supervised
 
 
@@ -43,28 +44,20 @@ def project_record(feed, rec):
         pass
 
 
-def replay(ledger_path, feed=None):
-    """Rebuild island state from the durable ledger alone.
-
-    DurableLedger.read already proves sequence, previous-hash linkage
-    and every record hash. Replay additionally proves generation
-    semantics before projecting anything: an intent opens its own seq
-    as a generation, started/stop_requested/end must name an open
-    generation, end closes it exactly once, and an end status outside
-    ok/stopped/error is corruption, not a guess. A record that breaks
-    these rules raises LedgerCorrupt and nothing is projected from a
-    chain whose meaning is broken.
-
-    Only the latest generation drives the island: a stale generation
-    ending after a newer intent must not repaint the island. Any
-    generation still open at end of ledger has no terminal record, so
-    its outcome is unproven and the island shows unknown for that
-    task instead of running.
-    """
-    feed = feed if feed is not None else IslandFeed()
-    records = DurableLedger.read(ledger_path)
+def _scan_semantics(records):
+    """Validate generation semantics over the whole chain before
+    anything is projected. Returns (projections, latest_task,
+    latest_status, open_gens): projections are the records that may
+    repaint the island, in order; latest_status is the latest
+    generation's terminal status, or "unknown" while it is open,
+    or None when the ledger holds no generation. A broken chain
+    raises LedgerCorrupt with nothing projected -- never a
+    partial-good island."""
     open_gens = {}          # gen -> task name
     latest_gen = None
+    latest_task = None
+    latest_status = None
+    projections = []
     for rec in records:
         event = rec.get("event")
         seq = rec["seq"]
@@ -73,7 +66,9 @@ def replay(ledger_path, feed=None):
                 raise LedgerCorrupt(f"seq {seq}: intent carries a gen")
             open_gens[seq] = rec.get("task")
             latest_gen = seq
-            project_record(feed, rec)
+            latest_task = rec.get("task")
+            latest_status = "unknown"
+            projections.append(rec)
             continue
         gen = rec.get("gen")
         if event in ("started", "stop_requested", "end"):
@@ -87,16 +82,74 @@ def replay(ledger_path, feed=None):
                         f"seq {seq}: end status {rec.get('status')!r} "
                         "is not a terminal status")
                 del open_gens[gen]
+                if gen == latest_gen:
+                    latest_status = rec["status"]
             if gen == latest_gen:
-                project_record(feed, rec)
+                projections.append(rec)
         elif gen is not None and gen not in open_gens:
             raise LedgerCorrupt(
                 f"seq {seq}: {event} for generation {gen!r} "
                 "that is not open")
+    return projections, latest_task, latest_status, open_gens
+
+
+def replay(ledger_path, feed=None):
+    """Rebuild island state from the durable ledger alone.
+
+    DurableLedger.read already proves sequence, previous-hash linkage
+    and every record hash, and refuses a tampered or truncated
+    (torn-tail) ledger named. Replay additionally proves generation
+    semantics over the WHOLE chain before projecting anything: an
+    intent opens its own seq as a generation, started/stop_requested/
+    end must name an open generation, end closes it exactly once,
+    and an end status outside ok/stopped/error is corruption, not
+    a guess. A record that breaks these rules raises LedgerCorrupt
+    and the feed is left exactly as it was.
+
+    Only the latest generation drives the island: a stale generation
+    ending after a newer intent must not repaint the island. Any
+    generation still open at end of ledger has no terminal record, so
+    its outcome is unproven and the island shows unknown for that
+    task instead of running.
+    """
+    feed = feed if feed is not None else IslandFeed()
+    records = DurableLedger.read(ledger_path)
+    projections, _task, _status, open_gens = _scan_semantics(records)
+    for rec in projections:
+        project_record(feed, rec)
     if open_gens:
         unresolved = max(open_gens)
         feed.unknown(open_gens[unresolved])
     return feed
+
+
+def rebuild_state(ledger_path, card=None, journal_path=None, feed=None):
+    """Rebuild full state from durable records alone after a restart.
+
+    Task status and island projection come from the durable ledger;
+    the part-card pin, started steps and conflict evidence come
+    from the card journal. Both chains are fully proven before
+    anything is projected or returned: a tampered/truncated ledger
+    or journal refuses named (LedgerCorrupt/CardRefused) and the
+    feed is untouched -- never a partial-good state. An open
+    generation rebuilds as unknown, never running.
+    """
+    feed = feed if feed is not None else IslandFeed()
+    records = DurableLedger.read(ledger_path)
+    projections, task, status, open_gens = _scan_semantics(records)
+    card_run = None
+    if journal_path is not None:
+        if card is None:
+            raise LedgerCorrupt(
+                "card journal given without the pinned card")
+        card_run = PinnedRun.restore(card, journal_path)
+    for rec in projections:
+        project_record(feed, rec)
+    if open_gens:
+        unresolved = max(open_gens)
+        feed.unknown(open_gens[unresolved])
+    return {"task": task, "task_status": status, "feed": feed,
+            "card_run": card_run, "records": len(records)}
 
 
 def run_one_path(ledger_path, task, argv, timeout_s, heat_c=None,
