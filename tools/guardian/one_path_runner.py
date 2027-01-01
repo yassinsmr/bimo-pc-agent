@@ -15,20 +15,41 @@ Card file (JSON):
    "action": str, "step": str, "evidence": {...}, "now": number,
    "card": {"part": ..., "scope": [...], "steps": {...}}}
 Heat file (JSON): {"heat_c": number}
+
+Bundle interaction (hole hunt 2027-01-01): when a manifest.json
+sits beside this runner (portable bundle folder), the folder is
+verified against it -- per-file sha256, no extra/missing files --
+BEFORE any sibling guardian module is imported, so a tampered
+sibling never runs. The check is self-contained here, never
+delegated to the sibling portable_bundle.py (a tampered verifier
+would vouch for itself). Scope, named honestly: an attacker who
+rewrites manifest + bundle_hash after tampering passes the
+self-check; --expected-bundle-hash (reference hash from an
+independent channel) closes that, and with it a missing manifest
+also refuses. Without a manifest and without an expected hash
+this is a source tree and runs as before. A planted stdlib-named
+module (json.py) in the folder shadows stdlib before this code
+starts; only verify-before-first-run guards that. Outputs
+(ledger/island/journal) inside the code folder refuse: they
+would overwrite modules/manifest or poison the bundle so later
+verify fails EXTRA_FILE. Bytecode writing is disabled before
+sibling imports so a run creates no __pycache__ in the bundle.
 """
 import argparse
 import contextlib
+import hashlib
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-from island_feed import IslandFeed
-from one_path import HeatGateRefused, run_one_path
-from part_card import CardRefused, PinnedRun
+# realpath: a symlinked runner entry point must import the real
+# bundle's siblings, never planted modules beside the link.
+CODE_DIR = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+if CODE_DIR not in sys.path:
+    sys.path.insert(0, CODE_DIR)
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -96,15 +117,110 @@ def _check_paths(args):
     for name, path in (("card", args.card), ("heat", args.heat)):
         if not os.path.isfile(path):
             raise ValueError(f"{name} file missing or not a file")
+    code = os.path.normcase(CODE_DIR)
     for name, path in named[2:]:
         if os.path.islink(path):
             raise ValueError(f"{name} path is a symlink; refusing "
                              "to write through it")
         if os.path.isdir(path):
             raise ValueError(f"{name} path is a directory")
+        real = os.path.normcase(os.path.realpath(path))
+        if real == code or real.startswith(code + os.sep):
+            raise ValueError(
+                f"{name} path is inside the code folder; refusing "
+                "to write outputs over guardian modules, the "
+                "bundle manifest, or into the bundle itself")
         parent = os.path.dirname(os.path.abspath(path))
         if not os.path.isdir(parent):
             raise ValueError(f"{name} parent directory missing")
+
+
+_BUNDLE_FORMAT = "bimo-portable-bundle/1"
+_BUNDLE_NAME_RE = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.py")
+_BUNDLE_HEAD_RE = re.compile(r"[0-9a-f]{40}")
+_BUNDLE_HASH_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _check_bundle(expected_bundle_hash):
+    """Verify the code folder against its manifest, if any.
+
+    Raises ValueError with the portable_bundle refusal name.
+    Runs before sibling imports; stdlib only, on purpose.
+    """
+    manifest_path = os.path.join(CODE_DIR, "manifest.json")
+    if expected_bundle_hash is not None and not _BUNDLE_HASH_RE \
+            .fullmatch(expected_bundle_hash):
+        raise ValueError("expected bundle hash must be 64 "
+                         "lowercase hex")
+    if not os.path.exists(manifest_path):
+        if expected_bundle_hash is not None:
+            raise ValueError(
+                "MANIFEST_MISSING: expected bundle hash given "
+                "but no manifest.json beside the runner")
+        return
+    if os.path.islink(manifest_path) \
+            or not os.path.isfile(manifest_path):
+        raise ValueError("SYMLINK: manifest is not a plain file")
+    if os.path.getsize(manifest_path) > MAX_INPUT_BYTES:
+        raise ValueError("MANIFEST_TOO_LARGE: manifest over 1MiB")
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            manifest = json.load(
+                f, object_pairs_hook=_no_dup_keys,
+                parse_constant=_no_constants)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"MANIFEST_MALFORMED: {exc}")
+    if not isinstance(manifest, dict) \
+            or set(manifest) != {"format", "head", "files",
+                                 "bundle_hash"} \
+            or manifest.get("format") != _BUNDLE_FORMAT \
+            or not isinstance(manifest.get("files"), dict) \
+            or not manifest["files"] \
+            or not isinstance(manifest.get("head"), str) \
+            or not _BUNDLE_HEAD_RE.fullmatch(manifest["head"]):
+        raise ValueError("MANIFEST_MALFORMED: bad shape")
+    files = manifest["files"]
+    for name, digest in files.items():
+        if not _BUNDLE_NAME_RE.fullmatch(name) \
+                or not isinstance(digest, str) \
+                or not _BUNDLE_HASH_RE.fullmatch(digest):
+            raise ValueError(
+                f"MANIFEST_MALFORMED: bad entry for {name!r}")
+    lines = [_BUNDLE_FORMAT, manifest["head"]] + [
+        f"{name}:{files[name]}" for name in sorted(files)]
+    if manifest.get("bundle_hash") != hashlib.sha256(
+            "\n".join(lines).encode()).hexdigest():
+        raise ValueError("BUNDLE_HASH_MISMATCH: manifest body "
+                         "edited after build")
+    if expected_bundle_hash is not None \
+            and manifest["bundle_hash"] != expected_bundle_hash:
+        raise ValueError("BUNDLE_HASH_MISMATCH: differs from "
+                         "reference hash")
+    present = set()
+    for name in sorted(os.listdir(CODE_DIR)):
+        if name == "manifest.json":
+            continue
+        if os.path.islink(os.path.join(CODE_DIR, name)):
+            raise ValueError(f"SYMLINK: {name} in bundle")
+        present.add(name)
+    for name in sorted(present - set(files)):
+        raise ValueError(
+            f"EXTRA_FILE: {name} not in manifest"
+            + (" (delete __pycache__ and re-run)"
+               if name == "__pycache__" else ""))
+    for name in sorted(set(files) - present):
+        raise ValueError(f"MISSING_FILE: {name} in manifest only")
+    for name, digest in sorted(files.items()):
+        path = os.path.join(CODE_DIR, name)
+        if not os.path.isfile(path):
+            raise ValueError(f"NOT_REGULAR: {name}")
+        hasher = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                hasher.update(chunk)
+        if hasher.hexdigest() != digest:
+            raise ValueError(f"HASH_MISMATCH: {name}")
 
 
 @contextlib.contextmanager
@@ -181,6 +297,10 @@ def build_parser():
     p.add_argument("--shadow", action="store_true",
                    help="run in shadow; without it, refuse "
                         "EXECUTION_DISABLED with zero effect")
+    p.add_argument("--expected-bundle-hash", default=None,
+                   help="reference bundle hash from an independent "
+                        "channel; requires manifest.json beside "
+                        "the runner and pins the whole bundle")
     return p
 
 
@@ -190,6 +310,11 @@ def main(argv=None):
         print("EXECUTION_DISABLED: refusing; pass --shadow for "
               "the shadow run (zero effect)", file=sys.stderr)
         return EXIT_EXECUTION_DISABLED
+    try:
+        _check_bundle(args.expected_bundle_hash)
+    except (OSError, ValueError) as exc:
+        print(f"GATE_REFUSED: {exc}", file=sys.stderr)
+        return EXIT_GATE_REFUSED
     try:
         _check_paths(args)
         spec = _load_json(args.card, "card")
@@ -207,6 +332,12 @@ def main(argv=None):
     except (OSError, ValueError) as exc:
         print(f"USAGE: {exc}", file=sys.stderr)
         return EXIT_USAGE
+    # Sibling imports only now: bundle verified above, and no
+    # __pycache__ written into the code/bundle folder.
+    sys.dont_write_bytecode = True
+    from island_feed import IslandFeed
+    from one_path import HeatGateRefused, run_one_path
+    from part_card import CardRefused, PinnedRun
     feed = IslandFeed()
     try:
         card_run = PinnedRun(spec["card"],
