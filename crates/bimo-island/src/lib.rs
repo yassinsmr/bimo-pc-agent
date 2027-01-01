@@ -188,6 +188,32 @@ pub fn glass_lerp_size(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
     (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
 }
 
+/// v6 smooth bar (Yassin 2027-01-01: خصها تكون سلسة وزجاجية).
+/// Critically-damped spring response sampled as an ease: fast
+/// first reaction, monotonic, soft landing, no velocity jump at
+/// either end (cubic ease-out starts fast but lands with a kink
+/// the eye reads as a stop). Morph frames are paced to a 60 Hz
+/// grid so resize steps are even — uneven frame intervals read
+/// as stutter even at high average fps.
+pub const GLASS_FRAME_PACING_MS: f64 = 16.7;
+pub fn glass_spring_ease(u: f32) -> f32 {
+    let u = u.clamp(0.0, 1.0);
+    if u >= 1.0 { return 1.0; }
+    // 1 - (1 + w t) e^(-w t), w chosen so 90% lands by u=0.55.
+    let w = 7.0f32;
+    // Normalised by the u=1 value so landing is continuous
+    // (unnormalised spring jumps the last 0.7% in one frame).
+    let raw = 1.0 - (1.0 + w * u) * (-w * u).exp();
+    let end = 1.0 - (1.0 + w) * (-w).exp();
+    (raw / end).clamp(0.0, 1.0)
+}
+/// v6 glassy bar: edge light (specular rim) + inner glow, the
+/// painted part of glass. True refraction needs backdrop
+/// sampling (next stage); edge light is what separates glass
+/// from flat crystal at a glance.
+pub const GLASS_EDGE_LIGHT_ALPHA: f32 = 0.9;
+pub const GLASS_INNER_GLOW_ALPHA: f32 = 0.14;
+
 /// Frame-time instrumentation for the morph: fps from mean frame
 /// time, p95, worst frame, and frames over 25 ms (visible
 /// stutter at 60 Hz). Printed by the trial so smoothness is a
@@ -720,7 +746,8 @@ pub fn run_gate(_out_path: Option<&str>) -> i32 {
 #[cfg(windows)]
 mod windows_impl {
     use super::{
-        frame_stats, glass_lerp_size, glass_size_for_state, glass_trial_enabled, pill_rect,
+        frame_stats, glass_lerp_size, glass_size_for_state, glass_spring_ease, glass_trial_enabled,
+        pill_rect, GLASS_EDGE_LIGHT_ALPHA, GLASS_FRAME_PACING_MS, GLASS_INNER_GLOW_ALPHA,
         GlassSpec, IslandGeometry, IslandState, GLASS_MORPH_COLLAPSE_SECS,
         GLASS_MORPH_EXPAND_SECS, GLASS_TOP_Y, GLASS_TRIAL_FILL_RGBA, ISLAND_FILL_RGBA,
         ISLAND_TEXT_RGBA,
@@ -775,6 +802,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
     struct CapsulePainter {
         fill_brush: ID2D1SolidColorBrush,
         rim_brush: ID2D1SolidColorBrush,
+        edge_brush: ID2D1SolidColorBrush,
+        glow_brush: ID2D1SolidColorBrush,
         avatar_brush: ID2D1SolidColorBrush,
         text_brush: ID2D1SolidColorBrush,
         shadow_brush: ID2D1SolidColorBrush,
@@ -826,6 +855,18 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                         None,
                     )
                     .map_err(|e| format!("rim brush: {e}"))?;
+                let edge_brush = target
+                    .CreateSolidColorBrush(
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: GLASS_EDGE_LIGHT_ALPHA },
+                        None,
+                    )
+                    .map_err(|e| format!("edge brush: {e}"))?;
+                let glow_brush = target
+                    .CreateSolidColorBrush(
+                        &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: GLASS_INNER_GLOW_ALPHA },
+                        None,
+                    )
+                    .map_err(|e| format!("glow brush: {e}"))?;
                 let avatar_brush = target
                     .CreateSolidColorBrush(
                         &D2D1_COLOR_F { r: 0.25, g: 0.55, b: 1.0, a: 1.0 },
@@ -863,6 +904,8 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                 Ok(CapsulePainter {
                     fill_brush,
                     rim_brush,
+                    edge_brush,
+                    glow_brush,
                     avatar_brush,
                     text_brush,
                     shadow_brush,
@@ -926,7 +969,46 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
                     radiusY: radius,
                 };
                 target.FillRoundedRectangle(&pill, &self.fill_brush);
-                target.DrawRoundedRectangle(&pill, &self.rim_brush, 1.0, None);
+                if glass {
+                    // v6 edge light: bright specular rim on the
+                    // free edge + soft inner glow fading inward.
+                    // Three inset strokes, alpha falling off, read
+                    // as light catching a glass edge; flat single
+                    // rim read as crystal (Yassin verdict).
+                    for (inset, alpha) in [(0.5f32, 1.0f32), (1.5, 0.45), (2.5, 0.18)] {
+                        self.edge_brush.SetOpacity(alpha);
+                        let e = D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: left + inset, top: top + inset,
+                                right: right - inset, bottom: bottom - inset,
+                            },
+                            radiusX: (radius - inset).max(1.0),
+                            radiusY: (radius - inset).max(1.0),
+                        };
+                        target.DrawRoundedRectangle(&e, &self.edge_brush, 1.0, None);
+                    }
+                    self.edge_brush.SetOpacity(1.0);
+                    // Inner glow fading downward in bands (single
+                    // band showed a hard horizontal edge on device
+                    // capture v6 first run).
+                    let glow_h = (pill_h * 0.5).max(10.0);
+                    for i in 0..6 {
+                        let f = i as f32 / 6.0;
+                        self.glow_brush.SetOpacity(1.0 - f);
+                        let band = D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: left + 3.0, top: top + 2.0 + glow_h * f,
+                                right: right - 3.0,
+                                bottom: top + 2.0 + glow_h * (f + 1.0 / 6.0) + 1.0,
+                            },
+                            radiusX: radius, radiusY: radius,
+                        };
+                        target.FillRoundedRectangle(&band, &self.glow_brush);
+                    }
+                    self.glow_brush.SetOpacity(1.0);
+                } else {
+                    target.DrawRoundedRectangle(&pill, &self.rim_brush, 1.0, None);
+                }
                 // Avatar: small, inside the capsule at the right
                 // (RTL start), vertically centred on the title row.
                 let d = if glass { 24.0 } else { geo.avatar_diameter.min(36.0) };
@@ -1538,12 +1620,20 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
             let mut last = Instant::now();
             loop {
                 let u = (start.elapsed().as_secs_f32() / secs).min(1.0);
-                let t = if ease_out { 1.0 - (1.0 - u).powi(3) } else { u * u * u };
+                let t = if ease_out { glass_spring_ease(u) } else { 1.0 - glass_spring_ease(1.0 - u) };
                 let size = glass_lerp_size(from, to, t);
                 present_glass_size(size,
                     Some(("اقتراح جاهز لقرارك", "اكتملت المراجعة ولم يبق إلا قرارك، والتنفيذ معطّل")),
                     Some("مراجعة الاقتراح"));
                 unsafe { let _ = DwmFlush(); }
+                // Pace to the 60 Hz grid: DwmFlush does not block
+                // to vsync on this device (v5: 190-280 render fps),
+                // so uneven resize steps judder. Even intervals =
+                // smooth to the eye.
+                let target = start + Duration::from_secs_f64(
+                    (frame_ms.len() + 1) as f64 * GLASS_FRAME_PACING_MS / 1000.0);
+                let now0 = Instant::now();
+                if target > now0 { std::thread::sleep(target - now0); }
                 let now = Instant::now();
                 frame_ms.push(now.duration_since(last).as_secs_f64() * 1000.0);
                 last = now;
@@ -2376,5 +2466,37 @@ mod glass_v5_tests {
         assert_eq!(s2.slow_frames, 2);
         assert!(s2.max_ms >= 200.0 && s2.p95_ms >= 16.7);
         assert_eq!(frame_stats(&[]).frames, 0);
+    }
+}
+
+#[cfg(test)]
+mod glass_v6_tests {
+    use super::*;
+    /// v6 bars (Yassin 2027-01-01): smooth + glassy. Smooth =
+    /// spring morph, monotonic, no velocity jump at ends, frames
+    /// paced to a 60 Hz grid. Glassy = edge light profile bright
+    /// at rim, fading inward (specular), not flat crystal.
+    #[test]
+    fn glass_v6_spring_ease_smooth_monotonic() {
+        assert_eq!(glass_spring_ease(0.0), 0.0);
+        assert!((glass_spring_ease(1.0) - 1.0).abs() < 0.001);
+        let mut prev = 0.0f32;
+        let mut prev_step = f32::MAX;
+        for i in 1..=60 {
+            let t = glass_spring_ease(i as f32 / 60.0);
+            assert!(t >= prev && t <= 1.0, "monotonic {t} after {prev}");
+            let step = t - prev;
+            if i > 30 { assert!(step <= prev_step + 0.002, "decelerating tail"); }
+            prev_step = step; prev = t;
+        }
+        // Fast start (island reacts instantly), soft landing.
+        assert!(glass_spring_ease(0.1) > 0.15);
+        assert!(glass_spring_ease(0.9) > 0.97);
+    }
+    #[test]
+    fn glass_v6_edge_light_profile() {
+        assert!(GLASS_EDGE_LIGHT_ALPHA > 0.5, "rim light visible");
+        assert!(GLASS_INNER_GLOW_ALPHA > 0.05 && GLASS_INNER_GLOW_ALPHA < GLASS_EDGE_LIGHT_ALPHA);
+        assert!(GLASS_FRAME_PACING_MS >= 16.0 && GLASS_FRAME_PACING_MS <= 17.0);
     }
 }
