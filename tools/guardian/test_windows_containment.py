@@ -44,6 +44,45 @@ class FakeK32:
         self.calls.append(("close", handle))
         return 1
 
+    # Complete kernel32 surface production may call through an
+    # injected fake (device 2027-01-01 05:23: assign_pid/resume/
+    # waiter paths on real win32 errored on missing methods).
+    # Defaults: one snapshot thread owned by pid 4242, resume ok,
+    # wait signalled, exit code 0. Subclasses override per test.
+    def CreateToolhelp32Snapshot(self, flags, pid):
+        self.calls.append(("snapshot", flags, pid))
+        return 0x55
+
+    def Thread32First(self, snap, entry):
+        e = entry._obj
+        e.th32ThreadID = 777
+        e.th32OwnerProcessID = 4242
+        return 1
+
+    def Thread32Next(self, snap, entry):
+        return 0
+
+    def OpenThread(self, access, inherit, tid):
+        self.calls.append(("openthread", access, tid))
+        return 0x66
+
+    def ResumeThread(self, handle):
+        self.calls.append(("resume", handle))
+        return 1
+
+    def WaitForSingleObject(self, handle, ms):
+        self.calls.append(("wait", handle, ms))
+        return 0  # WAIT_OBJECT_0
+
+    def GetExitCodeProcess(self, handle, code_ptr):
+        self.calls.append(("exitcode", handle))
+        code_ptr._obj.value = 0
+        return 1
+
+    def TerminateProcess(self, handle, code):
+        self.calls.append(("terminateproc", handle, code))
+        return 1
+
 
 def raises(fn):
     try:

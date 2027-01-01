@@ -26,7 +26,7 @@ from durable_ledger import DurableLedger
 import stop_supervisor
 from stop_supervisor import run_supervised
 from test_windows_containment import FakeK32
-from windows_containment import ProcessWaiter, WindowsJob
+from windows_containment import ProcessWaiter, WindowsJob, resume_process
 
 PY = sys.executable
 _real_popen = subprocess.Popen
@@ -101,14 +101,23 @@ class ClobberedWaitTest(unittest.TestCase):
     def _run(self, argv, timeout_s, **kw):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "ledger.jsonl")
-            fake = FakeK32()
+            # Real win32: real WindowsJob (assign_pid + resume +
+            # job terminate are then device-proven, and no fake
+            # surface can drift from production calls -- device
+            # 2027-01-01 05:23 errors were exactly that drift).
+            # POSIX: fake job, waitpid waiter stand-in.
+            if sys.platform == "win32":
+                job_factory = WindowsJob
+                waiter_factory = None
+            else:
+                fake = FakeK32()
+                job_factory = lambda: WindowsJob(k32=fake)
+                waiter_factory = _WaitpidWaiter
             with DurableLedger(path) as ledger:
                 result = run_supervised(
                     ledger, "t", argv, timeout_s,
-                    windows_job_factory=lambda: WindowsJob(k32=fake),
-                    windows_waiter_factory=(
-                        None if sys.platform == "win32"
-                        else _WaitpidWaiter), **kw)
+                    windows_job_factory=job_factory,
+                    windows_waiter_factory=waiter_factory, **kw)
             return result, DurableLedger.read(path)
 
     def test_real_exit_code_despite_winerror6_wait(self):
@@ -127,6 +136,28 @@ class ClobberedWaitTest(unittest.TestCase):
         self.assertEqual(records[-1]["event"], "end")
         self.assertEqual(records[-1]["status"], "stopped")
         self.assertIsNotNone(records[-1]["returncode"])
+
+
+class FakeSurfaceCompleteTest(unittest.TestCase):
+    """Device 2027-01-01 05:23: 4 errors, fake missing methods
+    production calls on win32. Plain FakeK32 must now carry the
+    whole surface: assign_pid, resume snapshot, waiter."""
+
+    def test_plain_fake_assign_resume_waiter(self):
+        fake = FakeK32()
+        job = WindowsJob(k32=fake)
+        job.assign_pid(4242)
+        self.assertEqual(resume_process(4242, k32=fake), 1)
+        waiter = ProcessWaiter(4242, k32=fake)
+        self.assertEqual(waiter.wait(1), 0)
+        waiter.terminate()
+        waiter.close()
+        job.close()
+        kinds = [c[0] for c in fake.calls]
+        for needed in ("open", "assign", "snapshot", "openthread",
+                       "resume", "wait", "exitcode",
+                       "terminateproc", "close"):
+            self.assertIn(needed, kinds)
 
 
 class ProcessWaiterFakeK32Test(unittest.TestCase):
