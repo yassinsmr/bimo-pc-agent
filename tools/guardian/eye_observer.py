@@ -5,6 +5,14 @@ snapshots, diffs consecutive snapshots, and emits only changes.
 Every observation session is written through the guardian audit ledger
 (start/finish). Out-of-scope or write actions are refused.
 
+Snapshot values are plain bounded single-line strings (focused a
+plain bool): nested data smuggled inside an allowed field, lying
+subclasses and control characters are refused, and refused field
+names are never echoed into the error or the ledger. A source
+failure — including BaseException — is recorded and re-raised, and
+the previous snapshot advances only after the ledger finish lands,
+so a failed finish never loses a change.
+
 Honest limit: the snapshot source is caller-supplied. There is no live
 Windows capture here; that arrives only in a PC session. This core only
 proves the diff/event/ledger contract.
@@ -13,28 +21,48 @@ from guardian_ledger import GuardianLedger, ScopeError
 
 ALLOWED_FIELDS = {"program", "window_title", "focused"}
 FORBIDDEN_ACTIONS = {"click", "type", "close", "kill", "write", "delete", "launch"}
+_MAX = {"program": 256, "window_title": 1024}
 
 
 class EyeError(Exception):
     pass
 
 
+def _plain_text(value, field, required):
+    if value is None and not required:
+        return None
+    if type(value) is not str or not value.strip() \
+            or len(value) > _MAX[field] \
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise EyeError(f"snapshot {field} refused: not plain bounded text")
+    return value
+
+
 def _validate_snapshot(snap):
-    if not isinstance(snap, dict):
-        raise EyeError("snapshot must be a dict")
-    extra = set(snap) - ALLOWED_FIELDS
-    if extra:
-        raise EyeError(f"out-of-scope snapshot fields refused: {sorted(extra)}")
+    if type(snap) is not dict:
+        raise EyeError("snapshot must be a plain dict")
+    if set(snap) - ALLOWED_FIELDS:
+        # Never echo refused field names: a name itself may be secret,
+        # and mixed-type keys must not crash the refusal.
+        raise EyeError("out-of-scope snapshot fields refused")
     if "program" not in snap:
         raise EyeError("snapshot missing 'program'")
-    return {k: snap.get(k) for k in ALLOWED_FIELDS}
+    focused = snap.get("focused")
+    if focused is not None and type(focused) is not bool:
+        raise EyeError("snapshot focused refused: not a plain bool")
+    return {"program": _plain_text(snap.get("program"), "program", True),
+            "window_title": _plain_text(snap.get("window_title"),
+                                        "window_title", False),
+            "focused": focused}
 
 
 def diff_snapshots(prev, cur):
-    """Return list of change events between two validated snapshots."""
+    """Return list of change events between two snapshots (validated)."""
+    cur = _validate_snapshot(cur)
     if prev is None:
         return [{"event": "focus", "program": cur["program"],
                  "window_title": cur["window_title"]}]
+    prev = _validate_snapshot(prev)
     events = []
     if prev["program"] != cur["program"]:
         events.append({"event": "program_change",
@@ -55,19 +83,31 @@ class EyeObserver:
         self._prev = None
 
     def act(self, action, *args, **kwargs):
-        raise ScopeError(f"action {action!r} refused: Eye is read-only")
+        # No repr of the refused action: it may lie, raise or be huge.
+        raise ScopeError("action refused: Eye is read-only")
 
     def observe(self, snapshot_source, actor="eye"):
         """snapshot_source: callable returning one snapshot dict.
         Returns emitted change events (empty when nothing changed).
         Source failure is recorded in the ledger and re-raised."""
+        if type(actor) is not str or not actor.strip() or len(actor) > 128 \
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in actor):
+            raise EyeError("actor refused: not plain bounded text")
         self.ledger.start(task="eye-observe", actor=actor, scope="read-only")
         try:
             cur = _validate_snapshot(snapshot_source())
-        except Exception as e:
-            self.ledger.finish(result=None, error=f"snapshot-source: {e}")
+            events = diff_snapshots(self._prev, cur)
+        except BaseException as e:
+            # Terminal record even for KeyboardInterrupt/SystemExit:
+            # a dangling start would block every later observation.
+            try:
+                detail = f"snapshot-source: {type(e).__name__}: {e}"[:256]
+            except Exception:
+                detail = f"snapshot-source: {type(e).__name__}"
+            self.ledger.finish(result=None, error=detail)
             raise
-        events = diff_snapshots(self._prev, cur)
-        self._prev = cur
         self.ledger.finish(result={"events": events})
+        # Advance only once the record landed: if finish failed, the
+        # change is still unrecorded and a retry must re-emit it.
+        self._prev = cur
         return events
